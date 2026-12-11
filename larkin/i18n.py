@@ -37,11 +37,42 @@ SUPPORTED_LANGS: tuple[str, ...] = ("en", "zh")
 LANGUAGE_NAMES: dict[str, str] = {"en": "English", "zh": "中文"}
 
 
+def _installed_message_candidates() -> list[Path]:
+    """Message directories for pip-installed / vendored distributions."""
+    package = Path(__file__).resolve().parent
+    candidates = [
+        package / "messages",  # messages shipped inside the package
+        package.parent / "messages",  # repository checkout layout
+        package.parent / "share" / "larkin" / "messages",
+        package.parent.parent / "share" / "larkin" / "messages",
+        Path(sys.prefix) / "share" / "larkin" / "messages",
+        Path("/usr/local/share/larkin/messages"),
+        Path("/usr/share/larkin/messages"),
+    ]
+    for entry in sys.path:
+        try:
+            base = Path(entry or ".").resolve()
+        except OSError:  # pragma: no cover - unusual sys.path entries
+            continue
+        candidates.append(base / "share" / "larkin" / "messages")
+        candidates.append(base.parent / "share" / "larkin" / "messages")
+    return candidates
+
+
 def messages_dir() -> Path:
-    """Directory containing ``en.yml`` and ``zh.yml``."""
+    """Directory containing ``en.yml`` and ``zh.yml``.
+
+    Search order: ``LARKIN_MESSAGES_DIR``; next to the package (checkout);
+    inside the package; and the usual ``share/larkin/messages`` locations of a
+    pip installation.  The repository layout is returned as a fallback so error
+    messages stay meaningful even when no table is found.
+    """
     override = os.environ.get("LARKIN_MESSAGES_DIR")
     if override:
         return Path(override).expanduser()
+    for candidate in _installed_message_candidates():
+        if (candidate / "en.yml").is_file():
+            return candidate
     return Path(__file__).resolve().parent.parent / "messages"
 
 

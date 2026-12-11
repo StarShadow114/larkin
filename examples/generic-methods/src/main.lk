@@ -1,0 +1,70 @@
+/// Generic impl blocks, generic methods, trait impls and negative range patterns.
+
+struct Box[T] {
+    value: T,
+}
+
+impl Box[T] {
+    fn get(self) -> T {
+        self.value
+    }
+
+    fn replace(self, value: T) -> Box[T] {
+        Box[T] { value: value }
+    }
+
+    fn map[U](self, f: fn(T) -> U) -> Box[U] {
+        Box[U] { value: f(self.value) }
+    }
+}
+
+trait Describe {
+    fn describe(self) -> Str
+}
+
+impl Describe for Box[Int] {
+    fn describe(self) -> Str {
+        "Box[Int]"
+    }
+}
+
+fn double(x: Int) -> Int {
+    x * 2
+}
+
+fn classify(n: Int) -> Str {
+    match n {
+        -9..-1 => "negative digit",
+        -1000..-10 => "negative",
+        0 => "zero",
+        _ => "positive",
+    }
+}
+
+fn main() -> Void {
+    let b = Box[Int] { value: 21 }
+    println(str(b.get()))
+
+    let replaced = b.replace(7)
+    println(str(replaced.get()))
+
+    // explicit and inferred method type arguments
+    let doubled = b.map[Int](double)
+    println(str(doubled.get()))
+    let text = b.map[Str](str)
+    println(text.get())
+
+    println(b.describe())
+
+    println(classify(-5))
+    println(classify(-50))
+    println(classify(0))
+    println(classify(7))
+
+    // strings iterate by Char (a code point integer)
+    let mut total = 0
+    for ch in "abc" {
+        total += ch as Int
+    }
+    println(str(total))
+}

@@ -179,16 +179,22 @@ class _FunctionCompiler:
         span = span or self._current_span
         index = len(self.code)
         self.code.append([opcode, *args])
-        self.lines.append([span.start_line, span.start_col])
+        self.lines.append(self._source_pair(span))
         self.depth += pushes - pops
         if self.depth < 0:  # pragma: no cover - internal invariant
             raise CodegenError(f"stack underflow in {self.name}")
         return index
 
+    def _source_pair(self, span: Span) -> list[int]:
+        """Line-table entry for ``span``; ``[0, 0]`` when debug info is off."""
+        if self.owner.debug_info:
+            return [span.start_line, span.start_col]
+        return [0, 0]
+
     def emit_jump_placeholder(self, opcode: int) -> int:
         index = len(self.code)
         self.code.append([opcode, -1])
-        self.lines.append([self._current_span.start_line, self._current_span.start_col])
+        self.lines.append(self._source_pair(self._current_span))
         self.depth += 0 if opcode == bytecode.OP_JUMP else -1
         return index
 
@@ -739,7 +745,7 @@ class _FunctionCompiler:
                   span=node.span)
         iter_next = len(self.code)
         self.code.append([bytecode.OP_ITER_NEXT, -1])
-        self.lines.append([node.span.start_line, node.span.start_col])
+        self.lines.append(self._source_pair(node.span))
         # Static stack model: continue path has [iter, elem].
         self.depth = entry_depth + 2
         self.emit(bytecode.OP_SWAP, pops=0, pushes=0, span=node.span)
@@ -954,6 +960,9 @@ class ModuleCompiler:
         self.interface = interface
         self.dep_interfaces = dep_interfaces
         self.config = config
+        self.debug_info = bool(
+            getattr(getattr(config, "compiler", None), "debug_info", True)
+        )
         self.deps = list(deps)
         self.functions: list[Any] = []
         self.structs: dict[str, list[str]] = {}

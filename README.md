@@ -85,7 +85,8 @@ stated honestly in the docs rather than pretending to be an LLVM backend.
 * **Type system**: `Int`, `Float`, `Bool`, `Char`, `Str`, `Void`, `Any`,
   arrays, tuples, function types, structs, enums, traits/impls, optionals
   (`T?`, `nil`, postfix `!`), explicit casts (`as`) and **no implicit numeric
-  conversion**. Generics are monomorphised.
+  conversion**. Generics are monomorphised; `impl` blocks and methods may
+  declare their own type parameters (`impl Box[T]` blocks and methods such as `map[U]`).
 * **Everything is an expression**: blocks, `if`, `match`, loops have values;
   the last expression of a function is its result.
 * **Pattern matching**: literals, inclusive ranges, bindings, guards, wildcard,

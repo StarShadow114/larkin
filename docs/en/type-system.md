@@ -226,9 +226,12 @@ fn main() -> Void {
 }
 ```
 
-Function values are compared by identity, not structurally. There are no lambdas
-or closures, so every function value must name an existing function; capturing
-local state is not possible (**E3027**).
+Function values are compared by identity, not structurally. Parameters are
+**contravariant** and return types are **covariant**: a function that accepts
+`Any` (such as the builtin `str`) can be passed where `fn(Int) -> Str` is
+expected. Functions must still agree on arity. There are no lambdas or closures,
+so every function value must name an existing function; capturing local state is
+not possible (**E3027**).
 
 ## 9. Mutability and the type system
 

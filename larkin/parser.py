@@ -989,7 +989,7 @@ class Parser:
                 # them onto the call node.
                 type_args = (
                     getattr(expr, "type_args", None)
-                    if isinstance(expr, ast.Path)
+                    if isinstance(expr, (ast.Path, ast.FieldAccess))
                     else None
                 )
                 expr = ast.Call(
@@ -1004,11 +1004,20 @@ class Parser:
                 self.advance()
                 self._skip_newlines()
                 name_token = self._expect_ident("field or method name")
-                expr = ast.FieldAccess(
+                field = ast.FieldAccess(
                     expr,
                     self._ident_text(name_token),
                     merge_spans(expr.span, name_token.span) or expr.span,
                 )
+                if self.at("["):
+                    spec = self._try_generic_type_args()
+                    if spec is not None:
+                        type_args, close_index = spec
+                        if self.tokens[close_index + 1].kind == "(":
+                            self.index = close_index + 1
+                            # Moved onto the Call node by the postfix loop.
+                            field.type_args = type_args
+                expr = field
             elif self.at("!"):
                 token = self.advance()
                 expr = ast.Unwrap(
@@ -1445,13 +1454,31 @@ class Parser:
             number_token = self.current
             if number_token.kind == "INT":
                 self.advance()
-                value = (
+                value = -(
                     number_token.value
                     if isinstance(number_token.value, int)
                     else 0
                 )
                 span = merge_spans(token.span, number_token.span) or token.span
-                return ast.LitPat(ast.IntLit(-value, span), span)
+                if self.at(".."):
+                    self.advance()
+                    sign = 1
+                    if self.at("-"):
+                        sign = -1
+                        self.advance()
+                    high_token = self.current
+                    if high_token.kind == "INT":
+                        self.advance()
+                        high_value = high_token.value if isinstance(
+                            high_token.value, int
+                        ) else 0
+                        return ast.RangePat(
+                            value,
+                            sign * high_value,
+                            merge_spans(span, high_token.span) or span,
+                        )
+                    self._error("E1005", self.current.span, found=self._found())
+                return ast.LitPat(ast.IntLit(value, span), span)
             self._error("E1005", self.current.span, found=self._found())
             return ast.LitPat(ast.IntLit(0, token.span), token.span)
         if token.kind == "(":

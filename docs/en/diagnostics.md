@@ -192,6 +192,6 @@ stack trace:
 ```
 
 Frames are numbered from `0` (innermost) and carry the qualified function name
-and the source location recorded in the bytecode's line table, which is why
-`compiler.debug_info` exists. Runtime error codes are `R0001` … `R0008`; see
+and the source location recorded in the bytecode's line table. Setting
+`compiler.debug_info: false` zeroes that table, so traces fall back to `1:1`. Runtime error codes are `R0001` … `R0008`; see
 [error-codes.md](error-codes.md).

@@ -220,6 +220,7 @@ class _ImplInfo:
     type_args: tuple[Type, ...]
     trait_name: str | None
     methods: dict[str, ast.FnDecl]
+    type_params: tuple[str, ...] = ()
 
     @property
     def is_trait_impl(self) -> bool:
@@ -837,10 +838,32 @@ class Checker:
         decl.method_sigs = methods
 
     def _sign_impl(self, decl: ast.ImplDecl) -> None:
+        # ``impl Box[T]`` introduces the struct's type parameters for the whole
+        # block, so they must be in scope before the trait header is resolved.
+        impl_params: dict[str, TypeVar] = {}
+        if isinstance(decl.type, ast.TypeName):
+            reference = self._lookup_type_ref(
+                decl.type.name, decl.type.qualifier
+            )
+            if (
+                reference is not None
+                and reference.type_params
+                and len(decl.type.args) == len(reference.type_params)
+            ):
+                for param_name, argument in zip(
+                    reference.type_params, decl.type.args
+                ):
+                    if (
+                        isinstance(argument, ast.TypeName)
+                        and not argument.args
+                        and not argument.qualifier
+                        and argument.name == param_name
+                    ):
+                        impl_params[param_name] = TypeVar(param_name)
         trait_type: NamedType | None = None
         if decl.trait is not None:
             resolved_trait = self._resolve_type(
-                decl.trait, {}, allow_trait=True
+                decl.trait, impl_params, allow_trait=True
             )
             if isinstance(resolved_trait, NamedType):
                 trait_sig = self._trait_sig(resolved_trait.name)
@@ -860,7 +883,7 @@ class Checker:
                     expected="trait",
                     found=type_to_str(resolved_trait),
                 )
-        target = self._resolve_type(decl.type, {})
+        target = self._resolve_type(decl.type, impl_params)
         if not isinstance(target, NamedType):
             if not isinstance(target, ErrorType):
                 self.bag.add("E3025", decl.type.span, name=type_to_str(target))
@@ -891,6 +914,7 @@ class Checker:
                 target if target.name else ErrorType(),
                 decl.trait_name,
                 owner_short,
+                extra_type_params=impl_params,
             )
             if method.name not in methods:
                 methods[method.name] = method
@@ -900,6 +924,7 @@ class Checker:
             type_args=target.args,
             trait_name=decl.trait_name,
             methods=methods,
+            type_params=tuple(impl_params),
         )
         self.impls.append(info)
         if trait_type is not None:
@@ -1297,6 +1322,27 @@ class Checker:
         variant = enum_sig.variant_map().get(variant_name)
         return enum_sig, enum_qualified, variant
 
+    def _specialize_method_sig(
+        self, signature: FnSig, type_params: tuple[str, ...], receiver: NamedType
+    ) -> FnSig:
+        """Substitute an impl block's type parameters with receiver arguments."""
+        if not type_params or len(type_params) != len(receiver.args):
+            return signature
+        mapping = dict(zip(type_params, receiver.args))
+        return FnSig(
+            name=signature.name,
+            type_params=signature.type_params,
+            params=tuple(substitute(item, mapping) for item in signature.params),
+            ret=substitute(signature.ret, mapping),
+            is_method=signature.is_method,
+            receiver_type=(
+                substitute(signature.receiver_type, mapping)
+                if signature.receiver_type is not None
+                else None
+            ),
+            trait_name=signature.trait_name,
+        )
+
     def _find_method(self, receiver: Type, name: str) -> _MethodRef | None:
         if not isinstance(receiver, NamedType):
             return None
@@ -1307,17 +1353,25 @@ class Checker:
                 continue
             decl = impl.methods.get(name)
             if decl is not None:
-                return _MethodRef(self._fn_sig(decl), decl.qualified_name, decl)
+                signature = self._specialize_method_sig(
+                    self._fn_sig(decl), impl.type_params, receiver
+                )
+                return _MethodRef(signature, decl.qualified_name, decl)
         # local trait impls
         for impl in self.impls:
             if not impl.is_trait_impl or impl.type_name != base:
                 continue
             decl = impl.methods.get(name)
             if decl is not None:
-                return _MethodRef(self._fn_sig(decl), decl.qualified_name, decl)
-        return self._find_imported_method(base, name)
+                signature = self._specialize_method_sig(
+                    self._fn_sig(decl), impl.type_params, receiver
+                )
+                return _MethodRef(signature, decl.qualified_name, decl)
+        return self._find_imported_method(base, name, receiver)
 
-    def _find_imported_method(self, base: str, name: str) -> _MethodRef | None:
+    def _find_imported_method(
+        self, base: str, name: str, receiver: NamedType
+    ) -> _MethodRef | None:
         short = short_name(base)
         for want_trait in (False, True):
             for module in sorted(self.dep_interfaces):
@@ -1330,7 +1384,9 @@ class Checker:
                     for signature in impl.methods:
                         if signature.name == name:
                             return _MethodRef(
-                                signature,
+                                self._specialize_method_sig(
+                                    signature, impl.type_params, receiver
+                                ),
                                 qualify(module, f"{short}::{name}"),
                                 None,
                             )
@@ -1358,8 +1414,18 @@ class Checker:
                         if info.type_name
                         else ErrorType()
                     )
+                impl_params: dict[str, TypeVar] = {}
+                if info is not None:
+                    impl_params = {
+                        name: TypeVar(name) for name in info.type_params
+                    }
                 for method in decl.methods:
-                    self._check_function(method, target, decl.trait_name)
+                    self._check_function(
+                        method,
+                        target,
+                        decl.trait_name,
+                        extra_type_params=impl_params,
+                    )
             elif isinstance(decl, ast.TraitDecl):
                 receiver = NamedType(
                     qualify(self.module_path, decl.name),
@@ -1378,10 +1444,13 @@ class Checker:
         decl: ast.FnDecl,
         receiver_type: Type | None,
         trait_name: str | None,
+        extra_type_params: dict[str, TypeVar] | None = None,
     ) -> None:
         if decl.body is None:
             return
         self.type_params = self._type_params_of(decl.type_params)
+        if extra_type_params:
+            self.type_params.update(extra_type_params)
         ret = getattr(decl, "ret_type", VOID) or VOID
         self.fn_ctx = _FnContext(
             ret=ret,
@@ -3417,6 +3486,7 @@ class Checker:
                     type_args=impl.type_args,
                     trait_name=impl.trait_name,
                     methods=tuple(methods),
+                    type_params=impl.type_params,
                 )
             )
         return interface

@@ -394,7 +394,12 @@ def is_assignable(dst: Type, src: Type) -> bool:
     if isinstance(dst, FnType) and isinstance(src, FnType):
         if len(dst.params) != len(src.params):
             return False
-        if not all(is_assignable(a, b) for a, b in zip(dst.params, src.params)):
+        # Parameters are contravariant: a function that accepts `Any` can be
+        # used where a function accepting a concrete type is expected.
+        if not all(
+            is_assignable(src_param, dst_param)
+            for dst_param, src_param in zip(dst.params, src.params)
+        ):
             return False
         return is_assignable(dst.ret, src.ret)
     if isinstance(dst, NamedType) and isinstance(src, NamedType):
@@ -736,12 +741,18 @@ class TraitSig:
 
 @dataclass(frozen=True, slots=True)
 class ImplSig:
-    """Signature-level description of one ``impl`` block."""
+    """Signature-level description of one ``impl`` block.
+
+    ``type_params`` holds the generic parameters introduced by a generic impl
+    (``impl Box[T]``); call sites substitute them with the receiver's type
+    arguments.
+    """
 
     type_name: str
     type_args: tuple[Type, ...] = ()
     trait_name: str | None = None
     methods: tuple[FnSig, ...] = ()
+    type_params: tuple[str, ...] = ()
 
     def method_map(self) -> dict[str, FnSig]:
         return {method.name: method for method in self.methods}
@@ -751,6 +762,7 @@ class ImplSig:
             "type_name": self.type_name,
             "type_args": [type_to_json(arg) for arg in self.type_args],
             "trait_name": self.trait_name,
+            "type_params": list(self.type_params),
             "methods": [method.to_json() for method in self.methods],
         }
 
@@ -760,6 +772,7 @@ class ImplSig:
             return cls("")
         raw_args = obj.get("type_args")
         raw_methods = obj.get("methods")
+        raw_type_params = obj.get("type_params")
         return cls(
             type_name=str(obj.get("type_name", "")),
             type_args=tuple(
@@ -770,6 +783,9 @@ class ImplSig:
             methods=tuple(
                 FnSig.from_json(entry) for entry in raw_methods
             ) if isinstance(raw_methods, list) else (),
+            type_params=tuple(
+                str(item) for item in raw_type_params
+            ) if isinstance(raw_type_params, list) else (),
         )
 
 

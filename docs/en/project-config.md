@@ -74,8 +74,8 @@ which reports the path, the rejected value and the expected set/range.
 
 | Field | Type | Default | Allowed values | Errors |
 |---|---|---|---|---|
-| `optimization` | integer | `2` | `0`–`3`; `0` disables optimisations | **E0603** outside the range |
-| `debug_info` | boolean | `true` | `true`, `false` | **E0602** for non-boolean |
+| `optimization` | integer | `2` | `0`–`3`; recorded in the cache key. The v0.1 VM backend applies no bytecode-level optimisation, so the level does not change output yet | **E0603** outside the range |
+| `debug_info` | boolean | `true` | `true`, `false`; when `false` bytecode line tables are zeroed and runtime stack traces fall back to `1:1` | **E0602** for non-boolean |
 | `warnings_as_errors` | boolean | `false` | `true`, `false` | **E0602** |
 | `target` | string | `vm` | `vm`, `native` | **E0603** for any other value |
 

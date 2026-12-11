@@ -28,3 +28,9 @@ packages = ["larkin"]
 
 [tool.setuptools.package-data]
 larkin = []
+
+[tool.setuptools.data-files]
+"share/larkin/messages" = ["messages/en.yml", "messages/zh.yml"]
+
+[tool.setuptools.exclude-package-data]
+"*" = ["__pycache__/*", "*.pyc"]

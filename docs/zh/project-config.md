@@ -68,8 +68,8 @@ test:
 
 | 字段 | 类型 | 默认值 | 允许值 | 错误 |
 |---|---|---|---|---|
-| `optimization` | 整数 | `2` | `0`–`3`；`0` 关闭优化 | 越界 **E0603** |
-| `debug_info` | 布尔 | `true` | `true`、`false` | 非布尔 **E0602** |
+| `optimization` | 整数 | `2` | `0`–`3`；计入缓存键。v0.1 的 VM 后端不做字节码级优化，因此该级别暂不影响生成结果 | 越界 **E0603** |
+| `debug_info` | 布尔 | `true` | `true`、`false`；为 `false` 时字节码行号表清零，运行期堆栈位置回退为 `1:1` | 非布尔 **E0602** |
 | `warnings_as_errors` | 布尔 | `false` | `true`、`false` | **E0602** |
 | `target` | 字符串 | `vm` | `vm`、`native` | 其他值 **E0603** |
 

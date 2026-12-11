@@ -69,7 +69,7 @@ below; if it needs more, this document is updated first.
 | `Var` | `.binding_kind: "local"\|"fn"\|"builtin"`; `.fn_name: str` when fn/builtin |
 | `Path` | `.binding_kind: "fn"\|"type"\|"enum_variant"\|"builtin"`; `.fn_name: str`; `.resolved_type: Type` for type; for `enum_variant`: `.enum_type_name`, `.variant_tag`; parser may add dynamic `.type_args` (list) |
 | `Call` | `.call_kind: "fn"\|"builtin"\|"method"\|"value"\|"enum_variant"`; `.target_name: str` (qualified `mod::fn`, builtin name without prefix, or `""` for value/enum calls); `.mono_args: list[Type]` (concrete args of the callee's type params, may be empty); `.mono_key: str` (qualified specialised name, only when every type argument is concrete); `.is_method_call: bool`; `.receiver_type: Type|None`; for `enum_variant`: `.enum_type_name`, `.variant_tag`, `.payload_count`; checker may also set `.value_call: bool` for calls through function-typed values |
-| `FieldAccess` | `.field_index: int` when a struct field; `.method_name: str` when the callee of a `.method(...)` call; `.resolved_method: str` when resolved standalone |
+| `FieldAccess` | `.field_index: int` when a struct field; `.method_name: str` when the callee of a `.method(...)` call; `.resolved_method: str` when resolved standalone; parser may add dynamic `.type_args` (list) for `value.method[Type](...)` |
 | `StructLit` | `.type_name: str` (qualified); `.struct_type: Type`; `.field_order: list[str]` |
 | `Cast` | `.cast_kind: str` in `int_float,float_int,int_char,char_int,int_int,float_float`; `.target_type: Type` |
 | `EnumPat` | `.tag: int`; `.enum_type_name: str` (qualified) |

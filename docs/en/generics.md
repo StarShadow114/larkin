@@ -97,32 +97,49 @@ payloads of the instantiated types.
 
 ## 3. Generic methods and impl blocks
 
-Methods are declared in `impl` blocks. An `impl` block names a concrete type; it
-does not declare type parameters of its own:
+An `impl` block may open the type's own parameters (`impl Box[T]`), which lets a
+single block serve every instantiation:
 
 ```larkin
 struct Box[T] {
     value: T,
 }
 
-impl Box[Int] {
-    fn doubled(self) -> Int {
-        self.value * 2
-    }
-}
+impl Box[T] {
+    fn get(self) -> T { self.value }
 
-impl Box[Str] {
-    fn shouted(self) -> Str {
-        self.value + "!"
+    fn replace(self, value: T) -> Box[T] {
+        Box[T] { value: value }
+    }
+
+    // methods may declare their own parameters on top of the impl's
+    fn map[U](self, f: fn(T) -> U) -> Box[U] {
+        Box[U] { value: f(self.value) }
     }
 }
 ```
 
-The methods are specialized by the concrete type in the `impl` header, so each
-instantiation gets exactly the methods that were written for it. Trait
-implementations follow the same rule:
+The impl's parameters are bound by the receiver's type arguments at every call
+site: `Box[Int].get` returns `Int`, `Box[Str].get` returns `Str`. A generic method
+can be called with inferred arguments (`b.map(double)`) or explicit ones
+(`b.map[Str](str)`); explicit method arguments use the same bracket rule as
+generic calls (see [brackets.md](brackets.md)).
+
+Concrete impls (`impl Box[Int]`) remain valid, and a generic impl must not define
+the same method twice for the same concrete type. Trait implementations follow
+the same rules, including generic traits and generic impl headers:
 
 ```larkin
+trait Getter[T] {
+    fn get(self) -> T
+}
+
+struct Box[T] { value: T }
+
+impl Getter[T] for Box[T] {
+    fn get(self) -> T { self.value }
+}
+
 trait Show {
     fn show(self) -> Str
 }
@@ -133,7 +150,7 @@ impl Show for Box[Int] {
 ```
 
 An `impl` block must live in the module that declares the type, otherwise it is
-**E3025**.
+**E3025**. Trait bounds on type parameters are still not supported (section 4).
 
 ## 4. No trait bounds — explicitly not implemented
 
@@ -222,7 +239,9 @@ rebuilt from the new template at link time.
 | explicit type arguments `f[Int](x)` | yes |
 | inference from arguments | yes |
 | monomorphised bytecode per instantiation | yes (`.mono_key`) |
-| type parameters on `impl` blocks | no (write concrete instantiations) |
+| type parameters on `impl` blocks (`impl Box[T]`) | yes |
+| generic methods (`fn map[U](...)`) | yes |
+| method type arguments (`value.map[Str](...)`) | yes |
 | trait bounds / `where` | no — **E3027** |
 | `impl Trait`, `dyn Trait` | no — **E3027** / **E3020** |
 | lambdas or closures as generic values | no — **E3027** |

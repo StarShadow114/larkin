@@ -300,6 +300,23 @@ let middle = text[1..3]    // "el"，一个 Str
 **原因：** `Str` 值上的后缀 `[`；`]` 后跟换行 → 索引/切片。
 **结果：** `first` 是 `Char`；`middle` 是 `Str`。
 
+### 情况 18——泛型方法的类型实参
+
+```larkin
+struct Box[T] { value: T }
+
+impl Box[T] {
+    fn map[U](self, f: fn(T) -> U) -> Box[U] { ... }
+}
+
+let b = Box[Int] { value: 5 }
+let c = b.map[Str](str)
+```
+
+**原因：** 方法名 `map` 之后的方括号被解析为类型列表，且闭合 `]` 后紧跟 `(`，因此判定为
+该次方法调用的泛型应用。
+**结果：** `c` 是 `Box[Str]`；若写 `b.map(str)` 则类型实参由推断得出。
+
 ## 4. 经验规则
 
 * 想要**数组字面量**，就把 `[` 放在需要值的位置。

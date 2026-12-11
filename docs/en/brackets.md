@@ -324,6 +324,23 @@ let middle = text[1..3]    // "el", a Str
 **Why:** postfix `[` on a `Str` value; `]` followed by newline → index/slice.
 **Result:** `first` is a `Char`; `middle` is a `Str`.
 
+### Case 18 — generic method type arguments
+
+```larkin
+struct Box[T] { value: T }
+
+impl Box[T] {
+    fn map[U](self, f: fn(T) -> U) -> Box[U] { ... }
+}
+
+let b = Box[Int] { value: 5 }
+let c = b.map[Str](str)
+```
+
+**Why:** after the method name `map`, the bracket list parses as types and the
+closing `]` is followed by `(` → generic application for the method call.
+**Result:** `c` is a `Box[Str]`; with `b.map(str)` the type argument is inferred.
+
 ## 4. Rules of thumb
 
 * If you want an **array literal**, put `[` where a value is expected.
@@ -333,6 +350,8 @@ let middle = text[1..3]    // "el", a Str
 * If you want **type arguments**, the declaration supplies the parameters and the
   call site `]` must be followed by `(`, `{` or `::`. If it is not, the parser
   treats the brackets as indexing — add parentheses or reorder the expression.
+* Method type arguments (`value.method[Type](...)`) follow the same commit rule:
+  the `]` must be followed by `(`.
 * In a condition (`if`, `while`, `for`), wrap an indexed expression in `(...)` so
   that the block-opening `{` cannot be mistaken for a struct literal.
 

@@ -1,0 +1,10 @@
+21
+7
+42
+21
+Box[Int]
+negative digit
+negative
+zero
+positive
+294

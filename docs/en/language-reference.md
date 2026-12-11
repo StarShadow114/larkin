@@ -730,7 +730,8 @@ Pattern forms:
 | `_` | anything, binds nothing |
 | `name` | anything, binds it to an immutable local |
 | `1`, `"x"`, `'c'`, `true` | exactly that literal |
-| `1..9` | an inclusive integer range |
+| `-1` | exactly that negative integer |
+| `1..9`, `-9..-1` | an inclusive integer range (bounds may be negative) |
 | `Variant` / `Variant(p…)` / `Enum::Variant(p…)` | an enum variant and its payload |
 | `(p1, p2)` | a tuple with matching elements |
 | `nil` | the absent case of an optional |
@@ -749,6 +750,8 @@ Match rules:
   are half-open (`a[1..3]` excludes 3). This asymmetry is deliberate: the language
   specification's digit example requires `1..9` to match 9, while slicing follows
   the usual half-open convention.
+* Both bounds of a range pattern may be negative (`-9..-1`); negative literal
+  patterns are written with a leading `-`.
 
 ## 9. Builtin functions
 

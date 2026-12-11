@@ -89,30 +89,46 @@ util::identity$Str
 
 ## 3. 泛型方法与 impl 块
 
-方法在 `impl` 块中声明。`impl` 块指向一个具体类型，它本身不声明类型参数：
+`impl` 块可以打开类型自身的参数（`impl Box[T]`），这样同一个块就能服务所有实例：
 
 ```larkin
 struct Box[T] {
     value: T,
 }
 
-impl Box[Int] {
-    fn doubled(self) -> Int {
-        self.value * 2
-    }
-}
+impl Box[T] {
+    fn get(self) -> T { self.value }
 
-impl Box[Str] {
-    fn shouted(self) -> Str {
-        self.value + "!"
+    fn replace(self, value: T) -> Box[T] {
+        Box[T] { value: value }
+    }
+
+    // 方法可以在 impl 参数之上再声明自己的参数
+    fn map[U](self, f: fn(T) -> U) -> Box[U] {
+        Box[U] { value: f(self.value) }
     }
 }
 ```
 
-方法按 `impl` 头部中的具体类型进行特化，因此每个实例只会得到为它编写的方法。特质实现遵循
-同样的规则：
+impl 的参数在每个调用点由接收者的类型实参绑定：`Box[Int].get` 返回 `Int`，
+`Box[Str].get` 返回 `Str`。泛型方法既可以按推断调用（`b.map(double)`），也可以显式给出
+类型实参（`b.map[Str](str)`）；显式方法类型实参与泛型调用遵循同一套方括号规则
+（见 [brackets.md](brackets.md)）。
+
+具体类型的 impl（`impl Box[Int]`）依然有效；同一个泛型 impl 不得为同一具体类型重复定义
+同名方法。特质实现遵循同样的规则，包括泛型特质与泛型 impl 头部：
 
 ```larkin
+trait Getter[T] {
+    fn get(self) -> T
+}
+
+struct Box[T] { value: T }
+
+impl Getter[T] for Box[T] {
+    fn get(self) -> T { self.value }
+}
+
 trait Show {
     fn show(self) -> Str
 }
@@ -122,7 +138,8 @@ impl Show for Box[Int] {
 }
 ```
 
-`impl` 块必须位于声明该类型的模块中，否则是 **E3025**。
+`impl` 块必须位于声明该类型的模块中，否则是 **E3025**。类型参数上的特质约束仍然不受
+支持（第 4 节）。
 
 ## 4. 没有特质约束——明确未实现
 
@@ -199,7 +216,9 @@ let z = identity([1, 2])    // T = [Int]
 | 显式类型实参 `f[Int](x)` | 支持 |
 | 从实参推断 | 支持 |
 | 每个实例单态化为独立字节码 | 支持（`.mono_key`） |
-| 在 `impl` 块上声明类型参数 | 不支持（请写具体实例） |
+| 在 `impl` 块上声明类型参数（`impl Box[T]`） | 支持 |
+| 泛型方法（`fn map[U](...)`） | 支持 |
+| 方法类型实参（`value.map[Str](...)`） | 支持 |
 | 特质约束 / `where` | 不支持 —— **E3027** |
 | `impl Trait`、`dyn Trait` | 不支持 —— **E3027** / **E3020** |
 | 以 lambda 或闭包作为泛型值 | 不支持 —— **E3027** |

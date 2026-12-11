@@ -537,6 +537,17 @@ def run_tests(config: Any, bag: DiagnosticBag, i18n: Any, verbose: bool = False)
             continue
         if run_bag.diagnostics:
             print(renderer.render_all(run_bag.sorted()), file=sys.stderr)
+        if (
+            config.compiler.warnings_as_errors
+            and run_bag.warnings
+        ):
+            print(
+                f"{test_file}: warnings are treated as errors by "
+                "project.yml (compiler.warnings_as_errors)",
+                file=sys.stderr,
+            )
+            failures += 1
+            continue
         test_functions: list[tuple[str, ast.FnDecl]] = []
         entry_module = result.loaded.entry_module
         for module_name in result.loaded.order:
