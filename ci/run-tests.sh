@@ -22,6 +22,10 @@ echo "== message-table coverage =="
 "$PYTHON" ci/check-messages.py
 echo
 
+echo "== documentation sanity (bilingual symmetry, links, codes) =="
+"$PYTHON" tools/check-docs.py
+echo
+
 for suite in unit integration diag incremental concurrency; do
   if compgen -G "tests/$suite/test_*.py" > /dev/null; then
     echo "== $suite tests =="
@@ -30,8 +34,12 @@ for suite in unit integration diag incremental concurrency; do
   fi
 done
 
+echo "== formatter check =="
+./bin/larkin fmt --check .
+echo
+
 echo "== end-to-end conformance (examples) =="
-if [ -d examples ]; then
+if [ -f tests/run_examples.py ]; then
   "$PYTHON" tests/run_examples.py
 fi
 

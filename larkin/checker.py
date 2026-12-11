@@ -277,6 +277,7 @@ class Checker:
         self.traits: dict[str, ast.TraitDecl] = {}
         self.impls: list[_ImplInfo] = []
         self.imports: dict[str, _Import] = {}
+        self.used_imports: set[str] = set()
         self.active_decls: list[ast.Decl] = []
         self.skipped: set[int] = set()
         self.decl_directives: dict[int, list[ast.Directive]] = {}
@@ -308,6 +309,7 @@ class Checker:
         self._collect()
         self._resolve_signatures()
         self._check_bodies()
+        self._emit_unused_imports()
         self._emit_unused_functions()
         self._interface = self._build_interface()
         return self._interface
@@ -539,8 +541,12 @@ class Checker:
 
     @staticmethod
     def _interface_is_private(interface: Interface, name: str) -> bool:
-        """Defensive hook: some interface producers record private names."""
-        for attribute in ("private", "private_names", "all_names"):
+        """True when ``name`` is declared but not exported by ``interface``."""
+        private_names = getattr(interface, "private_names", ())
+        if isinstance(private_names, (set, frozenset, list, tuple)):
+            if name in private_names:
+                return True
+        for attribute in ("private", "all_names"):
             container = getattr(interface, attribute, None)
             if isinstance(container, (set, frozenset, list, tuple, dict)):
                 try:
@@ -561,6 +567,17 @@ class Checker:
             )
             return
         self.imports[name] = imported
+
+    def _use_import(self, name: str) -> None:
+        """Record that the imported local binding ``name`` was referenced."""
+        if name in self.imports:
+            self.used_imports.add(name)
+
+    def _emit_unused_imports(self) -> None:
+        for name, imported in self.imports.items():
+            if name in self.used_imports:
+                continue
+            self.bag.add("W0002", imported.span, name=name)
 
     # ------------------------------------------------------------------
     # Attributes
@@ -1106,6 +1123,7 @@ class Checker:
             "enum",
             "trait",
         ):
+            self._use_import(name)
             return _TypeRef(
                 imported.kind, imported.type_name, imported.type_params
             )
@@ -1133,6 +1151,7 @@ class Checker:
         first = qualifier[0]
         imported = self.imports.get(first)
         if imported is not None and imported.kind == "module":
+            self._use_import(first)
             if len(qualifier) == 1:
                 return imported.module
             return imported.module + "::" + "::".join(qualifier[1:])
@@ -1179,6 +1198,7 @@ class Checker:
             return (self._fn_sig(decl), decl.qualified_name, self.module_path)
         imported = self.imports.get(name)
         if imported is not None and imported.kind == "function" and imported.sig:
+            self._use_import(name)
             item_name = imported.original or name
             return (
                 imported.sig,
@@ -1197,6 +1217,7 @@ class Checker:
         if imported is not None:
             if imported.kind != "module":
                 return None
+            self._use_import(head)
             located = self._split_module_member(imported.module, segments[1:])
             if located is None:
                 return None
@@ -1250,6 +1271,7 @@ class Checker:
         head = segments[0]
         imported = self.imports.get(head)
         if imported is not None and imported.kind == "module":
+            self._use_import(head)
             rest = segments[1:]
             if len(rest) == 2:
                 interface = self.dep_interfaces.get(imported.module)
@@ -1643,7 +1665,7 @@ class Checker:
         if isinstance(node, ast.Var):
             return self._check_var(node)
         if isinstance(node, ast.Path):
-            return self._check_path_value(node)
+            return self._check_path_value(node, expected)
         if isinstance(node, ast.ArrayLit):
             return self._check_array(node, expected)
         if isinstance(node, ast.TupleLit):
@@ -1656,7 +1678,7 @@ class Checker:
         if isinstance(node, ast.StructLit):
             return self._check_struct_lit(node)
         if isinstance(node, ast.Call):
-            return self._check_call(node)
+            return self._check_call(node, expected)
         if isinstance(node, ast.FieldAccess):
             return self._check_field_access(node)
         if isinstance(node, ast.Index):
@@ -1779,7 +1801,9 @@ class Checker:
         self.bag.add("E2001", node.span, name=node.name)
         return self._annotate(node, ErrorType())
 
-    def _check_path_value(self, node: ast.Path) -> Type:
+    def _check_path_value(
+        self, node: ast.Path, expected: Type | None = None
+    ) -> Type:
         segments = [str(segment) for segment in node.segments]
         function = self._lookup_path_function(segments)
         if function is not None:
@@ -1809,19 +1833,74 @@ class Checker:
                     n=len(variant.payload),
                     found=0,
                 )
-            if enum_sig.type_params:
-                self.bag.add(
-                    "E3016",
-                    node.span,
-                    n=len(enum_sig.type_params),
-                    found=0,
+            type_params = tuple(enum_sig.type_params)
+            mapping: dict[str, Type] = {}
+            generic_error = False
+            explicit = getattr(node, "type_args", None)
+            if explicit:
+                explicit_types = [
+                    self._resolve_type(argument, self.type_params)
+                    for argument in explicit
+                ]
+                if len(explicit_types) != len(type_params):
+                    self.bag.add(
+                        "E3016",
+                        node.span,
+                        n=len(type_params),
+                        found=len(explicit_types),
+                    )
+                    generic_error = True
+                else:
+                    mapping = dict(zip(type_params, explicit_types))
+            if type_params and not mapping:
+                expected_args = self._expected_enum_args(
+                    expected, enum_qualified, len(type_params)
                 )
+                if expected_args is not None:
+                    mapping = dict(zip(type_params, expected_args))
+            if type_params and not generic_error:
+                if any(name not in mapping for name in type_params):
+                    self.bag.add(
+                        "E3016",
+                        node.span,
+                        n=len(type_params),
+                        found=0,
+                    )
+            enum_args = [
+                substitute(mapping[name], mapping)
+                if name in mapping
+                else ErrorType()
+                for name in type_params
+            ]
             node.binding_kind = "enum_variant"
             node.enum_type_name = enum_qualified
             node.variant_tag = variant.tag
-            return self._annotate(node, NamedType(enum_qualified))
+            node.mono_args = (
+                list(enum_args)
+                if enum_args and all(is_concrete(arg) for arg in enum_args)
+                else []
+            )
+            return self._annotate(
+                node, NamedType(enum_qualified, tuple(enum_args))
+            )
         self.bag.add("E2002", node.span, name="::".join(segments))
         return self._annotate(node, ErrorType())
+
+    @staticmethod
+    def _expected_enum_args(
+        expected: Type | None, enum_qualified: str, count: int
+    ) -> list[Type] | None:
+        """Extract the enum type arguments demanded by the surrounding context."""
+        candidate = expected
+        if isinstance(candidate, OptionalType):
+            candidate = candidate.inner
+        if (
+            isinstance(candidate, NamedType)
+            and candidate.name == enum_qualified
+            and len(candidate.args) == count
+        ):
+            return list(candidate.args)
+        return None
 
     def _warn_deprecated(self, qualified: str, span: Span) -> None:
         if qualified not in self.deprecated:
@@ -1853,14 +1932,16 @@ class Checker:
         return FnType((ANY,), ret)
 
     # -- calls ----------------------------------------------------------
-    def _check_call(self, node: ast.Call) -> Type:
+    def _check_call(
+        self, node: ast.Call, expected: Type | None = None
+    ) -> Type:
         callee = node.callee
         if isinstance(callee, ast.Var):
-            return self._check_call_var(node, callee)
+            return self._check_call_var(node, callee, expected)
         if isinstance(callee, ast.Path):
-            return self._check_call_path(node, callee)
+            return self._check_call_path(node, callee, expected)
         if isinstance(callee, ast.FieldAccess):
-            return self._check_call_method(node, callee)
+            return self._check_call_method(node, callee, expected)
         callee_type = self._check_expr(callee)
         if isinstance(callee_type, ErrorType):
             for argument in node.args:
@@ -1897,7 +1978,9 @@ class Checker:
         node.value_call = True
         return self._annotate(node, callee_type.ret)
 
-    def _check_call_var(self, node: ast.Call, callee: ast.Var) -> Type:
+    def _check_call_var(
+        self, node: ast.Call, callee: ast.Var, expected: Type | None = None
+    ) -> Type:
         local = self._find_local(callee.name)
         if local is not None:
             local.used = True
@@ -1925,7 +2008,7 @@ class Checker:
             callee.type = FnType(tuple(signature.params), signature.ret)
             self.used_functions.add(qualified)
             self._warn_deprecated(qualified, callee.span)
-            return self._static_call(node, signature, qualified)
+            return self._static_call(node, signature, qualified, expected)
         if callee.name in _BUILTIN_NAMES:
             callee.binding_kind = "builtin"
             callee.fn_name = callee.name
@@ -1944,7 +2027,9 @@ class Checker:
             self._check_expr(argument)
         return self._annotate(node, ErrorType())
 
-    def _check_call_path(self, node: ast.Call, callee: ast.Path) -> Type:
+    def _check_call_path(
+        self, node: ast.Call, callee: ast.Path, expected: Type | None = None
+    ) -> Type:
         segments = [str(segment) for segment in callee.segments]
         function = self._lookup_path_function(segments)
         if function is not None:
@@ -1954,7 +2039,7 @@ class Checker:
             callee.type = FnType(tuple(signature.params), signature.ret)
             self.used_functions.add(qualified)
             self._warn_deprecated(qualified, callee.span)
-            return self._static_call(node, signature, qualified)
+            return self._static_call(node, signature, qualified, expected)
         resolved = self._resolve_enum_variant_ref(segments)
         if resolved is not None:
             enum_sig, enum_qualified, variant = resolved
@@ -1966,7 +2051,7 @@ class Checker:
                     self._check_expr(argument)
                 return self._annotate(node, ErrorType())
             return self._enum_construction(
-                node, callee, enum_sig, enum_qualified, variant
+                node, callee, enum_sig, enum_qualified, variant, expected
             )
         self.bag.add("E2002", callee.span, name="::".join(segments))
         callee.type = ErrorType()
@@ -2002,7 +2087,11 @@ class Checker:
         return self._annotate(node, fn_type.ret)
 
     def _static_call(
-        self, node: ast.Call, signature: FnSig, qualified: str
+        self,
+        node: ast.Call,
+        signature: FnSig,
+        qualified: str,
+        expected: Type | None = None,
     ) -> Type:
         mapping: dict[str, Type] = {}
         type_params = tuple(signature.type_params)
@@ -2022,6 +2111,10 @@ class Checker:
                 explicit_ok = False
             else:
                 mapping = dict(zip(type_params, explicit))
+        if expected is not None and not isinstance(
+            expected, (ErrorType, NilType)
+        ):
+            unify(signature.ret, expected, mapping)
         if not self._check_arguments(
             node, signature.params, mapping, report_arity=explicit_ok
         ):
@@ -2097,12 +2190,7 @@ class Checker:
         mono_args: list[Type] = []
         for name in type_params:
             if name not in mapping:
-                self.bag.add(
-                    "E3006",
-                    node.span,
-                    expected=name,
-                    found="<uninferred>",
-                )
+                self.bag.add("E3013", node.span)
                 return [], None
             mono_args.append(substitute(mapping[name], mapping))
         if not all(is_concrete(argument) for argument in mono_args):
@@ -2119,26 +2207,40 @@ class Checker:
         enum_sig: EnumSig,
         enum_qualified: str,
         variant: VariantSig,
+        expected: Type | None = None,
     ) -> Type:
         callee.binding_kind = "enum_variant"
         callee.enum_type_name = enum_qualified
         callee.variant_tag = variant.tag
         mapping: dict[str, Type] = {}
         type_params = tuple(enum_sig.type_params)
-        if node.type_args is not None:
-            explicit = [
+        generic_error = False
+        explicit = (
+            node.type_args
+            if node.type_args is not None
+            else getattr(callee, "type_args", None)
+        )
+        if explicit:
+            explicit_types = [
                 self._resolve_type(argument, self.type_params)
-                for argument in node.type_args
+                for argument in explicit
             ]
-            if len(explicit) != len(type_params):
+            if len(explicit_types) != len(type_params):
                 self.bag.add(
                     "E3016",
                     node.span,
                     n=len(type_params),
-                    found=len(explicit),
+                    found=len(explicit_types),
                 )
+                generic_error = True
             else:
-                mapping = dict(zip(type_params, explicit))
+                mapping = dict(zip(type_params, explicit_types))
+        if type_params and not mapping:
+            expected_args = self._expected_enum_args(
+                expected, enum_qualified, len(type_params)
+            )
+            if expected_args is not None:
+                mapping = dict(zip(type_params, expected_args))
         if len(node.args) != len(variant.payload):
             self.bag.add(
                 "E3005",
@@ -2151,12 +2253,14 @@ class Checker:
         else:
             for argument, payload_type in zip(node.args, variant.payload):
                 substituted = substitute(payload_type, mapping)
-                expected = (
+                argument_expected = (
                     None
                     if typesys.contains_type_var(substituted)
                     else substituted
                 )
-                actual = self._check_expr(argument, expected=expected)
+                actual = self._check_expr(
+                    argument, expected=argument_expected
+                )
                 unify(payload_type, actual, mapping)
             for index, (payload_type, argument) in enumerate(
                 zip(variant.payload, node.args)
@@ -2169,12 +2273,20 @@ class Checker:
                         expected=type_to_str(expected_type),
                         found=type_to_str(self._type_of(argument)),
                     )
-        enum_args: list[Type] = []
-        for name in type_params:
-            if name in mapping:
-                enum_args.append(substitute(mapping[name], mapping))
-            else:
-                enum_args.append(ErrorType())
+        if type_params and not generic_error:
+            if any(name not in mapping for name in type_params):
+                self.bag.add(
+                    "E3016",
+                    node.span,
+                    n=len(type_params),
+                    found=0,
+                )
+        enum_args: list[Type] = [
+            substitute(mapping[name], mapping)
+            if name in mapping
+            else ErrorType()
+            for name in type_params
+        ]
         if enum_args and not all(
             is_concrete(argument) for argument in enum_args
         ):
@@ -2200,7 +2312,12 @@ class Checker:
             return result
         return ErrorType()
 
-    def _check_call_method(self, node: ast.Call, callee: ast.FieldAccess) -> Type:
+    def _check_call_method(
+        self,
+        node: ast.Call,
+        callee: ast.FieldAccess,
+        expected: Type | None = None,
+    ) -> Type:
         receiver_type = self._check_expr(callee.obj)
         callee.method_name = callee.name
         if isinstance(receiver_type, ErrorType):
@@ -2252,6 +2369,10 @@ class Checker:
                 )
             else:
                 mapping = dict(zip(type_params, explicit))
+        if expected is not None and not isinstance(
+            expected, (ErrorType, NilType)
+        ):
+            unify(signature.ret, expected, mapping)
         if not self._check_arguments(
             node, signature.params, mapping
         ):
@@ -2497,12 +2618,7 @@ class Checker:
                 mono_args.append(substitute(mapping[name], mapping))
             else:
                 mono_args.append(ErrorType())
-                self.bag.add(
-                    "E3006",
-                    node.span,
-                    expected=name,
-                    found="<uninferred>",
-                )
+                self.bag.add("E3013", node.span)
         struct_type: Type = NamedType(struct_sig.name, tuple(mono_args))
         type_expr.resolved_type = struct_type
         node.type_name = struct_sig.name
@@ -3218,6 +3334,20 @@ class Checker:
     # ------------------------------------------------------------------
     def _build_interface(self) -> Interface:
         interface = Interface(module=self.module_path)
+        private_names: list[str] = []
+        for name, decl in self.functions.items():
+            if not getattr(decl, "exported", False):
+                private_names.append(name)
+        for name, decl in self.structs.items():
+            if not getattr(decl, "exported", False):
+                private_names.append(name)
+        for name, decl in self.enums.items():
+            if not getattr(decl, "exported", False):
+                private_names.append(name)
+        for name, decl in self.traits.items():
+            if not getattr(decl, "exported", False):
+                private_names.append(name)
+        interface.private_names = tuple(private_names)
         for name, decl in self.functions.items():
             if not getattr(decl, "exported", False):
                 continue

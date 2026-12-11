@@ -196,6 +196,8 @@ def _parse_flow(
                 continue
             if pos < len(text) and text[pos] == "]":
                 return items, pos + 1
+            if pos >= len(text):
+                raise YamlError("unterminated flow sequence", line_no, col, path)
             raise YamlError("expected `,` or `]` in flow sequence",
                             line_no, col + pos, path)
     if ch == "{":
@@ -225,6 +227,8 @@ def _parse_flow(
                 continue
             if pos < len(text) and text[pos] == "}":
                 return mapping, pos + 1
+            if pos >= len(text):
+                raise YamlError("unterminated flow mapping", line_no, col, path)
             raise YamlError("expected `,` or `}` in flow mapping",
                             line_no, col + pos, path)
     return _parse_flow_scalar(text, pos, line_no, col, path)

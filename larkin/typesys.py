@@ -788,6 +788,9 @@ class Interface:
     enums: dict[str, EnumSig] = field(default_factory=dict)
     traits: dict[str, TraitSig] = field(default_factory=dict)
     impls: list[ImplSig] = field(default_factory=list)
+    #: Top-level declarations that exist but are *not* exported.  Importing one
+    #: of these is E2013 rather than E5002.  Part of the public interface hash.
+    private_names: tuple[str, ...] = ()
 
     # -- serialisation --------------------------------------------------
     def to_json(self) -> dict[str, Any]:
@@ -811,6 +814,7 @@ class Interface:
                 for name in sorted(self.traits)
             },
             "impls": [impl.to_json() for impl in self.impls],
+            "private_names": list(self.private_names),
         }
 
     @classmethod
@@ -837,6 +841,9 @@ class Interface:
         raw_impls = obj.get("impls")
         if isinstance(raw_impls, list):
             interface.impls = [ImplSig.from_json(entry) for entry in raw_impls]
+        raw_private = obj.get("private_names")
+        if isinstance(raw_private, list):
+            interface.private_names = tuple(str(item) for item in raw_private)
         return interface
 
     # -- convenience ----------------------------------------------------

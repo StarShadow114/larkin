@@ -153,14 +153,14 @@ class ProjectLock:
                     self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644
                 )
             except FileExistsError:
-                owner = self._read_owner()
+                owner, raw = self._read_lock()
                 if owner is not None and not _pid_alive(owner):
-                    self._remove_stale(owner)
+                    self._remove_stale(owner, raw)
                     continue
                 if owner is None and self._lock_is_abandoned():
                     # Crashed between O_EXCL creation and writing the payload
                     # (or a truncated file): after a grace period it is stale.
-                    self._remove_stale(None)
+                    self._remove_stale(None, raw)
                     continue
                 if time.monotonic() >= deadline:
                     raise LockTimeout(owner, self.timeout_ms) from None
@@ -180,27 +180,41 @@ class ProjectLock:
             age = time.time() - self.path.stat().st_mtime
         except OSError:  # pragma: no cover - raced with release
             return False
-        grace = max(2.0, 2.0 * self.timeout_ms / 1000.0)
+        # Only needs to cover the O_EXCL-create -> write window (milliseconds),
+        # and must stay below the acquisition timeout so that a crashed build
+        # is recovered by the *next* build rather than wedging it.
+        grace = min(1.0, max(0.2, self.timeout_ms / 4000.0))
         return age > grace
 
-    def _remove_stale(self, owner: int | None) -> None:
+    def _remove_stale(self, owner: int | None, raw: str | None) -> None:
+        # TOCTOU guard: only remove the exact lock file whose content we
+        # inspected, so a waiter can never delete a freshly acquired lock.
+        try:
+            current = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if raw is not None and current != raw:
+            return
         try:
             self.path.unlink()
         except FileNotFoundError:  # pragma: no cover - race
-            pass
+            return
         self.bag.add("W0610", self._span, pid=owner if owner is not None else 0)
 
-    def _read_owner(self) -> int | None:
+    def _read_lock(self) -> tuple[int | None, str | None]:
         try:
             raw = self.path.read_text(encoding="utf-8")
         except OSError:
-            return None
+            return None, None
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, ValueError):
-            return None
+            return None, raw
         pid = data.get("pid") if isinstance(data, dict) else None
-        return int(pid) if isinstance(pid, int) else None
+        return (int(pid) if isinstance(pid, int) else None), raw
+
+    def _read_owner(self) -> int | None:
+        return self._read_lock()[0]
 
     # -- release -------------------------------------------------------
     def release(self) -> None:

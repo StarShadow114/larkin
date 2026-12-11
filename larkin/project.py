@@ -154,6 +154,9 @@ class ProjectConfig:
     format: FormatOptions
     test: TestOptions
     raw: dict[str, Any] = field(default_factory=dict)
+    #: Additional module search roots (used by ``larkin test`` so test files
+    #: can import the project's own modules).
+    extra_source_roots: list[Path] = field(default_factory=list)
 
     @property
     def has_dependencies(self) -> bool:
@@ -658,32 +661,18 @@ class _ConfigValidator:
                     expected="`tag` is only valid for `git` dependencies",
                 )
                 continue
-            if Path(raw_path).is_absolute():
-                self._add(
-                    "E0603",
-                    f"{spec_path}.path",
-                    path=f"{spec_path}.path",
-                    value=raw_path,
-                    expected="a path relative to the project root",
-                )
-                continue
+            # Path dependencies may live anywhere on disk (siblings such as
+            # `../lib` are the common case); only *output* must stay inside the
+            # project root.  Resolve relative to the root and require a
+            # directory to exist.
             dependency_path = _resolved(root, raw_path)
-            if not _within(root, dependency_path):
-                self._add(
-                    "E0605",
-                    f"{spec_path}.path",
-                    path=f"{spec_path}.path",
-                    value=raw_path,
-                    expected="a path inside the project root",
-                )
-                continue
-            if not dependency_path.exists():
+            if not dependency_path.is_dir():
                 self._add(
                     "E0603",
                     f"{spec_path}.path",
                     path=f"{spec_path}.path",
                     value=raw_path,
-                    expected="an existing path",
+                    expected="an existing directory",
                 )
                 continue
             dependencies[name] = Dependency(name=name, path=dependency_path)

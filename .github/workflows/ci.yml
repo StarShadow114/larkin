@@ -21,6 +21,8 @@ jobs:
         run: python -m py_compile larkin/*.py
       - name: Diagnostic message coverage (en/zh)
         run: python ci/check-messages.py
+      - name: Documentation sanity (bilingual symmetry, links, codes)
+        run: python tools/check-docs.py
       - name: Unit tests (lexer, parser, checker, VM, config, formatter)
         run: python -m unittest discover -s tests/unit -t . -v
       - name: Integration tests (every language feature end to end)

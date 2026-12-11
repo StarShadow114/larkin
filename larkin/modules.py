@@ -229,17 +229,30 @@ class _Discoverer:
         return targets
 
     # -- parsing -------------------------------------------------------
+    def _root_for_file(self, path: Path, importer_root: Path) -> Path:
+        """Deepest known source root containing ``path``."""
+        candidates: list[Path] = list(self.dep_roots.values())
+        candidates.append(self.src_root)
+        candidates.extend(self.extra_roots)
+        candidates.append(importer_root)
+        resolved = path.resolve()
+        best: Path | None = None
+        best_depth = -1
+        for root in candidates:
+            try:
+                relative = resolved.relative_to(root.resolve())
+            except ValueError:
+                continue
+            if len(relative.parts) > best_depth:
+                best = root
+                best_depth = len(relative.parts)
+        return best if best is not None else importer_root
+
     def _root_for_module(self, module_path: str, path: Path) -> Path:
         """Root directory a module's imports are resolved against."""
         if module_path in self.module_roots:
             return self.module_roots[module_path]
-        for dep_name, dep_root in self.dep_roots.items():
-            try:
-                path.resolve().relative_to(dep_root.resolve())
-            except ValueError:
-                continue
-            return dep_root
-        return self.src_root
+        return self._root_for_file(path, self.src_root)
 
     def load(self, path: Path, module_path: str, root: Path | None = None) -> ast.Module:
         if module_path in self.modules:
@@ -250,7 +263,7 @@ class _Discoverer:
         self.modules[module_path] = module
         self.paths[module_path] = path
         self.module_roots[module_path] = (
-            root if root is not None else self._root_for_module(module_path, path)
+            root if root is not None else self._root_for_file(path, self.src_root)
         )
         return module
 
@@ -291,7 +304,7 @@ class _Discoverer:
                     if target not in self.modules:
                         queue.append(
                             (target, target_file,
-                             self._root_for_module(target, target_file))
+                             self._root_for_file(target_file, root))
                         )
             self.deps[module_path] = list(dict.fromkeys(edges))
 
