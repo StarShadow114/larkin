@@ -1,0 +1,3306 @@
+"""Name resolution and static semantics for Larkin.
+
+The checker mutates the AST in place, attaching exactly the semantic
+annotations documented in ``docs/ARCHITECTURE.md`` section 3 (plus a small
+number of codegen-internal attributes explicitly agreed with the codegen
+owner).  It returns the module's exported :class:`typesys.Interface`.
+
+Design notes
+------------
+* Two passes over the top-level declarations: the first one collects every
+  name (so declarations are order independent) and processes imports; the
+  second one resolves all type expressions and declaration annotations; the
+  third one checks function bodies.
+* ``typesys.ErrorType()`` is used as a poison value: once a sub-expression
+  failed, further checks are suppressed so a single mistake does not produce a
+  cascade of unrelated diagnostics.
+* The checker never raises for ill-typed input.  All diagnostics go through
+  the :class:`~larkin.diag.DiagnosticBag`.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping
+
+from . import ast, typesys
+from .diag import DiagnosticBag, Label
+from .span import Span
+from .typesys import (
+    ANY,
+    BOOL,
+    CHAR,
+    FLOAT,
+    INT,
+    STR,
+    VOID,
+    ArrayType,
+    EnumSig,
+    ErrorType,
+    FnSig,
+    FnType,
+    ImplSig,
+    Interface,
+    NamedType,
+    NilType,
+    NIL,
+    OptionalType,
+    PrimType,
+    RangeType,
+    StructSig,
+    TraitSig,
+    TupleType,
+    Type,
+    TypeVar,
+    VariantSig,
+    fn_sig,
+    is_assignable,
+    is_concrete,
+    is_numeric,
+    mangle_type,
+    substitute,
+    type_to_str,
+    unify,
+)
+
+__all__ = ["Checker", "check_module", "qualify", "module_of", "short_name"]
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def qualify(module: str, name: str) -> str:
+    """Return the fully qualified ``{module}::{name}`` symbol name."""
+    return f"{module}::{name}" if module else name
+
+
+def module_of(qualified: str) -> str:
+    """Return the module part of a qualified name (``""`` when unqualified)."""
+    if "::" not in qualified:
+        return ""
+    return qualified.rsplit("::", 1)[0]
+
+
+def short_name(qualified: str) -> str:
+    """Return the unqualified last segment of a qualified name."""
+    if "::" not in qualified:
+        return qualified
+    return qualified.rsplit("::", 1)[1]
+
+
+def _spelling(name: str, qualifier: Iterable[str]) -> str:
+    parts = list(qualifier)
+    parts.append(name)
+    return "::".join(parts)
+
+
+def host_target() -> str:
+    """Map the host platform to a ``#cfg(target: ...)`` value."""
+    platform = sys.platform
+    if platform.startswith("linux"):
+        return "linux"
+    if platform == "darwin":
+        return "macos"
+    if platform.startswith("win"):
+        return "windows"
+    return "unknown"
+
+
+_PRIMITIVES: dict[str, Type] = {
+    "Int": INT,
+    "Float": FLOAT,
+    "Bool": BOOL,
+    "Char": CHAR,
+    "Str": STR,
+    "Void": VOID,
+    "Any": ANY,
+}
+
+_KNOWN_ATTRIBUTES = frozenset({"inline", "test", "deprecated"})
+_KNOWN_DIRECTIVES = frozenset({"cfg"})
+_CFG_TARGETS = frozenset({"linux", "macos", "windows"})
+
+_BUILTIN_NAMES = frozenset(
+    {
+        "print",
+        "println",
+        "eprintln",
+        "len",
+        "push",
+        "panic",
+        "assert",
+        "str",
+        "int",
+        "float",
+    }
+)
+
+_BUILTIN_ARITY: dict[str, tuple[int, int]] = {
+    "print": (1, 1),
+    "println": (1, 1),
+    "eprintln": (1, 1),
+    "len": (1, 1),
+    "push": (2, 2),
+    "panic": (1, 1),
+    "assert": (1, 2),
+    "str": (1, 1),
+    "int": (1, 1),
+    "float": (1, 1),
+}
+
+_BUILTIN_RETS: dict[str, Type] = {
+    "print": VOID,
+    "println": VOID,
+    "eprintln": VOID,
+    "len": INT,
+    "push": VOID,
+    "panic": VOID,
+    "assert": VOID,
+    "str": STR,
+    "int": INT,
+    "float": FLOAT,
+}
+
+_LABEL_PREVIOUS = "previous_definition"
+_LABEL_DEFINED = "defined_here"
+_LABEL_DECLARED = "declared_here"
+_LABEL_METHOD_DECLARED = "method_declared_here"
+
+
+# ---------------------------------------------------------------------------
+# Internal records
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Local:
+    """One local binding (parameter, ``let``, loop variable or pattern)."""
+
+    name: str
+    type: Type
+    mutable: bool
+    span: Span
+    kind: str  # "param" | "let" | "for" | "pattern" | "self"
+    used: bool = False
+    mutated: bool = False
+
+
+@dataclass
+class _FnContext:
+    """Information about the function body currently being checked."""
+
+    ret: Type
+    receiver: Type | None
+    is_method: bool
+
+
+@dataclass
+class _Import:
+    """A name bound by an ``import`` declaration."""
+
+    name: str
+    kind: str  # "module" | "function" | "struct" | "enum" | "trait"
+    span: Span
+    module: str = ""
+    sig: FnSig | None = None
+    type_name: str = ""
+    type_params: tuple[str, ...] = ()
+    original: str = ""
+
+
+@dataclass
+class _ImplInfo:
+    """A collected ``impl`` block with its resolved target type."""
+
+    decl: ast.ImplDecl
+    type_name: str
+    type_args: tuple[Type, ...]
+    trait_name: str | None
+    methods: dict[str, ast.FnDecl]
+
+    @property
+    def is_trait_impl(self) -> bool:
+        return self.trait_name is not None
+
+
+@dataclass
+class _TypeRef:
+    """A resolved reference to a user declared type."""
+
+    kind: str  # "struct" | "enum" | "trait"
+    qualified: str
+    type_params: tuple[str, ...] = ()
+
+
+@dataclass
+class _MethodRef:
+    """A resolved method signature and its specialized target name."""
+
+    sig: FnSig
+    target: str
+    decl: ast.FnDecl | None = None
+
+
+# ---------------------------------------------------------------------------
+# The checker
+# ---------------------------------------------------------------------------
+
+
+class Checker:
+    """Static semantics for one module.
+
+    Args:
+        module: Parsed module AST (mutated in place with annotations).
+        dep_interfaces: Interfaces of all importable modules, keyed by module
+            path (``"util::str"``).
+        bag: Destination for diagnostics.
+    """
+
+    def __init__(
+        self,
+        module: ast.Module,
+        dep_interfaces: dict[str, Interface] | None,
+        bag: DiagnosticBag,
+    ) -> None:
+        self.module = module
+        self.dep_interfaces: dict[str, Interface] = dict(dep_interfaces or {})
+        self.bag = bag
+        self.module_path: str = module.module_path
+
+        # symbol tables populated by the collection pass
+        self.functions: dict[str, ast.FnDecl] = {}
+        self.structs: dict[str, ast.StructDecl] = {}
+        self.enums: dict[str, ast.EnumDecl] = {}
+        self.traits: dict[str, ast.TraitDecl] = {}
+        self.impls: list[_ImplInfo] = []
+        self.imports: dict[str, _Import] = {}
+        self.active_decls: list[ast.Decl] = []
+        self.skipped: set[int] = set()
+        self.decl_directives: dict[int, list[ast.Directive]] = {}
+
+        # signatures and export information
+        self.struct_sigs: dict[str, StructSig] = {}
+        self.enum_sigs: dict[str, EnumSig] = {}
+        self.trait_sigs: dict[str, TraitSig] = {}
+        self.decl_sigs: dict[int, FnSig] = {}
+        self.deprecated: dict[str, str | None] = {}
+        self.used_functions: set[str] = set()
+
+        # body-checking state
+        self.scopes: list[dict[str, _Local]] = []
+        self.local_log: list[_Local] = []
+        self.fn_ctx: _FnContext | None = None
+        self.loop_depth: int = 0
+        self.type_params: dict[str, TypeVar] = {}
+
+        self._interface: Interface | None = None
+
+    # ------------------------------------------------------------------
+    # Public entry point
+    # ------------------------------------------------------------------
+    def check(self) -> Interface:
+        """Run all passes and return this module's exported interface."""
+        if self._interface is not None:
+            return self._interface
+        self._collect()
+        self._resolve_signatures()
+        self._check_bodies()
+        self._emit_unused_functions()
+        self._interface = self._build_interface()
+        return self._interface
+
+    # ------------------------------------------------------------------
+    # Pass 1: collection
+    # ------------------------------------------------------------------
+    def _collect(self) -> None:
+        pending: list[ast.Directive] = []
+        module_directives = getattr(self.module, "directives", None)
+        if isinstance(module_directives, (list, tuple)):
+            self._validate_directives(
+                [d for d in module_directives if isinstance(d, ast.Directive)]
+            )
+
+        for decl in self.module.decls:
+            if isinstance(decl, ast.Directive):
+                pending.append(decl)
+                continue
+            directives = list(pending)
+            pending = []
+            attached = getattr(decl, "directives", None)
+            if isinstance(attached, (list, tuple)):
+                directives.extend(
+                    item for item in attached if isinstance(item, ast.Directive)
+                )
+            self.decl_directives[id(decl)] = directives
+            self._validate_directives(directives)
+            if not self._directive_active(directives):
+                self.skipped.add(id(decl))
+                continue
+            self.active_decls.append(decl)
+            self._validate_attrs(decl)
+            if isinstance(decl, ast.ImportDecl):
+                self._collect_import(decl)
+            elif isinstance(decl, ast.FnDecl):
+                self._declare_function(decl)
+            elif isinstance(decl, ast.StructDecl):
+                self._declare_type(decl.name, decl, self.structs, "struct")
+            elif isinstance(decl, ast.EnumDecl):
+                self._declare_type(decl.name, decl, self.enums, "enum")
+            elif isinstance(decl, ast.TraitDecl):
+                self._declare_type(decl.name, decl, self.traits, "trait")
+            elif isinstance(decl, ast.ImplDecl):
+                pass  # collected during signature resolution
+        if pending:
+            self._validate_directives(pending)
+
+    def _declare_function(self, decl: ast.FnDecl) -> None:
+        previous = self.functions.get(decl.name)
+        if previous is not None:
+            self.bag.add(
+                "E2004",
+                decl.span,
+                name=decl.name,
+                labels=[Label(previous.span, _LABEL_PREVIOUS)],
+            )
+            return
+        self.functions[decl.name] = decl
+
+    def _declare_type(
+        self,
+        name: str,
+        decl: ast.Decl,
+        table: dict[str, Any],
+        kind: str,
+    ) -> None:
+        for other_kind, other_table in (
+            ("struct", self.structs),
+            ("enum", self.enums),
+            ("trait", self.traits),
+        ):
+            if other_kind == kind:
+                continue
+            previous = other_table.get(name)
+            if previous is not None:
+                self.bag.add(
+                    "E2004",
+                    decl.span,
+                    name=name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+                return
+        previous = table.get(name)
+        if previous is not None:
+            self.bag.add(
+                "E2004",
+                decl.span,
+                name=name,
+                labels=[Label(previous.span, _LABEL_PREVIOUS)],
+            )
+            return
+        table[name] = decl
+
+    def _validate_directives(self, directives: Iterable[ast.Directive]) -> None:
+        for directive in directives:
+            if directive.name not in _KNOWN_DIRECTIVES:
+                self.bag.add("W0603", directive.span, name=directive.name)
+                continue
+            if directive.name == "cfg":
+                target = directive.args.get("target")
+                if not isinstance(target, ast.StrLit) or target.value not in _CFG_TARGETS:
+                    self.bag.add("W0603", directive.span, name="cfg")
+                for key in directive.args:
+                    if key != "target":
+                        self.bag.add(
+                            "W0603", directive.span, name=f"cfg({key})"
+                        )
+
+    def _directive_active(self, directives: Iterable[ast.Directive]) -> bool:
+        for directive in directives:
+            if directive.name != "cfg":
+                continue
+            target = directive.args.get("target")
+            if isinstance(target, ast.StrLit) and target.value in _CFG_TARGETS:
+                if target.value != host_target():
+                    return False
+        return True
+
+    # ------------------------------------------------------------------
+    # Imports
+    # ------------------------------------------------------------------
+    def _collect_import(self, decl: ast.ImportDecl) -> None:
+        if decl.kind == "path":
+            self._collect_import_path(decl)
+        elif decl.kind == "names":
+            self._collect_import_names(decl)
+
+    def _collect_import_path(self, decl: ast.ImportDecl) -> None:
+        segments = [str(segment) for segment in (decl.path or [])]
+        if not segments:
+            self.bag.add("E5001", decl.span, module="")
+            return
+        full = "::".join(segments)
+        if full in self.dep_interfaces:
+            bind_name = decl.alias or segments[-1]
+            self._bind_import(
+                bind_name,
+                _Import(
+                    name=bind_name,
+                    kind="module",
+                    span=decl.span,
+                    module=full,
+                ),
+            )
+            return
+        if len(segments) < 2:
+            self.bag.add("E5001", decl.span, module=full)
+            return
+        parent = "::".join(segments[:-1])
+        member = segments[-1]
+        interface = self.dep_interfaces.get(parent)
+        if interface is None:
+            self.bag.add("E5001", decl.span, module=parent)
+            return
+        imported = self._member_of(interface, member, decl.span)
+        if imported is None:
+            return
+        bind_name = decl.alias or member
+        imported.name = bind_name
+        imported.span = decl.span
+        self._bind_import(bind_name, imported)
+
+    def _collect_import_names(self, decl: ast.ImportDecl) -> None:
+        module_path = "::".join(str(segment) for segment in (decl.path or []))
+        interface = self.dep_interfaces.get(module_path)
+        if interface is None:
+            self.bag.add("E5001", decl.span, module=module_path)
+            return
+        for entry in decl.names or []:
+            imported = self._member_of(interface, entry.name, entry.span)
+            if imported is None:
+                continue
+            bind_name = entry.alias or entry.name
+            imported.name = bind_name
+            imported.span = entry.span
+            self._bind_import(bind_name, imported)
+
+    def _member_of(
+        self, interface: Interface, name: str, span: Span
+    ) -> _Import | None:
+        if name in interface.functions:
+            return _Import(
+                name=name,
+                kind="function",
+                span=span,
+                module=interface.module,
+                sig=interface.functions[name],
+                original=name,
+            )
+        if name in interface.structs:
+            sig = interface.structs[name]
+            return _Import(
+                name=name,
+                kind="struct",
+                span=span,
+                module=interface.module,
+                type_name=qualify(interface.module, name),
+                type_params=sig.type_params,
+                original=name,
+            )
+        if name in interface.enums:
+            sig = interface.enums[name]
+            return _Import(
+                name=name,
+                kind="enum",
+                span=span,
+                module=interface.module,
+                type_name=qualify(interface.module, name),
+                type_params=sig.type_params,
+                original=name,
+            )
+        if name in interface.traits:
+            sig = interface.traits[name]
+            return _Import(
+                name=name,
+                kind="trait",
+                span=span,
+                module=interface.module,
+                type_name=qualify(interface.module, name),
+                type_params=sig.type_params,
+                original=name,
+            )
+        if self._interface_is_private(interface, name):
+            self.bag.add("E2013", span, name=name)
+        else:
+            self.bag.add("E5002", span, name=name, module=interface.module)
+        return None
+
+    @staticmethod
+    def _interface_is_private(interface: Interface, name: str) -> bool:
+        """Defensive hook: some interface producers record private names."""
+        for attribute in ("private", "private_names", "all_names"):
+            container = getattr(interface, attribute, None)
+            if isinstance(container, (set, frozenset, list, tuple, dict)):
+                try:
+                    if name in container:
+                        return True
+                except TypeError:  # pragma: no cover - defensive
+                    continue
+        return False
+
+    def _bind_import(self, name: str, imported: _Import) -> None:
+        previous = self.imports.get(name)
+        if previous is not None:
+            self.bag.add(
+                "E5003",
+                imported.span,
+                name=name,
+                labels=[Label(previous.span, "imported_here")],
+            )
+            return
+        self.imports[name] = imported
+
+    # ------------------------------------------------------------------
+    # Attributes
+    # ------------------------------------------------------------------
+    def _validate_attrs(self, decl: ast.Node) -> None:
+        for attr in getattr(decl, "attrs", None) or []:
+            if not isinstance(attr, ast.Attr):
+                continue
+            if attr.name not in _KNOWN_ATTRIBUTES:
+                self.bag.add("W0602", attr.span, name=attr.name)
+                continue
+            if attr.name == "deprecated":
+                if len(attr.args) > 1 or attr.named:
+                    self.bag.add("W0602", attr.span, name="deprecated")
+            elif attr.args or attr.named:
+                self.bag.add("W0602", attr.span, name=attr.name)
+
+    def _deprecation_message(self, decl: ast.Node) -> str | None:
+        for attr in getattr(decl, "attrs", None) or []:
+            if not isinstance(attr, ast.Attr) or attr.name != "deprecated":
+                continue
+            if attr.args and isinstance(attr.args[0], ast.StrLit):
+                return attr.args[0].value
+            return ""
+        return None
+
+    def _has_attr(self, decl: ast.Node, name: str) -> bool:
+        for attr in getattr(decl, "attrs", None) or []:
+            if isinstance(attr, ast.Attr) and attr.name == name:
+                return True
+        return False
+
+    # ------------------------------------------------------------------
+    # Pass 2: signatures
+    # ------------------------------------------------------------------
+    def _resolve_signatures(self) -> None:
+        for decl in self.active_decls:
+            if isinstance(decl, ast.StructDecl):
+                self._sign_struct(decl)
+            elif isinstance(decl, ast.EnumDecl):
+                self._sign_enum(decl)
+            elif isinstance(decl, ast.TraitDecl):
+                self._sign_trait(decl)
+            elif isinstance(decl, ast.FnDecl):
+                self._sign_function(decl)
+        for decl in self.active_decls:
+            if isinstance(decl, ast.ImplDecl):
+                self._sign_impl(decl)
+
+    def _type_params_of(self, names: Iterable[str]) -> dict[str, TypeVar]:
+        return {name: TypeVar(name) for name in names}
+
+    def _sign_function(self, decl: ast.FnDecl) -> None:
+        tps = self._type_params_of(decl.type_params)
+        param_types: list[Type] = []
+        seen: dict[str, ast.Param] = {}
+        for param in decl.params:
+            previous = seen.get(param.name)
+            if previous is not None:
+                self.bag.add(
+                    "E2014",
+                    param.span,
+                    name=param.name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+            else:
+                seen[param.name] = param
+            if param.type is None:
+                if param.name == "self":
+                    self.bag.add("E2017", param.span)
+                else:
+                    self.bag.add("E3013", param.span)
+                param_types.append(ErrorType())
+            else:
+                param_types.append(self._resolve_type(param.type, tps))
+        if decl.ret is None:
+            ret: Type = VOID
+        else:
+            ret = self._resolve_type(decl.ret, tps)
+        decl.qualified_name = qualify(self.module_path, decl.name)
+        decl.param_types = param_types
+        decl.ret_type = ret
+        decl.generic = bool(decl.type_params)
+        decl.is_method = False
+        decl.trait_name = None
+        decl.receiver_type = None
+        message = self._deprecation_message(decl)
+        if message is not None:
+            self.deprecated[decl.qualified_name] = message
+
+    def _sign_method(
+        self,
+        decl: ast.FnDecl,
+        receiver_type: Type,
+        trait_name: str | None,
+        owner_short: str,
+        extra_type_params: dict[str, TypeVar] | None = None,
+    ) -> None:
+        tps: dict[str, TypeVar] = dict(extra_type_params or {})
+        for name in decl.type_params:
+            tps[name] = TypeVar(name)
+        param_types: list[Type] = []
+        seen: dict[str, ast.Param] = {}
+        is_method = False
+        for index, param in enumerate(decl.params):
+            if param.name == "self" and index == 0:
+                is_method = True
+                if param.type is not None:
+                    param.type.resolved_type = receiver_type
+                continue
+            previous = seen.get(param.name)
+            if previous is not None:
+                self.bag.add(
+                    "E2014",
+                    param.span,
+                    name=param.name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+            else:
+                seen[param.name] = param
+            if param.type is None:
+                self.bag.add("E3013", param.span)
+                param_types.append(ErrorType())
+            else:
+                param_types.append(self._resolve_type(param.type, tps))
+        if decl.ret is None:
+            ret: Type = VOID
+        else:
+            ret = self._resolve_type(decl.ret, tps)
+        decl.qualified_name = qualify(
+            self.module_path, f"{owner_short}::{decl.name}"
+        )
+        decl.param_types = param_types
+        decl.ret_type = ret
+        decl.generic = bool(decl.type_params)
+        decl.is_method = is_method
+        decl.trait_name = trait_name
+        decl.receiver_type = receiver_type if is_method else None
+        message = self._deprecation_message(decl)
+        if message is not None:
+            self.deprecated[decl.qualified_name] = message
+        self.decl_sigs[id(decl)] = self._build_fn_sig(decl)
+
+    def _build_fn_sig(self, decl: ast.FnDecl) -> FnSig:
+        return FnSig(
+            name=decl.name,
+            type_params=tuple(decl.type_params or ()),
+            params=tuple(getattr(decl, "param_types", []) or []),
+            ret=getattr(decl, "ret_type", VOID) or VOID,
+            is_method=bool(getattr(decl, "is_method", False)),
+            receiver_type=getattr(decl, "receiver_type", None),
+            trait_name=getattr(decl, "trait_name", None),
+        )
+
+    def _fn_sig(self, decl: ast.FnDecl) -> FnSig:
+        cached = self.decl_sigs.get(id(decl))
+        if cached is None:
+            cached = self._build_fn_sig(decl)
+            self.decl_sigs[id(decl)] = cached
+        return cached
+
+    def _sign_struct(self, decl: ast.StructDecl) -> None:
+        tps = self._type_params_of(decl.type_params)
+        fields: list[tuple[str, Type]] = []
+        seen: dict[str, ast.FieldDecl] = {}
+        for field_decl in decl.fields:
+            previous = seen.get(field_decl.name)
+            if previous is not None:
+                self.bag.add(
+                    "E2011",
+                    field_decl.span,
+                    field=field_decl.name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+                continue
+            seen[field_decl.name] = field_decl
+            fields.append(
+                (field_decl.name, self._resolve_type(field_decl.type, tps))
+            )
+        qualified = qualify(self.module_path, decl.name)
+        self.struct_sigs[qualified] = StructSig(
+            name=qualified,
+            type_params=tuple(decl.type_params),
+            fields=tuple(fields),
+        )
+        decl.qualified_name = qualified
+        decl.field_names = [name for name, _ in fields]
+        decl.field_types = [field_type for _, field_type in fields]
+        decl.generic = bool(decl.type_params)
+
+    def _sign_enum(self, decl: ast.EnumDecl) -> None:
+        tps = self._type_params_of(decl.type_params)
+        variants: list[VariantSig] = []
+        seen: dict[str, ast.VariantDecl] = {}
+        variant_names: list[str] = []
+        variant_tags: dict[str, int] = {}
+        variant_payloads: dict[str, list[Type]] = {}
+        for tag, variant in enumerate(decl.variants):
+            previous = seen.get(variant.name)
+            if previous is not None:
+                self.bag.add(
+                    "E2004",
+                    variant.span,
+                    name=variant.name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+                continue
+            seen[variant.name] = variant
+            payload = tuple(
+                self._resolve_type(item, tps) for item in variant.payload
+            )
+            variants.append(VariantSig(variant.name, tag, payload))
+            variant_names.append(variant.name)
+            variant_tags[variant.name] = tag
+            variant_payloads[variant.name] = list(payload)
+        qualified = qualify(self.module_path, decl.name)
+        self.enum_sigs[qualified] = EnumSig(
+            name=qualified,
+            type_params=tuple(decl.type_params),
+            variants=tuple(variants),
+        )
+        decl.qualified_name = qualified
+        decl.variant_names = variant_names
+        decl.variant_tags = variant_tags
+        decl.variant_payloads = variant_payloads
+        decl.generic = bool(decl.type_params)
+
+    def _sign_trait(self, decl: ast.TraitDecl) -> None:
+        qualified = qualify(self.module_path, decl.name)
+        tps = self._type_params_of(decl.type_params)
+        receiver = NamedType(
+            qualified, tuple(TypeVar(name) for name in decl.type_params)
+        )
+        methods: dict[str, FnSig] = {}
+        method_spans: dict[str, Span] = {}
+        for method in decl.methods:
+            self._validate_attrs(method)
+            previous_span = method_spans.get(method.name)
+            if previous_span is not None:
+                self.bag.add(
+                    "E2004",
+                    method.span,
+                    name=method.name,
+                    labels=[Label(previous_span, _LABEL_PREVIOUS)],
+                )
+            else:
+                method_spans[method.name] = method.span
+            self._sign_method(method, receiver, qualified, decl.name, tps)
+            if method.name not in methods:
+                methods[method.name] = self._fn_sig(method)
+        self.trait_sigs[qualified] = TraitSig(
+            name=qualified,
+            type_params=tuple(decl.type_params),
+            methods=tuple(methods.values()),
+        )
+        decl.qualified_name = qualified
+        decl.method_sigs = methods
+
+    def _sign_impl(self, decl: ast.ImplDecl) -> None:
+        trait_type: NamedType | None = None
+        if decl.trait is not None:
+            resolved_trait = self._resolve_type(
+                decl.trait, {}, allow_trait=True
+            )
+            if isinstance(resolved_trait, NamedType):
+                trait_sig = self._trait_sig(resolved_trait.name)
+                if trait_sig is None:
+                    self.bag.add(
+                        "E3001",
+                        decl.trait.span,
+                        expected="trait",
+                        found=type_to_str(resolved_trait),
+                    )
+                else:
+                    trait_type = resolved_trait
+            elif not isinstance(resolved_trait, ErrorType):
+                self.bag.add(
+                    "E3001",
+                    decl.trait.span,
+                    expected="trait",
+                    found=type_to_str(resolved_trait),
+                )
+        target = self._resolve_type(decl.type, {})
+        if not isinstance(target, NamedType):
+            if not isinstance(target, ErrorType):
+                self.bag.add("E3025", decl.type.span, name=type_to_str(target))
+            target = NamedType("", ())
+            decl.type_name = ""
+        else:
+            decl.type_name = target.name
+            if not self._is_local_type(target.name):
+                self.bag.add("E3025", decl.type.span, name=target.name)
+        decl.trait_name = trait_type.name if trait_type is not None else None
+        owner_short = short_name(target.name) if target.name else ""
+        methods: dict[str, ast.FnDecl] = {}
+        method_spans: dict[str, Span] = {}
+        for method in decl.methods:
+            self._validate_attrs(method)
+            previous_span = method_spans.get(method.name)
+            if previous_span is not None:
+                self.bag.add(
+                    "E2004",
+                    method.span,
+                    name=method.name,
+                    labels=[Label(previous_span, _LABEL_PREVIOUS)],
+                )
+            else:
+                method_spans[method.name] = method.span
+            self._sign_method(
+                method,
+                target if target.name else ErrorType(),
+                decl.trait_name,
+                owner_short,
+            )
+            if method.name not in methods:
+                methods[method.name] = method
+        info = _ImplInfo(
+            decl=decl,
+            type_name=target.name,
+            type_args=target.args,
+            trait_name=decl.trait_name,
+            methods=methods,
+        )
+        self.impls.append(info)
+        if trait_type is not None:
+            self._check_impl_completeness(info, trait_type)
+
+    def _check_impl_completeness(
+        self, info: _ImplInfo, trait_type: NamedType
+    ) -> None:
+        trait_sig = self._trait_sig(trait_type.name)
+        if trait_sig is None:
+            return
+        mapping: dict[str, Type] = {}
+        if len(trait_sig.type_params) == len(trait_type.args):
+            mapping = dict(zip(trait_sig.type_params, trait_type.args))
+        trait_methods = trait_sig.method_map()
+        for name, trait_method in trait_methods.items():
+            implemented = info.methods.get(name)
+            if implemented is None:
+                labels: list[Label] = []
+                declaring = self.traits.get(short_name(trait_type.name))
+                if declaring is not None:
+                    for candidate in declaring.methods:
+                        if candidate.name == name:
+                            labels.append(
+                                Label(candidate.span, _LABEL_METHOD_DECLARED)
+                            )
+                            break
+                self.bag.add(
+                    "E3019",
+                    info.decl.span,
+                    name=name,
+                    labels=labels,
+                )
+                continue
+            expected_params = tuple(
+                substitute(param, mapping) for param in trait_method.params
+            )
+            expected_ret = substitute(trait_method.ret, mapping)
+            actual = self._fn_sig(implemented)
+            mismatch = len(expected_params) != len(actual.params)
+            if not mismatch:
+                mismatch = any(
+                    not (
+                        is_assignable(expected, actual_param)
+                        and is_assignable(actual_param, expected)
+                    )
+                    for expected, actual_param in zip(
+                        expected_params, actual.params
+                    )
+                )
+            if not mismatch:
+                mismatch = not (
+                    is_assignable(expected_ret, actual.ret)
+                    and is_assignable(actual.ret, expected_ret)
+                )
+            if mismatch:
+                self.bag.add(
+                    "E3001",
+                    implemented.span,
+                    expected=type_to_str(expected_ret),
+                    found=type_to_str(actual.ret),
+                )
+
+    def _is_local_type(self, qualified: str) -> bool:
+        if module_of(qualified) != self.module_path:
+            return False
+        name = short_name(qualified)
+        return (
+            name in self.structs
+            or name in self.enums
+            or name in self.traits
+        )
+
+    # ------------------------------------------------------------------
+    # Type expression resolution
+    # ------------------------------------------------------------------
+    def _resolve_type(
+        self,
+        texpr: ast.TypeExpr | None,
+        tps: Mapping[str, TypeVar],
+        *,
+        allow_trait: bool = False,
+        report: bool = True,
+    ) -> Type:
+        if texpr is None:
+            return ErrorType()
+        result: Type = ErrorType()
+        if isinstance(texpr, ast.TypeName):
+            args = tuple(
+                self._resolve_type(arg, tps, allow_trait=allow_trait, report=report)
+                for arg in (texpr.args or [])
+            )
+            if not texpr.qualifier and texpr.name in tps:
+                if args:
+                    if report:
+                        self.bag.add(
+                            "E3016",
+                            texpr.span,
+                            n=0,
+                            found=len(args),
+                        )
+                result = tps[texpr.name]
+            else:
+                primitive = (
+                    _PRIMITIVES.get(texpr.name)
+                    if not texpr.qualifier
+                    else None
+                )
+                if primitive is not None:
+                    if args:
+                        if report:
+                            self.bag.add(
+                                "E3016",
+                                texpr.span,
+                                n=0,
+                                found=len(args),
+                            )
+                    result = primitive
+                else:
+                    reference = self._lookup_type_ref(
+                        texpr.name, texpr.qualifier
+                    )
+                    if reference is None:
+                        if report:
+                            self.bag.add(
+                                "E2003",
+                                texpr.span,
+                                name=_spelling(texpr.name, texpr.qualifier),
+                            )
+                        result = ErrorType()
+                    elif reference.kind == "trait" and not allow_trait:
+                        if report:
+                            self.bag.add(
+                                "E3020", texpr.span, name=reference.qualified
+                            )
+                        result = ErrorType()
+                    else:
+                        if len(args) != len(reference.type_params):
+                            if report:
+                                self.bag.add(
+                                    "E3016",
+                                    texpr.span,
+                                    n=len(reference.type_params),
+                                    found=len(args),
+                                )
+                        result = NamedType(reference.qualified, args)
+        elif isinstance(texpr, ast.TypeArray):
+            result = ArrayType(
+                self._resolve_type(texpr.elem, tps, allow_trait=allow_trait, report=report)
+            )
+        elif isinstance(texpr, ast.TypeTuple):
+            result = TupleType(
+                tuple(
+                    self._resolve_type(item, tps, allow_trait=allow_trait, report=report)
+                    for item in texpr.items
+                )
+            )
+        elif isinstance(texpr, ast.TypeFn):
+            params = tuple(
+                self._resolve_type(param, tps, allow_trait=allow_trait, report=report)
+                for param in texpr.params
+            )
+            ret = (
+                VOID
+                if texpr.ret is None
+                else self._resolve_type(
+                    texpr.ret, tps, allow_trait=allow_trait, report=report
+                )
+            )
+            result = FnType(params, ret)
+        elif isinstance(texpr, ast.TypeOptional):
+            result = OptionalType(
+                self._resolve_type(
+                    texpr.inner, tps, allow_trait=allow_trait, report=report
+                )
+            )
+        else:
+            if report:
+                self.bag.add(
+                    "E3027",
+                    getattr(texpr, "span", self.module.span),
+                    feature=f"type {type(texpr).__name__}",
+                )
+            result = ErrorType()
+        texpr.resolved_type = result
+        return result
+
+    def _lookup_type_ref(
+        self, name: str, qualifier: Iterable[str]
+    ) -> _TypeRef | None:
+        qualifier = list(qualifier or [])
+        if qualifier:
+            module_path = self._resolve_module_prefix(qualifier)
+            if module_path is None:
+                return None
+            if module_path == self.module_path:
+                return self._local_type_ref(name)
+            interface = self.dep_interfaces.get(module_path)
+            if interface is None:
+                return None
+            qualified = qualify(module_path, name)
+            if name in interface.structs:
+                return _TypeRef(
+                    "struct", qualified, interface.structs[name].type_params
+                )
+            if name in interface.enums:
+                return _TypeRef(
+                    "enum", qualified, interface.enums[name].type_params
+                )
+            if name in interface.traits:
+                return _TypeRef(
+                    "trait", qualified, interface.traits[name].type_params
+                )
+            return None
+        local = self._local_type_ref(name)
+        if local is not None:
+            return local
+        imported = self.imports.get(name)
+        if imported is not None and imported.kind in (
+            "struct",
+            "enum",
+            "trait",
+        ):
+            return _TypeRef(
+                imported.kind, imported.type_name, imported.type_params
+            )
+        return None
+
+    def _local_type_ref(self, name: str) -> _TypeRef | None:
+        qualified = qualify(self.module_path, name)
+        if name in self.structs:
+            return _TypeRef(
+                "struct", qualified, tuple(self.structs[name].type_params)
+            )
+        if name in self.enums:
+            return _TypeRef(
+                "enum", qualified, tuple(self.enums[name].type_params)
+            )
+        if name in self.traits:
+            return _TypeRef(
+                "trait", qualified, tuple(self.traits[name].type_params)
+            )
+        return None
+
+    def _resolve_module_prefix(self, qualifier: list[str]) -> str | None:
+        if not qualifier:
+            return None
+        first = qualifier[0]
+        imported = self.imports.get(first)
+        if imported is not None and imported.kind == "module":
+            if len(qualifier) == 1:
+                return imported.module
+            return imported.module + "::" + "::".join(qualifier[1:])
+        candidate = "::".join(qualifier)
+        if candidate in self.dep_interfaces:
+            return candidate
+        if candidate == self.module_path:
+            return candidate
+        return None
+
+    # ------------------------------------------------------------------
+    # Signature lookups
+    # ------------------------------------------------------------------
+    def _struct_sig(self, named: NamedType) -> StructSig | None:
+        local = self.struct_sigs.get(named.name)
+        if local is not None:
+            return local
+        interface = self.dep_interfaces.get(module_of(named.name))
+        if interface is None:
+            return None
+        return interface.structs.get(short_name(named.name))
+
+    def _enum_sig(self, qualified: str) -> EnumSig | None:
+        local = self.enum_sigs.get(qualified)
+        if local is not None:
+            return local
+        interface = self.dep_interfaces.get(module_of(qualified))
+        if interface is None:
+            return None
+        return interface.enums.get(short_name(qualified))
+
+    def _trait_sig(self, qualified: str) -> TraitSig | None:
+        local = self.trait_sigs.get(qualified)
+        if local is not None:
+            return local
+        interface = self.dep_interfaces.get(module_of(qualified))
+        if interface is None:
+            return None
+        return interface.traits.get(short_name(qualified))
+
+    def _lookup_function(self, name: str) -> tuple[FnSig, str, str] | None:
+        decl = self.functions.get(name)
+        if decl is not None:
+            return (self._fn_sig(decl), decl.qualified_name, self.module_path)
+        imported = self.imports.get(name)
+        if imported is not None and imported.kind == "function" and imported.sig:
+            item_name = imported.original or name
+            return (
+                imported.sig,
+                qualify(imported.module, item_name),
+                imported.module,
+            )
+        return None
+
+    def _lookup_path_function(
+        self, segments: list[str]
+    ) -> tuple[FnSig, str, str] | None:
+        if len(segments) < 2:
+            return None
+        head = segments[0]
+        imported = self.imports.get(head)
+        if imported is not None:
+            if imported.kind != "module":
+                return None
+            located = self._split_module_member(imported.module, segments[1:])
+            if located is None:
+                return None
+            module_path, member = located
+            interface = self.dep_interfaces.get(module_path)
+            if interface is None or member not in interface.functions:
+                return None
+            return (
+                interface.functions[member],
+                qualify(module_path, member),
+                module_path,
+            )
+        module_path = "::".join(segments[:-1])
+        member = segments[-1]
+        if module_path == self.module_path:
+            decl = self.functions.get(member)
+            if decl is not None:
+                return (self._fn_sig(decl), decl.qualified_name, self.module_path)
+        interface = self.dep_interfaces.get(module_path)
+        if interface is not None and member in interface.functions:
+            return (
+                interface.functions[member],
+                qualify(module_path, member),
+                module_path,
+            )
+        return None
+
+    @staticmethod
+    def _split_module_member(
+        base: str, rest: list[str]
+    ) -> tuple[str, str] | None:
+        if not rest:
+            return None
+        if len(rest) == 1:
+            return (base, rest[0])
+        return (base + "::" + "::".join(rest[:-1]), rest[-1])
+
+    def _resolve_enum_variant_ref(
+        self, segments: list[str]
+    ) -> tuple[EnumSig, str, VariantSig | None] | None:
+        """Resolve ``Enum::Variant`` (or ``module::Enum::Variant``).
+
+        Returns ``(enum_sig, qualified_enum_name, variant)`` where ``variant``
+        is ``None`` when the enum exists but the variant does not; callers
+        report E2012 in that case (with the correct span).
+        """
+        if len(segments) < 2:
+            return None
+        enum_qualified: str | None = None
+        variant_name: str | None = None
+        head = segments[0]
+        imported = self.imports.get(head)
+        if imported is not None and imported.kind == "module":
+            rest = segments[1:]
+            if len(rest) == 2:
+                interface = self.dep_interfaces.get(imported.module)
+                if interface is not None and rest[0] in interface.enums:
+                    enum_qualified = qualify(imported.module, rest[0])
+                    variant_name = rest[1]
+            elif len(rest) > 2:
+                module_path = imported.module + "::" + "::".join(rest[:-2])
+                interface = self.dep_interfaces.get(module_path)
+                if interface is not None and rest[-2] in interface.enums:
+                    enum_qualified = qualify(module_path, rest[-2])
+                    variant_name = rest[-1]
+        else:
+            reference = self._lookup_type_ref(segments[0], [])
+            if reference is not None and reference.kind == "enum":
+                enum_qualified = reference.qualified
+                variant_name = segments[1] if len(segments) == 2 else None
+        if enum_qualified is None or variant_name is None:
+            return None
+        enum_sig = self._enum_sig(enum_qualified)
+        if enum_sig is None:
+            return None
+        variant = enum_sig.variant_map().get(variant_name)
+        return enum_sig, enum_qualified, variant
+
+    def _find_method(self, receiver: Type, name: str) -> _MethodRef | None:
+        if not isinstance(receiver, NamedType):
+            return None
+        base = receiver.name
+        # local inherent impls
+        for impl in self.impls:
+            if impl.is_trait_impl or impl.type_name != base:
+                continue
+            decl = impl.methods.get(name)
+            if decl is not None:
+                return _MethodRef(self._fn_sig(decl), decl.qualified_name, decl)
+        # local trait impls
+        for impl in self.impls:
+            if not impl.is_trait_impl or impl.type_name != base:
+                continue
+            decl = impl.methods.get(name)
+            if decl is not None:
+                return _MethodRef(self._fn_sig(decl), decl.qualified_name, decl)
+        return self._find_imported_method(base, name)
+
+    def _find_imported_method(self, base: str, name: str) -> _MethodRef | None:
+        short = short_name(base)
+        for want_trait in (False, True):
+            for module in sorted(self.dep_interfaces):
+                interface = self.dep_interfaces[module]
+                for impl in interface.impls:
+                    if impl.type_name != base:
+                        continue
+                    if (impl.trait_name is not None) != want_trait:
+                        continue
+                    for signature in impl.methods:
+                        if signature.name == name:
+                            return _MethodRef(
+                                signature,
+                                qualify(module, f"{short}::{name}"),
+                                None,
+                            )
+        return None
+
+    # ------------------------------------------------------------------
+    # Pass 3: bodies
+    # ------------------------------------------------------------------
+    def _check_bodies(self) -> None:
+        for decl in self.active_decls:
+            if isinstance(decl, ast.FnDecl):
+                self._check_function(decl, None, None)
+            elif isinstance(decl, ast.ImplDecl):
+                target: Type = (
+                    NamedType(decl.type_name)
+                    if getattr(decl, "type_name", "")
+                    else ErrorType()
+                )
+                info = next(
+                    (item for item in self.impls if item.decl is decl), None
+                )
+                if info is not None:
+                    target = (
+                        NamedType(info.type_name, info.type_args)
+                        if info.type_name
+                        else ErrorType()
+                    )
+                for method in decl.methods:
+                    self._check_function(method, target, decl.trait_name)
+            elif isinstance(decl, ast.TraitDecl):
+                receiver = NamedType(
+                    qualify(self.module_path, decl.name),
+                    tuple(TypeVar(name) for name in decl.type_params),
+                )
+                for method in decl.methods:
+                    if method.body is not None:
+                        self._check_function(
+                            method,
+                            receiver,
+                            qualify(self.module_path, decl.name),
+                        )
+
+    def _check_function(
+        self,
+        decl: ast.FnDecl,
+        receiver_type: Type | None,
+        trait_name: str | None,
+    ) -> None:
+        if decl.body is None:
+            return
+        self.type_params = self._type_params_of(decl.type_params)
+        ret = getattr(decl, "ret_type", VOID) or VOID
+        self.fn_ctx = _FnContext(
+            ret=ret,
+            receiver=receiver_type,
+            is_method=receiver_type is not None,
+        )
+        self.loop_depth = 0
+        self.local_log = []
+        self.scopes = [{}]
+        seen: set[str] = set()
+        for param in decl.params:
+            if param.name == "self":
+                if param.name in seen:
+                    continue
+                seen.add("self")
+                receiver = (
+                    receiver_type if receiver_type is not None else ErrorType()
+                )
+                self._declare_local(
+                    "self", receiver, param.span, "self",
+                    mutable=False, warn_shadow=False,
+                )
+                continue
+            if param.name in seen:
+                continue
+            seen.add(param.name)
+            param_type = (
+                self._resolve_type(param.type, self.type_params)
+                if param.type is not None
+                else ErrorType()
+            )
+            self._declare_local(
+                param.name, param_type, param.span, "param",
+                mutable=False, warn_shadow=False,
+            )
+        body_type, diverged = self._check_block(decl.body, expected=ret)
+        if not diverged:
+            if ret == VOID:
+                if not isinstance(body_type, ErrorType) and body_type != VOID:
+                    self.bag.add(
+                        "E3015",
+                        decl.body.span,
+                        expected="Void",
+                        found=type_to_str(body_type),
+                    )
+            else:
+                if isinstance(body_type, ErrorType):
+                    pass
+                elif body_type == VOID:
+                    self.bag.add("E3026", decl.body.span, expected=type_to_str(ret))
+                elif not is_assignable(ret, body_type):
+                    self.bag.add(
+                        "E3015",
+                        decl.body.span,
+                        expected=type_to_str(ret),
+                        found=type_to_str(body_type),
+                    )
+        self._pop_scope()
+        self._emit_local_warnings()
+        self.fn_ctx = None
+        self.type_params = {}
+        self.local_log = []
+        self.scopes = []
+
+    def _emit_local_warnings(self) -> None:
+        for local in self.local_log:
+            if local.name == "self" or local.name.startswith("_"):
+                continue
+            if local.kind == "param":
+                if not local.used:
+                    self.bag.add("W0008", local.span, name=local.name)
+                continue
+            if not local.used:
+                self.bag.add("W0001", local.span, name=local.name)
+            if local.kind == "let" and local.mutable and not local.mutated:
+                self.bag.add("W0004", local.span, name=local.name)
+
+    def _emit_unused_functions(self) -> None:
+        for name, decl in self.functions.items():
+            if getattr(decl, "exported", False):
+                continue
+            if name == "main" or self._has_attr(decl, "test"):
+                continue
+            qualified = getattr(decl, "qualified_name", qualify(self.module_path, name))
+            if qualified in self.used_functions:
+                continue
+            self.bag.add("W0007", decl.span, name=name)
+
+    # -- scopes ---------------------------------------------------------
+    def _push_scope(self) -> None:
+        self.scopes.append({})
+
+    def _pop_scope(self) -> None:
+        if self.scopes:
+            self.scopes.pop()
+
+    def _find_local(self, name: str) -> _Local | None:
+        for scope in reversed(self.scopes):
+            local = scope.get(name)
+            if local is not None:
+                return local
+        return None
+
+    def _declare_local(
+        self,
+        name: str,
+        type_: Type,
+        span: Span,
+        kind: str,
+        *,
+        mutable: bool,
+        warn_shadow: bool = True,
+    ) -> _Local:
+        if warn_shadow and not name.startswith("_"):
+            previous = self._find_local(name)
+            if previous is not None:
+                self.bag.add(
+                    "W0005",
+                    span,
+                    name=name,
+                    labels=[Label(previous.span, _LABEL_DEFINED)],
+                )
+        local = _Local(
+            name=name,
+            type=type_,
+            mutable=mutable,
+            span=span,
+            kind=kind,
+        )
+        if not self.scopes:
+            self.scopes.append({})
+        self.scopes[-1][name] = local
+        self.local_log.append(local)
+        return local
+
+    # -- statements / blocks -------------------------------------------
+    def _check_block(
+        self, block: ast.Block, expected: Type | None = None
+    ) -> tuple[Type, bool]:
+        self._push_scope()
+        last_type: Type = VOID
+        diverged = False
+        unreachable_reported = False
+        last_index = len(block.items) - 1
+        for index, item in enumerate(block.items):
+            if diverged and not unreachable_reported:
+                span = getattr(item, "span", block.span)
+                self.bag.add("W0003", span)
+                unreachable_reported = True
+            item_expected = expected if index == last_index else None
+            if isinstance(item, ast.LetStmt):
+                self._check_let(item)
+                last_type = VOID
+            elif isinstance(item, ast.Expr):
+                last_type = self._check_expr(item, expected=item_expected)
+                if self._expr_diverges(item):
+                    diverged = True
+            elif isinstance(item, ast.Directive):
+                continue
+            else:
+                last_type = VOID
+        self._pop_scope()
+        block.diverges = diverged
+        result_type = VOID if diverged else last_type
+        block.type = result_type
+        return result_type, diverged
+
+    def _check_let(self, stmt: ast.LetStmt) -> None:
+        annotation: Type | None = None
+        if stmt.type is not None:
+            annotation = self._resolve_type(stmt.type, self.type_params)
+        if stmt.init is None:
+            self.bag.add("E3013", stmt.span)
+            init_type: Type = ErrorType()
+        else:
+            init_type = self._check_expr(stmt.init, expected=annotation)
+        declared = annotation
+        if annotation is not None:
+            if not is_assignable(annotation, init_type):
+                self.bag.add(
+                    "E3001",
+                    (stmt.init.span if stmt.init is not None else stmt.span),
+                    expected=type_to_str(annotation),
+                    found=type_to_str(init_type),
+                )
+        else:
+            declared = init_type if init_type is not None else ErrorType()
+        if declared is None:
+            declared = ErrorType()
+        self._declare_local(
+            stmt.name,
+            declared,
+            stmt.span,
+            "let",
+            mutable=stmt.mutable,
+        )
+
+    def _check_assign(self, node: ast.Assign) -> Type:
+        target_type = self._check_lvalue(node.target)
+        value_type = self._check_expr(node.value, expected=target_type)
+        if node.op == "=":
+            if not is_assignable(target_type, value_type):
+                self.bag.add(
+                    "E3014",
+                    node.value.span,
+                    expected=type_to_str(target_type),
+                    found=type_to_str(value_type),
+                )
+        else:
+            binary_op = node.op[:-1] if node.op.endswith("=") else node.op
+            result = self._binary_result(
+                binary_op, target_type, value_type, node.span
+            )
+            if not isinstance(result, ErrorType) and not is_assignable(
+                target_type, result
+            ):
+                self.bag.add(
+                    "E3014",
+                    node.span,
+                    expected=type_to_str(target_type),
+                    found=type_to_str(result),
+                )
+        return VOID
+
+    def _check_lvalue(self, target: ast.Expr) -> Type:
+        if isinstance(target, ast.Var):
+            local = self._find_local(target.name)
+            if local is None:
+                self.bag.add("E2001", target.span, name=target.name)
+                return self._annotate(target, ErrorType())
+            target.binding_kind = "local"
+            local.mutated = True
+            if not local.mutable:
+                self.bag.add("E2005", target.span, name=target.name)
+            return self._annotate(target, local.type)
+        if isinstance(target, ast.Index):
+            target_type = self._check_index(target)
+            self._require_mutable_root(target)
+            return target_type
+        if isinstance(target, ast.FieldAccess):
+            target_type = self._check_field_access(target)
+            self._require_mutable_root(target)
+            return target_type
+        self.bag.add("E1010", target.span)
+        return ErrorType()
+
+    def _require_mutable_root(self, expr: ast.Expr) -> None:
+        root: ast.Expr = expr
+        while isinstance(root, (ast.Index, ast.FieldAccess)):
+            root = root.obj
+        if isinstance(root, ast.Var):
+            local = self._find_local(root.name)
+            if local is not None:
+                local.mutated = True
+                if not local.mutable:
+                    self.bag.add("E2005", expr.span, name=root.name)
+                return
+        self.bag.add("E2005", expr.span, name="value")
+
+    # -- expression dispatch -------------------------------------------
+    def _annotate(self, node: ast.Node, type_: Type) -> Type:
+        if isinstance(node, ast.Expr):
+            node.type = type_
+        return type_
+
+    def _check_expr(
+        self, node: ast.Expr, expected: Type | None = None, *, allow_range: bool = False
+    ) -> Type:
+        if isinstance(node, ast.IntLit):
+            return self._annotate(node, INT)
+        if isinstance(node, ast.FloatLit):
+            return self._annotate(node, FLOAT)
+        if isinstance(node, ast.BoolLit):
+            return self._annotate(node, BOOL)
+        if isinstance(node, ast.CharLit):
+            return self._annotate(node, CHAR)
+        if isinstance(node, ast.StrLit):
+            return self._annotate(node, STR)
+        if isinstance(node, ast.NilLit):
+            return self._annotate(node, self._nil_type(node, expected))
+        if isinstance(node, ast.Var):
+            return self._check_var(node)
+        if isinstance(node, ast.Path):
+            return self._check_path_value(node)
+        if isinstance(node, ast.ArrayLit):
+            return self._check_array(node, expected)
+        if isinstance(node, ast.TupleLit):
+            return self._annotate(
+                node,
+                TupleType(
+                    tuple(self._check_expr(item) for item in node.items)
+                ),
+            )
+        if isinstance(node, ast.StructLit):
+            return self._check_struct_lit(node)
+        if isinstance(node, ast.Call):
+            return self._check_call(node)
+        if isinstance(node, ast.FieldAccess):
+            return self._check_field_access(node)
+        if isinstance(node, ast.Index):
+            return self._check_index(node)
+        if isinstance(node, ast.Slice):
+            return self._check_slice(node)
+        if isinstance(node, ast.Unary):
+            return self._check_unary(node)
+        if isinstance(node, ast.Binary):
+            return self._check_binary(node)
+        if isinstance(node, ast.Cast):
+            return self._check_cast(node)
+        if isinstance(node, ast.Unwrap):
+            return self._check_unwrap(node)
+        if isinstance(node, ast.RangeExpr):
+            return self._check_range(node, allow_range)
+        if isinstance(node, ast.Block):
+            block_type, _ = self._check_block(node, expected=expected)
+            return block_type
+        if isinstance(node, ast.IfExpr):
+            return self._check_if(node, expected)
+        if isinstance(node, ast.MatchExpr):
+            return self._check_match(node, expected)
+        if isinstance(node, ast.WhileExpr):
+            return self._check_while(node)
+        if isinstance(node, ast.ForExpr):
+            return self._check_for(node)
+        if isinstance(node, ast.LoopExpr):
+            return self._check_loop(node)
+        if isinstance(node, ast.Assign):
+            return self._annotate(node, self._check_assign(node))
+        if isinstance(node, ast.BreakExpr):
+            return self._check_break(node)
+        if isinstance(node, ast.ContinueExpr):
+            return self._check_continue(node)
+        if isinstance(node, ast.ReturnExpr):
+            return self._check_return(node)
+        self.bag.add(
+            "E3027", node.span, feature=f"expression {type(node).__name__}"
+        )
+        return self._annotate(node, ErrorType())
+
+    def _nil_type(self, node: ast.NilLit, expected: Type | None) -> Type:
+        if isinstance(expected, (OptionalType, NilType, ErrorType)):
+            return NIL
+        if expected == ANY:
+            return NIL
+        if expected is None:
+            found = "nil"
+        else:
+            found = type_to_str(expected)
+        self.bag.add("E3017", node.span, found=found)
+        return NIL
+
+    def _check_array(self, node: ast.ArrayLit, expected: Type | None) -> Type:
+        if not node.items:
+            if isinstance(expected, ArrayType):
+                return self._annotate(node, expected)
+            if isinstance(expected, ErrorType):
+                return self._annotate(node, ArrayType(ErrorType()))
+            if expected is not None and expected != ANY:
+                self.bag.add("E3023", node.span)
+                return self._annotate(node, expected)
+            self.bag.add("E3023", node.span)
+            return self._annotate(node, ArrayType(ErrorType()))
+        element_expected = (
+            expected.elem if isinstance(expected, ArrayType) else None
+        )
+        element_type = self._check_expr(node.items[0], expected=element_expected)
+        for item in node.items[1:]:
+            actual = self._check_expr(
+                item,
+                expected=(
+                    element_type
+                    if not isinstance(element_type, ErrorType)
+                    else element_expected
+                ),
+            )
+            if not is_assignable(element_type, actual):
+                self.bag.add(
+                    "E3001",
+                    item.span,
+                    expected=type_to_str(element_type),
+                    found=type_to_str(actual),
+                )
+        return self._annotate(node, ArrayType(element_type))
+
+    def _check_var(self, node: ast.Var) -> Type:
+        local = self._find_local(node.name)
+        if local is not None:
+            local.used = True
+            node.binding_kind = "local"
+            return self._annotate(node, local.type)
+        if node.name == "self":
+            self.bag.add("E2017", node.span)
+            return self._annotate(node, ErrorType())
+        function = self._lookup_function(node.name)
+        if function is not None:
+            signature, qualified, _module = function
+            self.used_functions.add(qualified)
+            node.binding_kind = "fn"
+            node.fn_name = qualified
+            if signature.type_params:
+                self.bag.add(
+                    "E3027", node.span, feature="generic function value"
+                )
+                return self._annotate(node, ErrorType())
+            self._warn_deprecated(qualified, node.span)
+            return self._annotate(
+                node, FnType(tuple(signature.params), signature.ret)
+            )
+        if node.name in _BUILTIN_NAMES:
+            node.binding_kind = "builtin"
+            node.fn_name = node.name
+            return self._annotate(node, self._builtin_type(node.name))
+        reference = self._lookup_type_ref(node.name, [])
+        if reference is not None:
+            self.bag.add("E3007", node.span, found=reference.qualified)
+            return self._annotate(node, ErrorType())
+        self.bag.add("E2001", node.span, name=node.name)
+        return self._annotate(node, ErrorType())
+
+    def _check_path_value(self, node: ast.Path) -> Type:
+        segments = [str(segment) for segment in node.segments]
+        function = self._lookup_path_function(segments)
+        if function is not None:
+            signature, qualified, _module = function
+            self.used_functions.add(qualified)
+            node.binding_kind = "fn"
+            node.fn_name = qualified
+            if signature.type_params:
+                self.bag.add(
+                    "E3027", node.span, feature="generic function value"
+                )
+                return self._annotate(node, ErrorType())
+            self._warn_deprecated(qualified, node.span)
+            return self._annotate(
+                node, FnType(tuple(signature.params), signature.ret)
+            )
+        resolved = self._resolve_enum_variant_ref(segments)
+        if resolved is not None:
+            enum_sig, enum_qualified, variant = resolved
+            if variant is None:
+                self.bag.add("E2012", node.span, name=segments[-1])
+                return self._annotate(node, ErrorType())
+            if variant.payload:
+                self.bag.add(
+                    "E3005",
+                    node.span,
+                    n=len(variant.payload),
+                    found=0,
+                )
+            if enum_sig.type_params:
+                self.bag.add(
+                    "E3016",
+                    node.span,
+                    n=len(enum_sig.type_params),
+                    found=0,
+                )
+            node.binding_kind = "enum_variant"
+            node.enum_type_name = enum_qualified
+            node.variant_tag = variant.tag
+            return self._annotate(node, NamedType(enum_qualified))
+        self.bag.add("E2002", node.span, name="::".join(segments))
+        return self._annotate(node, ErrorType())
+
+    def _warn_deprecated(self, qualified: str, span: Span) -> None:
+        if qualified not in self.deprecated:
+            return
+        message = self.deprecated[qualified]
+        self.bag.add(
+            "W0006",
+            span,
+            name=short_name(qualified),
+            message=message if message is not None else "",
+        )
+
+    def _builtin_type(self, name: str) -> Type:
+        ret = _BUILTIN_RETS[name]
+        if name in ("print", "println", "eprintln", "str"):
+            return FnType((ANY,), ret)
+        if name == "len":
+            return FnType((ANY,), INT)
+        if name == "push":
+            return FnType((ANY, ANY), VOID)
+        if name == "panic":
+            return FnType((STR,), VOID)
+        if name == "assert":
+            return FnType((BOOL, STR), VOID)
+        if name == "int":
+            return FnType((ANY,), INT)
+        if name == "float":
+            return FnType((ANY,), FLOAT)
+        return FnType((ANY,), ret)
+
+    # -- calls ----------------------------------------------------------
+    def _check_call(self, node: ast.Call) -> Type:
+        callee = node.callee
+        if isinstance(callee, ast.Var):
+            return self._check_call_var(node, callee)
+        if isinstance(callee, ast.Path):
+            return self._check_call_path(node, callee)
+        if isinstance(callee, ast.FieldAccess):
+            return self._check_call_method(node, callee)
+        callee_type = self._check_expr(callee)
+        if isinstance(callee_type, ErrorType):
+            for argument in node.args:
+                self._check_expr(argument)
+            return self._annotate(node, ErrorType())
+        if not isinstance(callee_type, FnType):
+            self.bag.add("E3007", node.span, found=type_to_str(callee_type))
+            for argument in node.args:
+                self._check_expr(argument)
+            return self._annotate(node, ErrorType())
+        if len(node.args) != len(callee_type.params):
+            self.bag.add(
+                "E3005",
+                node.span,
+                n=len(callee_type.params),
+                found=len(node.args),
+            )
+        else:
+            for argument, parameter in zip(node.args, callee_type.params):
+                actual = self._check_expr(argument, expected=parameter)
+                if not is_assignable(parameter, actual):
+                    self.bag.add(
+                        "E3006",
+                        argument.span,
+                        expected=type_to_str(parameter),
+                        found=type_to_str(actual),
+                    )
+        node.call_kind = "fn"
+        node.target_name = ""
+        node.mono_args = []
+        node.mono_key = None
+        node.is_method_call = False
+        node.receiver_type = None
+        node.value_call = True
+        return self._annotate(node, callee_type.ret)
+
+    def _check_call_var(self, node: ast.Call, callee: ast.Var) -> Type:
+        local = self._find_local(callee.name)
+        if local is not None:
+            local.used = True
+            callee.binding_kind = "local"
+            callee.type = local.type
+            if not isinstance(local.type, FnType):
+                self.bag.add(
+                    "E3007", callee.span, found=type_to_str(local.type)
+                )
+                for argument in node.args:
+                    self._check_expr(argument)
+                return self._annotate(node, ErrorType())
+            return self._dynamic_call(node, local.type)
+        if callee.name == "self":
+            self.bag.add("E2017", callee.span)
+            callee.type = ErrorType()
+            for argument in node.args:
+                self._check_expr(argument)
+            return self._annotate(node, ErrorType())
+        function = self._lookup_function(callee.name)
+        if function is not None:
+            signature, qualified, _module = function
+            callee.binding_kind = "fn"
+            callee.fn_name = qualified
+            callee.type = FnType(tuple(signature.params), signature.ret)
+            self.used_functions.add(qualified)
+            self._warn_deprecated(qualified, callee.span)
+            return self._static_call(node, signature, qualified)
+        if callee.name in _BUILTIN_NAMES:
+            callee.binding_kind = "builtin"
+            callee.fn_name = callee.name
+            callee.type = self._builtin_type(callee.name)
+            return self._builtin_call(node, callee.name)
+        reference = self._lookup_type_ref(callee.name, [])
+        if reference is not None:
+            self.bag.add("E3007", callee.span, found=reference.qualified)
+            callee.type = ErrorType()
+            for argument in node.args:
+                self._check_expr(argument)
+            return self._annotate(node, ErrorType())
+        self.bag.add("E2002", callee.span, name=callee.name)
+        callee.type = ErrorType()
+        for argument in node.args:
+            self._check_expr(argument)
+        return self._annotate(node, ErrorType())
+
+    def _check_call_path(self, node: ast.Call, callee: ast.Path) -> Type:
+        segments = [str(segment) for segment in callee.segments]
+        function = self._lookup_path_function(segments)
+        if function is not None:
+            signature, qualified, _module = function
+            callee.binding_kind = "fn"
+            callee.fn_name = qualified
+            callee.type = FnType(tuple(signature.params), signature.ret)
+            self.used_functions.add(qualified)
+            self._warn_deprecated(qualified, callee.span)
+            return self._static_call(node, signature, qualified)
+        resolved = self._resolve_enum_variant_ref(segments)
+        if resolved is not None:
+            enum_sig, enum_qualified, variant = resolved
+            if variant is None:
+                self.bag.add("E2012", callee.span, name=segments[-1])
+                callee.binding_kind = "enum_variant"
+                callee.type = ErrorType()
+                for argument in node.args:
+                    self._check_expr(argument)
+                return self._annotate(node, ErrorType())
+            return self._enum_construction(
+                node, callee, enum_sig, enum_qualified, variant
+            )
+        self.bag.add("E2002", callee.span, name="::".join(segments))
+        callee.type = ErrorType()
+        for argument in node.args:
+            self._check_expr(argument)
+        return self._annotate(node, ErrorType())
+
+    def _dynamic_call(self, node: ast.Call, fn_type: FnType) -> Type:
+        if len(node.args) != len(fn_type.params):
+            self.bag.add(
+                "E3005",
+                node.span,
+                n=len(fn_type.params),
+                found=len(node.args),
+            )
+        else:
+            for argument, parameter in zip(node.args, fn_type.params):
+                actual = self._check_expr(argument, expected=parameter)
+                if not is_assignable(parameter, actual):
+                    self.bag.add(
+                        "E3006",
+                        argument.span,
+                        expected=type_to_str(parameter),
+                        found=type_to_str(actual),
+                    )
+        node.call_kind = "fn"
+        node.target_name = ""
+        node.mono_args = []
+        node.mono_key = None
+        node.is_method_call = False
+        node.receiver_type = None
+        node.value_call = True
+        return self._annotate(node, fn_type.ret)
+
+    def _static_call(
+        self, node: ast.Call, signature: FnSig, qualified: str
+    ) -> Type:
+        mapping: dict[str, Type] = {}
+        type_params = tuple(signature.type_params)
+        explicit_ok = True
+        if node.type_args is not None:
+            explicit = [
+                self._resolve_type(argument, self.type_params)
+                for argument in node.type_args
+            ]
+            if len(explicit) != len(type_params):
+                self.bag.add(
+                    "E3016",
+                    node.span,
+                    n=len(type_params),
+                    found=len(explicit),
+                )
+                explicit_ok = False
+            else:
+                mapping = dict(zip(type_params, explicit))
+        if not self._check_arguments(
+            node, signature.params, mapping, report_arity=explicit_ok
+        ):
+            node.call_kind = "fn"
+            node.target_name = qualified
+            node.mono_args = []
+            node.mono_key = qualified if not type_params else None
+            node.is_method_call = False
+            node.receiver_type = None
+            return self._annotate(node, ErrorType())
+        mono_args, mono_key = self._finalize_mono(
+            type_params, mapping, qualified, node
+        )
+        node.call_kind = "fn"
+        node.target_name = qualified
+        node.mono_args = mono_args
+        node.mono_key = mono_key
+        node.is_method_call = False
+        node.receiver_type = None
+        result = substitute(signature.ret, mapping)
+        return self._annotate(node, result)
+
+    def _check_arguments(
+        self,
+        node: ast.Call,
+        params: tuple[Type, ...],
+        mapping: dict[str, Type],
+        *,
+        report_arity: bool = True,
+    ) -> bool:
+        if len(node.args) != len(params):
+            if report_arity:
+                self.bag.add(
+                    "E3005",
+                    node.span,
+                    n=len(params),
+                    found=len(node.args),
+                )
+            for argument in node.args:
+                self._check_expr(argument)
+            return False
+        actual_types: list[Type] = []
+        for argument, parameter in zip(node.args, params):
+            substituted = substitute(parameter, mapping)
+            expected = (
+                None
+                if typesys.contains_type_var(substituted)
+                else substituted
+            )
+            actual = self._check_expr(argument, expected=expected)
+            actual_types.append(actual)
+            unify(parameter, actual, mapping)
+        for index, (parameter, actual) in enumerate(zip(params, actual_types)):
+            expected_type = substitute(parameter, mapping)
+            if not is_assignable(expected_type, actual):
+                self.bag.add(
+                    "E3006",
+                    node.args[index].span,
+                    expected=type_to_str(expected_type),
+                    found=type_to_str(actual),
+                )
+        return True
+
+    def _finalize_mono(
+        self,
+        type_params: tuple[str, ...],
+        mapping: dict[str, Type],
+        qualified: str,
+        node: ast.Call,
+    ) -> tuple[list[Type], str | None]:
+        if not type_params:
+            return [], qualified
+        mono_args: list[Type] = []
+        for name in type_params:
+            if name not in mapping:
+                self.bag.add(
+                    "E3006",
+                    node.span,
+                    expected=name,
+                    found="<uninferred>",
+                )
+                return [], None
+            mono_args.append(substitute(mapping[name], mapping))
+        if not all(is_concrete(argument) for argument in mono_args):
+            return [], None
+        specialized = qualified + "$" + "$".join(
+            mangle_type(argument) for argument in mono_args
+        )
+        return mono_args, specialized
+
+    def _enum_construction(
+        self,
+        node: ast.Call,
+        callee: ast.Path,
+        enum_sig: EnumSig,
+        enum_qualified: str,
+        variant: VariantSig,
+    ) -> Type:
+        callee.binding_kind = "enum_variant"
+        callee.enum_type_name = enum_qualified
+        callee.variant_tag = variant.tag
+        mapping: dict[str, Type] = {}
+        type_params = tuple(enum_sig.type_params)
+        if node.type_args is not None:
+            explicit = [
+                self._resolve_type(argument, self.type_params)
+                for argument in node.type_args
+            ]
+            if len(explicit) != len(type_params):
+                self.bag.add(
+                    "E3016",
+                    node.span,
+                    n=len(type_params),
+                    found=len(explicit),
+                )
+            else:
+                mapping = dict(zip(type_params, explicit))
+        if len(node.args) != len(variant.payload):
+            self.bag.add(
+                "E3005",
+                node.span,
+                n=len(variant.payload),
+                found=len(node.args),
+            )
+            for argument in node.args:
+                self._check_expr(argument)
+        else:
+            for argument, payload_type in zip(node.args, variant.payload):
+                substituted = substitute(payload_type, mapping)
+                expected = (
+                    None
+                    if typesys.contains_type_var(substituted)
+                    else substituted
+                )
+                actual = self._check_expr(argument, expected=expected)
+                unify(payload_type, actual, mapping)
+            for index, (payload_type, argument) in enumerate(
+                zip(variant.payload, node.args)
+            ):
+                expected_type = substitute(payload_type, mapping)
+                if not is_assignable(expected_type, self._type_of(argument)):
+                    self.bag.add(
+                        "E3001",
+                        argument.span,
+                        expected=type_to_str(expected_type),
+                        found=type_to_str(self._type_of(argument)),
+                    )
+        enum_args: list[Type] = []
+        for name in type_params:
+            if name in mapping:
+                enum_args.append(substitute(mapping[name], mapping))
+            else:
+                enum_args.append(ErrorType())
+        if enum_args and not all(
+            is_concrete(argument) for argument in enum_args
+        ):
+            mono_args: list[Type] = []
+        else:
+            mono_args = list(enum_args)
+        enum_type: Type = NamedType(enum_qualified, tuple(enum_args))
+        callee.type = enum_type
+        node.call_kind = "enum_variant"
+        node.enum_type_name = enum_qualified
+        node.variant_tag = variant.tag
+        node.payload_count = len(variant.payload)
+        node.target_name = ""
+        node.mono_args = mono_args
+        node.mono_key = None
+        node.is_method_call = False
+        node.receiver_type = None
+        return self._annotate(node, enum_type)
+
+    def _type_of(self, node: ast.Expr) -> Type:
+        result = getattr(node, "type", None)
+        if isinstance(result, Type):
+            return result
+        return ErrorType()
+
+    def _check_call_method(self, node: ast.Call, callee: ast.FieldAccess) -> Type:
+        receiver_type = self._check_expr(callee.obj)
+        callee.method_name = callee.name
+        if isinstance(receiver_type, ErrorType):
+            callee.type = ErrorType()
+            for argument in node.args:
+                self._check_expr(argument)
+            node.call_kind = "method"
+            node.target_name = ""
+            node.mono_args = []
+            node.mono_key = None
+            node.is_method_call = True
+            node.receiver_type = ErrorType()
+            return self._annotate(node, ErrorType())
+        method = self._find_method(receiver_type, callee.name)
+        if method is None:
+            self.bag.add(
+                "E2015",
+                callee.span,
+                name=callee.name,
+                type=type_to_str(receiver_type),
+            )
+            callee.type = ErrorType()
+            for argument in node.args:
+                self._check_expr(argument)
+            node.call_kind = "method"
+            node.target_name = ""
+            node.mono_args = []
+            node.mono_key = None
+            node.is_method_call = True
+            node.receiver_type = receiver_type
+            return self._annotate(node, ErrorType())
+        signature = method.sig
+        callee.resolved_method = method.target
+        callee.type = FnType(tuple(signature.params), signature.ret)
+        self.used_functions.add(method.target)
+        mapping: dict[str, Type] = {}
+        type_params = tuple(signature.type_params)
+        if node.type_args is not None:
+            explicit = [
+                self._resolve_type(argument, self.type_params)
+                for argument in node.type_args
+            ]
+            if len(explicit) != len(type_params):
+                self.bag.add(
+                    "E3016",
+                    node.span,
+                    n=len(type_params),
+                    found=len(explicit),
+                )
+            else:
+                mapping = dict(zip(type_params, explicit))
+        if not self._check_arguments(
+            node, signature.params, mapping
+        ):
+            node.call_kind = "method"
+            node.target_name = method.target
+            node.mono_args = []
+            node.mono_key = None
+            node.is_method_call = True
+            node.receiver_type = receiver_type
+            return self._annotate(node, ErrorType())
+        mono_args, mono_key = self._finalize_mono(
+            type_params, mapping, method.target, node
+        )
+        node.call_kind = "method"
+        node.target_name = method.target
+        node.mono_args = mono_args
+        node.mono_key = mono_key
+        node.is_method_call = True
+        node.receiver_type = receiver_type
+        return self._annotate(node, substitute(signature.ret, mapping))
+
+    def _builtin_call(self, node: ast.Call, name: str) -> Type:
+        minimum, maximum = _BUILTIN_ARITY[name]
+        if not (minimum <= len(node.args) <= maximum):
+            self.bag.add(
+                "E3005",
+                node.span,
+                n=minimum if minimum == maximum else maximum,
+                found=len(node.args),
+            )
+            for argument in node.args:
+                self._check_expr(argument)
+        else:
+            self._check_builtin_arguments(node, name)
+        node.call_kind = "builtin"
+        node.target_name = name
+        node.mono_args = []
+        node.mono_key = name
+        node.is_method_call = False
+        node.receiver_type = None
+        return self._annotate(node, _BUILTIN_RETS[name])
+
+    def _check_builtin_arguments(self, node: ast.Call, name: str) -> None:
+        if name in ("print", "println", "eprintln", "str"):
+            self._check_expr(node.args[0])
+            return
+        if name == "len":
+            argument = self._check_expr(node.args[0])
+            if isinstance(argument, ErrorType) or argument == ANY:
+                return
+            if isinstance(argument, ArrayType) or argument == STR:
+                return
+            self.bag.add(
+                "E3006",
+                node.args[0].span,
+                expected="Str or [T]",
+                found=type_to_str(argument),
+            )
+            return
+        if name == "push":
+            array_type = self._check_expr(node.args[0])
+            element_type = self._check_expr(node.args[1])
+            if isinstance(array_type, ArrayType):
+                if not is_assignable(array_type.elem, element_type):
+                    self.bag.add(
+                        "E3006",
+                        node.args[1].span,
+                        expected=type_to_str(array_type.elem),
+                        found=type_to_str(element_type),
+                    )
+                self._require_mutable_root(node.args[0])
+            elif not isinstance(array_type, ErrorType):
+                self.bag.add(
+                    "E3006",
+                    node.args[0].span,
+                    expected="[T]",
+                    found=type_to_str(array_type),
+                )
+            return
+        if name == "panic":
+            argument = self._check_expr(node.args[0])
+            if not isinstance(argument, ErrorType) and argument != STR:
+                self.bag.add(
+                    "E3006",
+                    node.args[0].span,
+                    expected="Str",
+                    found=type_to_str(argument),
+                )
+            return
+        if name == "assert":
+            condition = self._check_expr(node.args[0])
+            if not isinstance(condition, ErrorType) and condition != BOOL:
+                self.bag.add(
+                    "E3006",
+                    node.args[0].span,
+                    expected="Bool",
+                    found=type_to_str(condition),
+                )
+            if len(node.args) > 1:
+                message = self._check_expr(node.args[1])
+                if not isinstance(message, ErrorType) and message != STR:
+                    self.bag.add(
+                        "E3006",
+                        node.args[1].span,
+                        expected="Str",
+                        found=type_to_str(message),
+                    )
+            return
+        if name in ("int", "float"):
+            argument = self._check_expr(node.args[0])
+            if isinstance(argument, ErrorType):
+                return
+            allowed = (
+                (INT, FLOAT, CHAR) if name == "int" else (INT, FLOAT)
+            )
+            if argument not in allowed:
+                self.bag.add(
+                    "E3006",
+                    node.args[0].span,
+                    expected=" or ".join(type_to_str(item) for item in allowed),
+                    found=type_to_str(argument),
+                )
+            return
+
+    # -- struct / enum construction ------------------------------------
+    def _check_struct_lit(self, node: ast.StructLit) -> Type:
+        type_expr = node.type_expr
+        if not isinstance(type_expr, ast.TypeName):
+            self.bag.add(
+                "E3021",
+                type_expr.span,
+                name=type_to_str(
+                    getattr(type_expr, "resolved_type", ErrorType())
+                ),
+            )
+            for field_init in node.fields:
+                self._check_expr(field_init.value)
+            return self._annotate(node, ErrorType())
+        reference = self._lookup_type_ref(
+            type_expr.name, type_expr.qualifier
+        )
+        if reference is None:
+            self.bag.add(
+                "E2003",
+                type_expr.span,
+                name=_spelling(type_expr.name, type_expr.qualifier),
+            )
+            for field_init in node.fields:
+                self._check_expr(field_init.value)
+            return self._annotate(node, ErrorType())
+        if reference.kind != "struct":
+            self.bag.add("E3021", type_expr.span, name=reference.qualified)
+            for field_init in node.fields:
+                self._check_expr(field_init.value)
+            return self._annotate(node, ErrorType())
+        struct_sig = self._struct_sig(NamedType(reference.qualified))
+        if struct_sig is None:
+            self.bag.add("E3021", type_expr.span, name=reference.qualified)
+            for field_init in node.fields:
+                self._check_expr(field_init.value)
+            return self._annotate(node, ErrorType())
+        explicit_args = [
+            self._resolve_type(argument, self.type_params)
+            for argument in (type_expr.args or [])
+        ]
+        type_params = tuple(struct_sig.type_params)
+        mapping: dict[str, Type] = {}
+        if explicit_args:
+            if len(explicit_args) != len(type_params):
+                self.bag.add(
+                    "E3016",
+                    type_expr.span,
+                    n=len(type_params),
+                    found=len(explicit_args),
+                )
+            else:
+                mapping = dict(zip(type_params, explicit_args))
+        # index the initializers
+        initializers: dict[str, ast.FieldInit] = {}
+        for field_init in node.fields:
+            previous = initializers.get(field_init.name)
+            if previous is not None:
+                self.bag.add(
+                    "E2011",
+                    field_init.span,
+                    field=field_init.name,
+                    labels=[Label(previous.span, _LABEL_PREVIOUS)],
+                )
+                continue
+            initializers[field_init.name] = field_init
+        declared = struct_sig.field_map()
+        for name in initializers:
+            if name not in declared:
+                self.bag.add(
+                    "E2009",
+                    initializers[name].span,
+                    field=name,
+                    type=struct_sig.name,
+                )
+        # first pass: check values and infer type arguments
+        for field_name, field_type in struct_sig.fields:
+            field_init = initializers.get(field_name)
+            if field_init is None:
+                continue
+            substituted = substitute(field_type, mapping)
+            expected = (
+                None
+                if typesys.contains_type_var(substituted)
+                else substituted
+            )
+            actual = self._check_expr(field_init.value, expected=expected)
+            unify(field_type, actual, mapping)
+        for field_name, field_type in struct_sig.fields:
+            field_init = initializers.get(field_name)
+            if field_init is None:
+                labels: list[Label] = []
+                declaration = self.structs.get(short_name(struct_sig.name))
+                if declaration is not None:
+                    for candidate in declaration.fields:
+                        if candidate.name == field_name:
+                            labels.append(Label(candidate.span, _LABEL_DECLARED))
+                            break
+                self.bag.add(
+                    "E2010",
+                    node.span,
+                    field=field_name,
+                    type=struct_sig.name,
+                    labels=labels,
+                )
+                continue
+            expected_type = substitute(field_type, mapping)
+            actual = self._type_of(field_init.value)
+            if not is_assignable(expected_type, actual):
+                self.bag.add(
+                    "E3001",
+                    field_init.value.span,
+                    expected=type_to_str(expected_type),
+                    found=type_to_str(actual),
+                )
+        mono_args: list[Type] = []
+        for name in type_params:
+            if name in mapping:
+                mono_args.append(substitute(mapping[name], mapping))
+            else:
+                mono_args.append(ErrorType())
+                self.bag.add(
+                    "E3006",
+                    node.span,
+                    expected=name,
+                    found="<uninferred>",
+                )
+        struct_type: Type = NamedType(struct_sig.name, tuple(mono_args))
+        type_expr.resolved_type = struct_type
+        node.type_name = struct_sig.name
+        node.struct_type = struct_type
+        node.field_order = [name for name, _ in struct_sig.fields]
+        return self._annotate(node, struct_type)
+
+    # -- field access / indexing ---------------------------------------
+    def _check_field_access(self, node: ast.FieldAccess) -> Type:
+        object_type = self._check_expr(node.obj)
+        if isinstance(object_type, ErrorType):
+            return self._annotate(node, ErrorType())
+        if isinstance(object_type, NamedType):
+            struct_sig = self._struct_sig(object_type)
+            if struct_sig is not None:
+                for index, (field_name, field_type) in enumerate(
+                    struct_sig.fields
+                ):
+                    if field_name != node.name:
+                        continue
+                    node.field_index = index
+                    mapping: dict[str, Type] = {}
+                    if len(struct_sig.type_params) == len(object_type.args):
+                        mapping = dict(
+                            zip(struct_sig.type_params, object_type.args)
+                        )
+                    return self._annotate(
+                        node, substitute(field_type, mapping)
+                    )
+                method = self._find_method(object_type, node.name)
+                if method is not None:
+                    node.resolved_method = method.target
+                    return self._annotate(
+                        node,
+                        FnType(tuple(method.sig.params), method.sig.ret),
+                    )
+                self.bag.add(
+                    "E2009",
+                    node.span,
+                    field=node.name,
+                    type=type_to_str(object_type),
+                )
+                return self._annotate(node, ErrorType())
+            self.bag.add(
+                "E2009",
+                node.span,
+                field=node.name,
+                type=type_to_str(object_type),
+            )
+            return self._annotate(node, ErrorType())
+        if object_type == ANY:
+            self.bag.add("E3003", node.span, op=".", type="Any")
+            return self._annotate(node, ErrorType())
+        self.bag.add(
+            "E2009",
+            node.span,
+            field=node.name,
+            type=type_to_str(object_type),
+        )
+        return self._annotate(node, ErrorType())
+
+    def _check_index(self, node: ast.Index) -> Type:
+        object_type = self._check_expr(node.obj)
+        index_type = self._check_expr(node.index, expected=INT)
+        if isinstance(object_type, ErrorType):
+            return self._annotate(node, ErrorType())
+        element: Type
+        if isinstance(object_type, ArrayType):
+            element = object_type.elem
+        elif object_type == STR:
+            element = CHAR
+        elif object_type == ANY:
+            self.bag.add("E3003", node.span, op="[]", type="Any")
+            return self._annotate(node, ErrorType())
+        else:
+            self.bag.add(
+                "E3008", node.span, found=type_to_str(object_type)
+            )
+            return self._annotate(node, ErrorType())
+        if not isinstance(index_type, ErrorType) and index_type != INT:
+            self.bag.add(
+                "E3009", node.index.span, found=type_to_str(index_type)
+            )
+        return self._annotate(node, element)
+
+    def _check_slice(self, node: ast.Slice) -> Type:
+        object_type = self._check_expr(node.obj)
+        if node.start is not None:
+            start_type = self._check_expr(node.start, expected=INT)
+            if not isinstance(start_type, ErrorType) and start_type != INT:
+                self.bag.add(
+                    "E3009", node.start.span, found=type_to_str(start_type)
+                )
+        if node.end is not None:
+            end_type = self._check_expr(node.end, expected=INT)
+            if not isinstance(end_type, ErrorType) and end_type != INT:
+                self.bag.add(
+                    "E3009", node.end.span, found=type_to_str(end_type)
+                )
+        if isinstance(object_type, ErrorType):
+            return self._annotate(node, ErrorType())
+        if isinstance(object_type, ArrayType):
+            return self._annotate(node, object_type)
+        if object_type == STR:
+            return self._annotate(node, STR)
+        if object_type == ANY:
+            self.bag.add("E3003", node.span, op="[]", type="Any")
+            return self._annotate(node, ErrorType())
+        self.bag.add("E3008", node.span, found=type_to_str(object_type))
+        return self._annotate(node, ErrorType())
+
+    # -- operators ------------------------------------------------------
+    def _check_unary(self, node: ast.Unary) -> Type:
+        operand = self._check_expr(node.operand)
+        op = node.op
+        if op in ("&", "*"):
+            self.bag.add("E3027", node.span, feature=f"unary {op}")
+            return self._annotate(node, ErrorType())
+        if isinstance(operand, ErrorType):
+            return self._annotate(node, ErrorType())
+        if operand == ANY:
+            self.bag.add("E3003", node.span, op=op, type="Any")
+            return self._annotate(node, ErrorType())
+        if op in ("-", "+"):
+            if operand in (INT, FLOAT):
+                return self._annotate(node, operand)
+            self.bag.add(
+                "E3003", node.span, op=op, type=type_to_str(operand)
+            )
+            return self._annotate(node, ErrorType())
+        if op == "~":
+            if operand == INT:
+                return self._annotate(node, INT)
+            self.bag.add(
+                "E3003", node.span, op=op, type=type_to_str(operand)
+            )
+            return self._annotate(node, ErrorType())
+        if op in ("!", "not"):
+            if operand == BOOL:
+                return self._annotate(node, BOOL)
+            self.bag.add(
+                "E3003", node.span, op=op, type=type_to_str(operand)
+            )
+            return self._annotate(node, ErrorType())
+        self.bag.add("E3027", node.span, feature=f"unary {op}")
+        return self._annotate(node, ErrorType())
+
+    def _check_binary(self, node: ast.Binary) -> Type:
+        left_type = self._check_expr(node.left)
+        right_type = self._check_expr(node.right, expected=left_type)
+        return self._annotate(
+            node,
+            self._binary_result(
+                node.op, left_type, right_type, node.span
+            ),
+        )
+
+    def _binary_result(
+        self, op: str, left: Type, right: Type, span: Span
+    ) -> Type:
+        if isinstance(left, ErrorType) or isinstance(right, ErrorType):
+            return ErrorType()
+        if left == ANY or right == ANY:
+            self.bag.add("E3003", span, op=op, type="Any")
+            return ErrorType()
+        if op in ("&&", "||", "and", "or"):
+            if left != BOOL:
+                self.bag.add(
+                    "E3004", span, found=type_to_str(left)
+                )
+            if right != BOOL:
+                self.bag.add(
+                    "E3004", span, found=type_to_str(right)
+                )
+            return BOOL
+        if op in ("==", "!="):
+            if is_numeric(left) and is_numeric(right) and left != right:
+                self.bag.add(
+                    "E3002",
+                    span,
+                    expected=type_to_str(left),
+                    found=type_to_str(right),
+                )
+                return BOOL
+            if not (
+                is_assignable(left, right) or is_assignable(right, left)
+            ):
+                self.bag.add(
+                    "E3001",
+                    span,
+                    expected=type_to_str(left),
+                    found=type_to_str(right),
+                )
+            return BOOL
+        if op in ("<", "<=", ">", ">="):
+            if is_numeric(left) or is_numeric(right):
+                if is_numeric(left) and is_numeric(right):
+                    if left != right:
+                        self.bag.add(
+                            "E3002",
+                            span,
+                            expected=type_to_str(left),
+                            found=type_to_str(right),
+                        )
+                    return BOOL
+                self.bag.add(
+                    "E3003", span, op=op, type=type_to_str(
+                        left if not is_numeric(left) else right
+                    )
+                )
+                return BOOL
+            if left == right and left in (CHAR, STR):
+                return BOOL
+            self.bag.add(
+                "E3003",
+                span,
+                op=op,
+                type=f"{type_to_str(left)}, {type_to_str(right)}",
+            )
+            return BOOL
+        if op in ("+", "-", "*", "/", "%", "**"):
+            if left == INT and right == INT:
+                return INT
+            if left == FLOAT and right == FLOAT:
+                return FLOAT
+            if op == "+" and left == STR and right == STR:
+                return STR
+            if is_numeric(left) and is_numeric(right) and left != right:
+                self.bag.add(
+                    "E3002",
+                    span,
+                    expected=type_to_str(left),
+                    found=type_to_str(right),
+                )
+                return ErrorType()
+            self.bag.add(
+                "E3003",
+                span,
+                op=op,
+                type=f"{type_to_str(left)}, {type_to_str(right)}",
+            )
+            return ErrorType()
+        if op in ("&", "|", "^", "<<", ">>"):
+            if left == INT and right == INT:
+                return INT
+            self.bag.add(
+                "E3003",
+                span,
+                op=op,
+                type=f"{type_to_str(left)}, {type_to_str(right)}",
+            )
+            return ErrorType()
+        if op == "..":
+            if left == INT and right == INT:
+                return RangeType()
+            self.bag.add(
+                "E3003", span, op="..", type=f"{type_to_str(left)}, {type_to_str(right)}"
+            )
+            return ErrorType()
+        self.bag.add("E3027", span, feature=f"operator `{op}`")
+        return ErrorType()
+
+    def _check_cast(self, node: ast.Cast) -> Type:
+        target = self._resolve_type(node.target, self.type_params)
+        source = self._check_expr(node.value)
+        node.target_type = target
+        node.cast_kind = ""
+        if isinstance(source, ErrorType) or isinstance(target, ErrorType):
+            return self._annotate(node, target)
+        kind: str | None = None
+        if source == INT:
+            if target == FLOAT:
+                kind = "int_float"
+            elif target == CHAR:
+                kind = "int_char"
+            elif target == INT:
+                kind = "int_int"
+        elif source == FLOAT:
+            if target == INT:
+                kind = "float_int"
+            elif target == FLOAT:
+                kind = "float_float"
+        elif source == CHAR:
+            if target == INT:
+                kind = "char_int"
+        if kind is None:
+            self.bag.add(
+                "E3022",
+                node.span,
+                from_type=type_to_str(source),
+                to_type=type_to_str(target),
+            )
+            return self._annotate(node, target)
+        node.cast_kind = kind
+        return self._annotate(node, target)
+
+    def _check_unwrap(self, node: ast.Unwrap) -> Type:
+        operand = self._check_expr(node.operand)
+        if isinstance(operand, ErrorType):
+            return self._annotate(node, ErrorType())
+        if isinstance(operand, OptionalType):
+            return self._annotate(node, operand.inner)
+        self.bag.add("E3018", node.span, found=type_to_str(operand))
+        return self._annotate(node, ErrorType())
+
+    def _check_range(self, node: ast.RangeExpr, allowed: bool) -> Type:
+        start_type = self._check_expr(node.start, expected=INT)
+        end_type = self._check_expr(node.end, expected=INT)
+        if isinstance(start_type, ErrorType) or isinstance(end_type, ErrorType):
+            return self._annotate(node, RangeType())
+        if start_type != INT:
+            self.bag.add(
+                "E3003", node.start.span, op="..", type=type_to_str(start_type)
+            )
+        if end_type != INT:
+            self.bag.add(
+                "E3003", node.end.span, op="..", type=type_to_str(end_type)
+            )
+        if not allowed:
+            self.bag.add(
+                "E3003", node.span, op="..", type="Range"
+            )
+        return self._annotate(node, RangeType())
+
+    # -- control flow ---------------------------------------------------
+    def _require_bool(self, type_: Type, span: Span) -> None:
+        if isinstance(type_, ErrorType):
+            return
+        if type_ != BOOL:
+            self.bag.add("E3004", span, found=type_to_str(type_))
+
+    def _check_if(
+        self, node: ast.IfExpr, expected: Type | None = None
+    ) -> Type:
+        condition = self._check_expr(node.cond, expected=BOOL)
+        self._require_bool(condition, node.cond.span)
+        then_type, then_diverges = self._check_block(
+            node.then, expected=expected
+        )
+        if node.else_ is None:
+            node.diverges = False
+            return self._annotate(node, VOID)
+        if isinstance(node.else_, ast.Block):
+            else_type, else_diverges = self._check_block(
+                node.else_, expected=expected
+            )
+        elif isinstance(node.else_, ast.IfExpr):
+            else_type = self._check_if(node.else_, expected)
+            else_diverges = bool(getattr(node.else_, "diverges", False))
+        else:
+            else_type = self._check_expr(node.else_, expected=expected)
+            else_diverges = False
+        if then_diverges and else_diverges:
+            node.diverges = True
+            return self._annotate(node, VOID)
+        if then_diverges:
+            node.diverges = False
+            return self._annotate(node, else_type)
+        if else_diverges:
+            node.diverges = False
+            return self._annotate(node, then_type)
+        node.diverges = False
+        return self._annotate(
+            node,
+            self._join_types([then_type, else_type], node.span, "E3010"),
+        )
+
+    def _check_match(
+        self, node: ast.MatchExpr, expected: Type | None = None
+    ) -> Type:
+        subject_type = self._check_expr(node.subject)
+        node.subject_type = subject_type
+        arm_types: list[Type] = []
+        for match_arm in node.arms:
+            self._push_scope()
+            self._check_pattern(match_arm.pattern, subject_type)
+            if match_arm.guard is not None:
+                guard_type = self._check_expr(
+                    match_arm.guard, expected=BOOL
+                )
+                self._require_bool(guard_type, match_arm.guard.span)
+            arm_type = self._check_expr(
+                match_arm.body, expected=expected
+            )
+            self._pop_scope()
+            if not self._expr_diverges(match_arm.body):
+                arm_types.append(arm_type)
+        self._check_match_exhaustive(node, subject_type)
+        if not arm_types:
+            node.diverges = True
+            return self._annotate(node, VOID)
+        node.diverges = False
+        return self._annotate(
+            node, self._join_types(arm_types, node.span, "E3011")
+        )
+
+    def _expr_diverges(self, node: ast.Expr) -> bool:
+        if isinstance(node, (ast.ReturnExpr, ast.BreakExpr, ast.ContinueExpr)):
+            return True
+        return bool(getattr(node, "diverges", False))
+
+    def _join_types(
+        self, types: list[Type], span: Span, code: str
+    ) -> Type:
+        result: Type | None = None
+        saw_nil = False
+        for type_ in types:
+            if isinstance(type_, ErrorType):
+                continue
+            if isinstance(type_, NilType):
+                saw_nil = True
+                continue
+            if result is None:
+                result = type_
+                continue
+            if result == type_:
+                continue
+            if is_assignable(result, type_):
+                continue
+            if is_assignable(type_, result):
+                result = type_
+                continue
+            self.bag.add(
+                code,
+                span,
+                expected=type_to_str(result),
+                found=type_to_str(type_),
+            )
+            return ErrorType()
+        if saw_nil:
+            if result is None:
+                return NIL
+            if isinstance(result, OptionalType):
+                return result
+            return OptionalType(result)
+        return result if result is not None else ErrorType()
+
+    def _check_match_exhaustive(
+        self, node: ast.MatchExpr, subject_type: Type
+    ) -> None:
+        if isinstance(subject_type, ErrorType) or not node.arms:
+            if not node.arms:
+                self.bag.add("E3012", node.span, type="<empty>")
+            return
+        patterns = [
+            arm.pattern for arm in node.arms if arm.guard is None
+        ]
+        for pattern in patterns:
+            if isinstance(pattern, ast.WildcardPat):
+                return
+            if isinstance(pattern, ast.BindingPat):
+                return
+        if subject_type == BOOL:
+            covered: set[bool] = set()
+            for pattern in patterns:
+                if (
+                    isinstance(pattern, ast.LitPat)
+                    and isinstance(pattern.lit, ast.BoolLit)
+                ):
+                    covered.add(bool(pattern.lit.value))
+            if covered != {True, False}:
+                self.bag.add(
+                    "E3012", node.span, type=type_to_str(subject_type)
+                )
+            return
+        if isinstance(subject_type, NamedType):
+            enum_sig = self._enum_sig(subject_type.name)
+            if enum_sig is not None:
+                covered_tags = {
+                    pattern.tag
+                    for pattern in patterns
+                    if isinstance(pattern, ast.EnumPat)
+                }
+                needed = {variant.tag for variant in enum_sig.variants}
+                if not needed.issubset(covered_tags):
+                    self.bag.add(
+                        "E3012", node.span, type=type_to_str(subject_type)
+                    )
+                return
+        self.bag.add("E3012", node.span, type=type_to_str(subject_type))
+
+    # -- patterns -------------------------------------------------------
+    def _check_pattern(self, pattern: ast.Pattern, subject_type: Type) -> None:
+        if isinstance(pattern, ast.WildcardPat):
+            return
+        if isinstance(pattern, ast.BindingPat):
+            if pattern.name != "_":
+                self._declare_local(
+                    pattern.name,
+                    subject_type,
+                    pattern.span,
+                    "pattern",
+                    mutable=False,
+                )
+            return
+        if isinstance(pattern, ast.LitPat):
+            literal_type = self._check_expr(pattern.lit)
+            if not (
+                is_assignable(subject_type, literal_type)
+                or is_assignable(literal_type, subject_type)
+            ):
+                self.bag.add(
+                    "E3024",
+                    pattern.span,
+                    expected=type_to_str(subject_type),
+                    found=type_to_str(literal_type),
+                )
+            return
+        if isinstance(pattern, ast.RangePat):
+            if isinstance(subject_type, ErrorType):
+                return
+            if subject_type != INT:
+                self.bag.add(
+                    "E3024",
+                    pattern.span,
+                    expected="Int",
+                    found=type_to_str(subject_type),
+                )
+            return
+        if isinstance(pattern, ast.NilPat):
+            if isinstance(subject_type, ErrorType):
+                return
+            if not isinstance(subject_type, OptionalType):
+                self.bag.add(
+                    "E3024",
+                    pattern.span,
+                    expected=type_to_str(subject_type),
+                    found="nil",
+                )
+            return
+        if isinstance(pattern, ast.EnumPat):
+            self._check_enum_pattern(pattern, subject_type)
+            return
+        if isinstance(pattern, ast.TuplePat):
+            if isinstance(subject_type, ErrorType):
+                for item in pattern.items:
+                    self._check_pattern(item, ErrorType())
+                return
+            if not isinstance(subject_type, TupleType) or len(
+                subject_type.items
+            ) != len(pattern.items):
+                self.bag.add(
+                    "E3024",
+                    pattern.span,
+                    expected=type_to_str(subject_type),
+                    found="tuple pattern",
+                )
+                for item in pattern.items:
+                    self._check_pattern(item, ErrorType())
+                return
+            for item, item_type in zip(pattern.items, subject_type.items):
+                self._check_pattern(item, item_type)
+            return
+        self.bag.add(
+            "E3027", pattern.span, feature=f"pattern {type(pattern).__name__}"
+        )
+
+    def _check_enum_pattern(
+        self, pattern: ast.EnumPat, subject_type: Type
+    ) -> None:
+        variant_name = pattern.name.rsplit("::", 1)[-1]
+        enum_named: NamedType | None = None
+        enum_sig: EnumSig | None = None
+        if isinstance(subject_type, NamedType):
+            candidate = self._enum_sig(subject_type.name)
+            if candidate is not None:
+                enum_named = subject_type
+                enum_sig = candidate
+        if enum_named is None or enum_sig is None:
+            if isinstance(subject_type, ErrorType):
+                pattern.tag = 0
+                pattern.enum_type_name = ""
+                for item in pattern.payload:
+                    self._check_pattern(item, ErrorType())
+                return
+            self.bag.add(
+                "E3024",
+                pattern.span,
+                expected=type_to_str(subject_type),
+                found=variant_name,
+            )
+            pattern.tag = 0
+            pattern.enum_type_name = ""
+            for item in pattern.payload:
+                self._check_pattern(item, ErrorType())
+            return
+        variant = enum_sig.variant_map().get(variant_name)
+        if variant is None:
+            self.bag.add(
+                "E2012", pattern.span, name=variant_name
+            )
+            pattern.tag = 0
+            pattern.enum_type_name = enum_named.name
+            for item in pattern.payload:
+                self._check_pattern(item, ErrorType())
+            return
+        pattern.tag = variant.tag
+        pattern.enum_type_name = enum_named.name
+        mapping: dict[str, Type] = {}
+        if len(enum_sig.type_params) == len(enum_named.args):
+            mapping = dict(zip(enum_sig.type_params, enum_named.args))
+        payload_types = tuple(
+            substitute(item, mapping) for item in variant.payload
+        )
+        if len(pattern.payload) != len(payload_types):
+            self.bag.add(
+                "E3005",
+                pattern.span,
+                n=len(payload_types),
+                found=len(pattern.payload),
+            )
+        for item, item_type in zip(
+            pattern.payload, payload_types
+        ):
+            self._check_pattern(item, item_type)
+
+    # -- loops ----------------------------------------------------------
+    def _check_while(self, node: ast.WhileExpr) -> Type:
+        condition = self._check_expr(node.cond, expected=BOOL)
+        self._require_bool(condition, node.cond.span)
+        self.loop_depth += 1
+        self._check_block(node.body)
+        self.loop_depth -= 1
+        return self._annotate(node, VOID)
+
+    def _check_loop(self, node: ast.LoopExpr) -> Type:
+        self.loop_depth += 1
+        self._check_block(node.body)
+        self.loop_depth -= 1
+        return self._annotate(node, VOID)
+
+    def _check_for(self, node: ast.ForExpr) -> Type:
+        iterable_type = self._check_expr(node.iterable, allow_range=True)
+        element_type: Type = ErrorType()
+        iter_kind = "array"
+        if isinstance(iterable_type, ArrayType):
+            element_type = iterable_type.elem
+            iter_kind = "array"
+        elif iterable_type == STR:
+            element_type = CHAR
+            iter_kind = "str"
+        elif isinstance(iterable_type, RangeType):
+            element_type = INT
+            iter_kind = "range"
+        elif isinstance(iterable_type, ErrorType):
+            element_type = ErrorType()
+            iter_kind = "array"
+        elif iterable_type == ANY:
+            self.bag.add("E3003", node.iterable.span, op="for", type="Any")
+            element_type = ErrorType()
+        else:
+            self.bag.add(
+                "E3003",
+                node.iterable.span,
+                op="for",
+                type=type_to_str(iterable_type),
+            )
+            element_type = ErrorType()
+        node.iter_kind = iter_kind
+        self._push_scope()
+        if node.name != "_":
+            self._declare_local(
+                node.name, element_type, node.span, "for", mutable=False
+            )
+        self.loop_depth += 1
+        self._check_block(node.body)
+        self.loop_depth -= 1
+        self._pop_scope()
+        return self._annotate(node, VOID)
+
+    def _check_break(self, node: ast.BreakExpr) -> Type:
+        if self.loop_depth == 0:
+            self.bag.add("E2006", node.span)
+        return self._annotate(node, VOID)
+
+    def _check_continue(self, node: ast.ContinueExpr) -> Type:
+        if self.loop_depth == 0:
+            self.bag.add("E2007", node.span)
+        return self._annotate(node, VOID)
+
+    def _check_return(self, node: ast.ReturnExpr) -> Type:
+        context = self.fn_ctx
+        if context is None:
+            self.bag.add("E2008", node.span)
+            if node.value is not None:
+                self._check_expr(node.value)
+            return self._annotate(node, VOID)
+        if node.value is None:
+            if context.ret != VOID and not isinstance(context.ret, ErrorType):
+                self.bag.add("E3026", node.span, expected=type_to_str(context.ret))
+            return self._annotate(node, VOID)
+        expected = context.ret if context.ret != VOID else None
+        value_type = self._check_expr(node.value, expected=expected)
+        if context.ret == VOID:
+            if not isinstance(value_type, ErrorType):
+                self.bag.add(
+                    "E3015",
+                    node.value.span,
+                    expected="Void",
+                    found=type_to_str(value_type),
+                )
+        elif not is_assignable(context.ret, value_type):
+            self.bag.add(
+                "E3015",
+                node.value.span,
+                expected=type_to_str(context.ret),
+                found=type_to_str(value_type),
+            )
+        return self._annotate(node, VOID)
+
+    # ------------------------------------------------------------------
+    # Interface export
+    # ------------------------------------------------------------------
+    def _build_interface(self) -> Interface:
+        interface = Interface(module=self.module_path)
+        for name, decl in self.functions.items():
+            if not getattr(decl, "exported", False):
+                continue
+            signature = self._fn_sig(decl)
+            interface.functions[name] = fn_sig(
+                name,
+                signature.params,
+                signature.ret,
+                decl.type_params,
+            )
+        exported_structs = {
+            name for name, decl in self.structs.items()
+            if getattr(decl, "exported", False)
+        }
+        exported_enums = {
+            name for name, decl in self.enums.items()
+            if getattr(decl, "exported", False)
+        }
+        exported_traits = {
+            name for name, decl in self.traits.items()
+            if getattr(decl, "exported", False)
+        }
+        for name in exported_structs:
+            signature = self.struct_sigs.get(qualify(self.module_path, name))
+            if signature is not None:
+                interface.structs[name] = signature
+        for name in exported_enums:
+            signature = self.enum_sigs.get(qualify(self.module_path, name))
+            if signature is not None:
+                interface.enums[name] = signature
+        for name in exported_traits:
+            signature = self.trait_sigs.get(qualify(self.module_path, name))
+            if signature is not None:
+                interface.traits[name] = signature
+        for impl in self.impls:
+            if not impl.type_name:
+                continue
+            target_short = short_name(impl.type_name)
+            target_exported = (
+                target_short in exported_structs
+                or target_short in exported_enums
+            )
+            trait_exported = (
+                impl.trait_name is not None
+                and short_name(impl.trait_name) in exported_traits
+                and module_of(impl.trait_name) == self.module_path
+            )
+            if not (target_exported or trait_exported):
+                continue
+            methods: list[FnSig] = []
+            for method_name, method_decl in impl.methods.items():
+                signature = self._fn_sig(method_decl)
+                methods.append(
+                    FnSig(
+                        name=method_name,
+                        type_params=tuple(method_decl.type_params or ()),
+                        params=tuple(signature.params),
+                        ret=signature.ret,
+                        is_method=signature.is_method,
+                        receiver_type=signature.receiver_type,
+                        trait_name=impl.trait_name,
+                    )
+                )
+            interface.impls.append(
+                ImplSig(
+                    type_name=impl.type_name,
+                    type_args=impl.type_args,
+                    trait_name=impl.trait_name,
+                    methods=tuple(methods),
+                )
+            )
+        return interface
+
+
+# ---------------------------------------------------------------------------
+# Convenience entry point
+# ---------------------------------------------------------------------------
+
+
+def check_module(
+    module: ast.Module,
+    dep_interfaces: dict[str, Interface] | None,
+    bag: DiagnosticBag,
+) -> Interface:
+    """Check one module and return its exported interface."""
+    return Checker(module, dep_interfaces, bag).check()

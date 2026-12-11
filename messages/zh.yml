@@ -1,0 +1,1101 @@
+# Larkin 诊断消息 —— 简体中文。
+# docs/ARCHITECTURE.md 第 9 节中的每个错误码都有 title/explain/help。
+# 占位符使用 Python str.format 语法；未知占位符会原样保留。
+# 本文件的错误码集合与标签集合必须与 messages/en.yml 严格一致
+# （由 ci/check-messages.py 校验）。
+
+E0001:
+  title: "无法识别的字符 `{ch}`"
+  explain: |
+    词法分析器遇到了一个不能作为任何 Larkin 标记开头的字符。Larkin 源文件使用
+    UTF-8 编码，但标识符、关键字和运算符限定为 ASCII；非 ASCII 文本只能出现在
+    字符串或字符字面量中。
+  help: |
+    删除多余的字符，或把文本放进字符串字面量。Unicode 码点可以用转义写出，例如：
+      let smile = "\u{1F600}"
+
+E0002:
+  title: "字符串字面量未闭合"
+  explain: |
+    字符串字面量已经开始，但在行尾（或文件结尾）之前一直没有闭合。普通字符串
+    必须在开始的那一行结束，因为换行会终止它。
+  help: |
+    补上结尾的引号；文本确实跨行时改用多行字符串：
+      let a = "一行文本"
+      let b = """跨两行的
+      文本"""
+
+E0003:
+  title: "无效的转义序列"
+  explain: |
+    字符串或字符字面量中的反斜杠后面跟了一个无法识别的字符。Larkin 支持 `\n`、
+    `\t`、`\r`、`\0`、`\\`、`\'`、`\"` 以及 Unicode 形式 `\u{...}`。
+  help: |
+    改用受支持的转义；如果要表示字面意义上的反斜杠，就写两个反斜杠：
+      let path = "C:\\temp"
+      let tab = "a\tb"
+
+E0004:
+  title: "无效的字符字面量"
+  explain: |
+    字符字面量必须在单引号中恰好包含一个字符。空字面量（`''`）、包含多个字符的
+    字面量（`'ab'`）以及跨行书写的字面量都会被拒绝。超过一个字符的文本请使用
+    字符串字面量。
+  help: |
+    只保留一个字符，或者改用字符串：
+      let c = 'a'
+      let s = "ab"
+    像 `'\n'`、`'\u{1F600}'` 这样的转义也按一个字符计算。
+
+E0005:
+  title: "数字字面量格式错误"
+  explain: |
+    某个数字字面量无法解析。常见原因是数字分隔符位置不对（`1__000`、末尾多一个
+    `_`）、进制前缀后没有数字（`0x`）或指数部分不完整。
+  help: |
+    数字分隔符必须夹在数字之间：
+      let good = 1_000_000
+      let hex = 0xDEAD_BEEF
+      let bin = 0b1010_0001
+
+E0006:
+  title: "块注释未闭合"
+  explain: |
+    块注释以 `/*` 开始，但在找到匹配的 `*/` 之前就到达了文件结尾。Larkin 的块注释
+    可以嵌套，因此每个 `/*` 都需要有自己的 `*/`。
+  help: |
+    为每一层嵌套注释都补上结束标记：
+      /* 外层 /* 内层 */ 仍属于注释 */
+      let x = 1
+
+E0007:
+  title: "整数字面量超出范围：`{value}`"
+  explain: |
+    Larkin 的 `Int` 是有符号 64 位整数。大于 2^63 - 1 的字面量无法表示，因此
+    词法分析器会直接报错，而不是悄悄截断或回绕。
+  help: |
+    使用更小的值、拆分计算，或在需要浮点范围时使用 `Float`：
+      let big = 9223372036854775807
+      let f = 9223372036854775808.0
+
+E0008:
+  title: "无效的 Unicode 转义"
+  explain: |
+    `\u{...}` 转义必须包含 1 到 6 个十六进制数字，并且对应一个合法的 Unicode
+    标量值。代理区码点以及大于 U+10FFFF 的值都无法表示。
+  help: |
+    在花括号中用十六进制写出码点：
+      let e = "\u{1F600}"
+      let a = "\u{41}"
+
+E0009:
+  title: "标识符包含非 ASCII 字符：`{name}`"
+  explain: |
+    标识符只能包含 ASCII 字母、数字和下划线，且不能以数字开头。非 ASCII 字母
+    看起来很像标识符，会让人误读程序，因此被明确拒绝。
+  help: |
+    用 ASCII 字符重命名标识符；面向用户的文本放进字符串字面量：
+      let greeting = "你好"
+
+E1001:
+  title: "期望 {expected}，实际遇到 {found}"
+  explain: |
+    解析器需要某个特定的标记才能继续当前语法结构，却遇到了其他内容。下一行的
+    附注通常会指出未完成的结构在哪里。
+  help: |
+    补上缺失的标记或删掉多余的标记。最常见的例子是参数列表缺少右括号：
+      fn add(a: Int, b: Int) -> Int { a + b }
+
+E1002:
+  title: "意外的 {found}"
+  explain: |
+    这个标记本身合法，但不能出现在当前位置。通常说明它前面的表达式或声明已经
+    结束，多余的标记没有归属。
+  help: |
+    删除多余的标记，或补全它所属的结构。如果两条语句写在了同一行，请用 `;`
+    分隔：
+      let a = 1
+      let b = 2
+
+E1003:
+  title: "期望表达式，实际遇到 {found}"
+  explain: |
+    这里需要一个表达式，例如 `let x =` 的右侧、`return` 之后或 match 分支的
+    主体，但解析器遇到了不能作为表达式开头的内容。
+  help: |
+    给出一个值。表达式包括字面量、变量、调用、`if`、`match`、代码块以及数组和
+    元组字面量：
+      let x = 1
+      let y = if x > 0 { x } else { -x }
+
+E1004:
+  title: "期望类型，实际遇到 {found}"
+  explain: |
+    这里需要类型标注或泛型实参，但解析器遇到的内容不是类型。类型名以大写字母
+    开头，或者是 `Int`、`Str`、`Void` 这样的原生类型关键字。
+  help: |
+    在冒号后面写出类型，或者删除类型标注：
+      let n: Int = 1
+      let items: [Int] = [1, 2, 3]
+
+E1005:
+  title: "期望模式，实际遇到 {found}"
+  explain: |
+    match 分支需要在 `=>` 左侧写一个模式。模式可以是 `_`、绑定名、字面量、
+    像 `1..9` 这样的范围、像 `Some(x)` 这样的变体、元组模式或 `nil`。
+  help: |
+    在 `=>` 左侧补上模式：
+      match n {
+        0 => "零"
+        1..9 => "一位数"
+        _ => "其他"
+      }
+
+E1006:
+  title: "期望标识符，实际遇到 {found}"
+  explain: |
+    声明或模式需要一个名字，但没有提供。关键字不能当作标识符使用，这种情况会
+    单独报为 E1015。
+  help: |
+    写一个合法的名字：
+      let total = 0
+      fn compute_total() -> Int { total }
+
+E1007:
+  title: "定界符 `{ch}` 未闭合"
+  explain: |
+    某个 `(`、`[` 或 `{` 已经打开，但始终没有出现对应的结束定界符。解析器报告
+    的是开始位置，通常也是补上结束定界符的地方。
+  help: |
+    补上结束定界符。括号可以跨多行，但每个开始符号都必须有对应的结束符号：
+      fn area(w: Int, h: Int) -> Int {
+        w * h
+      }
+
+E1008:
+  title: "结束定界符不匹配：期望 `{expected}`，实际遇到 `{found}`"
+  explain: |
+    结束定界符与最内层尚未闭合的开始定界符不匹配。例如用 `)` 去结束 `[`，或用
+    `}` 去结束 `(`。
+  help: |
+    把结束定界符换成消息中指出的那个：
+      let items = [1, 2, 3]
+      let total = (items[0] + items[1]) * 2
+
+E1009:
+  title: "同一行写多条语句需要 `;`"
+  explain: |
+    Larkin 的分号是可选的：换行即表示一条语句结束。当两条语句写在同一行时，
+    必须用 `;` 分隔，否则解析器无法判断第一条语句在哪里结束。
+  help: |
+    插入分号，或者让每条语句单独占一行：
+      let a = 1; let b = 2
+
+E1010:
+  title: "无效的赋值目标"
+  explain: |
+    `=` 左侧只能是可以保存值的位置：可变局部变量、可变局部变量的字段、数组元素
+    或可变结构体字段。字面量、函数调用和不可变绑定都不能被赋值。
+  help: |
+    改为赋值给可变绑定：
+      let mut x = 1
+      x = 2
+
+E1011:
+  title: "期望函数体"
+  explain: |
+    函数声明需要 `{ ... }` 形式的函数体。只有写在 `trait` 块中的方法签名可以
+    省略函数体，其实现稍后由 `impl` 提供。
+  help: |
+    补上函数体，或把签名放进特质中：
+      fn answer() -> Int { 42 }
+
+E1012:
+  title: "无效的泛型参数列表"
+  explain: |
+    泛型参数列表不能为空，其中的名字必须唯一，并且只能是普通的参数名，例如
+    `[T, U]`。重复项或非名字项都会被拒绝。
+  help: |
+    每个类型参数只列一次：
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+
+E1013:
+  title: "无效的属性 `{name}`"
+  explain: |
+    属性必须写成 `@name` 或 `@name(arguments)`，并且紧挨着它所修饰的声明。
+    Larkin 认识的属性有 `@test`、`@inline` 和 `@deprecated`；未知属性只会产生
+    警告，不算错误。
+  help: |
+    把格式正确的属性放到声明前面：
+      @deprecated("请改用 compute_total")
+      fn total() -> Int { 0 }
+
+E1014:
+  title: "无效的编译器指令 `{name}`"
+  explain: |
+    编译器指令必须写成 `#name(key: value, ...)`，使用具名参数，并放在它控制的
+    声明之前。当前唯一生效的条件是 `#cfg(target: "...")`。
+  help: |
+    使用文档规定的形式：把指令 `#cfg(target: "linux")` 单独写在一行，紧挨着它
+    所控制的声明：
+      fn platform() -> Str { "linux" }
+
+E1015:
+  title: "关键字 `{name}` 被用作标识符"
+  explain: |
+    `fn`、`let`、`match`、`struct`、`trait` 等关键字是保留字，不能用作变量名、
+    函数名、字段名或类型名。这样文法才能保持无歧义。
+  help: |
+    换一个名字，例如加上前缀或后缀：
+      let match_result = 1
+
+E1016:
+  title: "`else` 没有对应的 `if`"
+  explain: |
+    `else` 块必须紧跟在 `if` 或 `else if` 块之后。解析器在没有任何 `if` 正在
+    进行的位置遇到了 `else`。
+  help: |
+    把 `else` 接到 `if` 上，或者删除它：
+      if ready {
+        start()
+      } else {
+        wait()
+      }
+
+E2001:
+  title: "未定义的变量 `{name}`"
+  explain: |
+    该名字出现在表达式位置，但作用域内没有同名局部绑定、参数或已导入的条目。
+    模块顶层的声明是在整个模块读完后统一解析的，所以这不是顺序问题。
+  help: |
+    检查拼写、先声明变量，或导入它：
+      let count = 0
+      println(str(count))
+
+E2002:
+  title: "未定义的函数 `{name}`"
+  explain: |
+    调用指向的函数既没有在当前模块中声明，也没有被导入。方法必须通过接收者调用
+    （`value.method()`），不能当作普通函数调用。
+  help: |
+    声明该函数、导入它，或用模块名限定：
+      import util::math
+      let x = math::abs(-3)
+
+E2003:
+  title: "未定义的类型 `{name}`"
+  explain: |
+    类型标注或泛型实参指向的类型既没有在当前模块中声明，也没有被导入。内置类型
+    必须严格写成 `Int`、`Float`、`Bool`、`Char`、`Str`、`Void` 和 `Any`。
+  help: |
+    正确拼写内置类型，或导入已声明的类型：
+      let n: Int = 1
+
+E2004:
+  title: "重复定义 `{name}`"
+  explain: |
+    同一作用域内有两个声明使用了同一个名字。顶层声明与书写顺序无关，这意味后
+    出现的定义不能覆盖先出现的定义。
+  help: |
+    给其中一个声明改名，或删除重复的声明：
+      fn compute_total() -> Int { 1 }
+      fn compute_average() -> Int { 0 }
+
+E2005:
+  title: "不能给不可变绑定 `{name}` 赋值"
+  explain: |
+    该绑定由 `let` 引入，默认不可变，但程序尝试给它赋值。可变性必须在创建绑定的
+    地方声明，而不是在赋值的地方声明。
+  help: |
+    用 `mut` 声明该绑定：
+      let mut count = 0
+      count = count + 1
+
+E2006:
+  title: "`break` 不在循环中"
+  explain: |
+    `break` 用于跳出最内层的 `while`、`for` 或 `loop`。它被用在没有任何循环
+    包裹的位置，因此没有可跳出的目标。
+  help: |
+    把 `break` 移进循环，或改为从函数返回：
+      while true {
+        break
+      }
+
+E2007:
+  title: "`continue` 不在循环中"
+  explain: |
+    `continue` 用于跳到最内层循环的下一次迭代。它被用在没有任何循环包裹的位置。
+  help: |
+    把 `continue` 移进循环体：
+      for i in 0..10 {
+        continue
+      }
+
+E2008:
+  title: "`return` 不在函数中"
+  explain: |
+    `return` 用于结束当前函数。它被用在任何函数体之外，例如模块顶层，而那里只
+    允许出现声明。
+  help: |
+    把该语句放进函数中：
+      fn main() -> Void {
+        return
+      }
+
+E2009:
+  title: "未知的字段 `{field}`"
+  explain: |
+    访问结构体值时使用的字段名没有在结构体中声明。结构体字段在声明处固定，运行
+    时无法追加字段。
+  help: |
+    使用已声明的字段，或把该字段加入结构体：
+      struct Point {
+        x: Int,
+        y: Int,
+      }
+      let p = Point { x: 1, y: 2 }
+      println(str(p.x))
+
+E2010:
+  title: "结构体字面量缺少字段 `{field}`"
+  explain: |
+    创建结构体值时必须初始化它的每一个字段。当前结构体字面量至少漏掉了一个字段，
+    这样构造出来的值是不完整的。
+  help: |
+    补上缺失的字段：
+      let p = Point { x: 1, y: 2 }
+
+E2011:
+  title: "结构体字面量中字段 `{field}` 重复"
+  explain: |
+    同一个字段在同一个结构体字面量中被初始化了两次。后一个值会悄悄覆盖前一个值，
+    因此被拒绝。
+  help: |
+    每个字段只保留一个初始化项：
+      let p = Point { x: 1, y: 2 }
+
+E2012:
+  title: "未知的枚举变体 `{name}`"
+  explain: |
+    该变体不属于正在构造或匹配的枚举。变体名属于其所在的枚举，因此另一个枚举中
+    同名的变体不会被接受。
+  help: |
+    使用已声明的变体；需要明确所属枚举时加上限定：
+      enum Color {
+        Red,
+        Green,
+        Blue,
+      }
+      let c = Color::Red
+
+E2013:
+  title: "`{name}` 是私有的"
+  explain: |
+    该条目存在，但没有从它所在的模块导出。只有标记为 `export` 的声明对其他模块
+    可见，其余内容都只对声明它的文件私有。
+  help: |
+    在它自己的模块中导出，或改用公开接口：
+      export fn helper() -> Int { 1 }
+    然后在需要的地方导入它。
+
+E2014:
+  title: "参数 `{name}` 重复"
+  explain: |
+    同一个函数的两个参数使用了同一个名字，函数体无法区分它们，调用也会产生歧义。
+  help: |
+    让每个参数都有不同的名字：
+      fn distance(x: Int, y: Int) -> Int { x + y }
+
+E2015:
+  title: "无法解析方法 `{name}`"
+  explain: |
+    方法调用指向的方法没有为接收者类型声明。方法通过 `impl Type { ... }` 或实现
+    特质来引入，并且必须位于声明该类型的模块中。
+  help: |
+    在该类型的 `impl` 块中声明这个方法：
+      impl Point {
+        fn sum(self) -> Int { self.x + self.y }
+      }
+
+E2016:
+  title: "缺少 `fn main()`"
+  explain: |
+    程序的入口模块必须定义 `fn main() -> Void`。该模块被当作入口点编译，却没有
+    找到 `main` 函数。
+  help: |
+    在入口模块中添加入口函数：
+      fn main() -> Void {
+        println("hello")
+      }
+
+E2017:
+  title: "`self` 用在方法之外"
+  explain: |
+    `self` 表示方法的接收者，只在 `impl` 或 `trait` 块中声明的方法里绑定。普通
+    函数没有接收者。
+  help: |
+    改用普通参数，或把函数移进 `impl` 块：
+      fn total(p: Point) -> Int { p.x + p.y }
+
+E3001:
+  title: "类型不匹配：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    表达式产生的类型与上下文要求的类型不同。Larkin 在无关类型之间没有隐式转换，
+    因此值必须与目标类型完全一致。
+  help: |
+    产生期望的类型；在允许的情况下使用显式类型转换：
+      let n: Int = 1
+      let f: Float = n as Float
+
+E3002:
+  title: "没有隐式的数值转换：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    `Int`、`Float`、`Char` 和 `Bool` 是不同的类型，永远不会隐式转换。在赋值、
+    传参或算术表达式中混用它们都是错误，即使数值本身能够容纳。
+  help: |
+    用 `as` 显式转换，并注意转换可能截断：
+      let n = 3
+      let f = n as Float
+      let back = f as Int
+
+E3003:
+  title: "运算符 `{op}` 不能用于这里"
+  explain: |
+    该运算符不支持给定的操作数类型。例如 `Str` 上没有定义 `-`，而 `Any` 上的
+    算术运算不被允许，因为编译期无法知道它的动态类型。
+  help: |
+    把操作数转换成受支持的类型，或改用 `str` 等函数进行格式化：
+      let joined = "a" + "b"
+      let n = 3 - 1
+
+E3004:
+  title: "条件必须是 `Bool`，实际为 `{found}`"
+  explain: |
+    `if`、`while` 以及 match 守卫都会判断一个条件，条件必须是 `Bool`。与某些
+    语言不同，整数或非空字符串不会被当作真值。
+  help: |
+    写出明确的比较：
+      if count > 0 {
+        println("正数")
+      }
+
+E3005:
+  title: "参数个数错误：期望 {n} 个"
+  explain: |
+    调用提供的参数个数与函数声明的参数个数不同。每个参数都必须传入；Larkin 不
+    支持默认参数。
+  help: |
+    严格按声明传入参数：
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+E3006:
+  title: "参数类型不匹配：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    该位置上的参数类型与对应的形参类型不同。参数按位置匹配，因此除了检查类型，也
+    要检查参数顺序。
+  help: |
+    转换该值，或传入期望的类型：
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+E3007:
+  title: "类型 `{found}` 的值不可调用"
+  explain: |
+    调用表达式作用在了一个不是函数的值上。只有函数、方法以及函数类型的值可以被
+    调用。
+  help: |
+    用名字调用函数，或先把函数类型的值绑定出来：
+      fn double(n: Int) -> Int { n * 2 }
+      let result = double(3)
+
+E3008:
+  title: "类型 `{found}` 的值不能索引"
+  explain: |
+    索引只对数组、`Str` 和元组定义。对 `Int` 或结构体等其他类型使用索引是错误
+    的。
+  help: |
+    只对可索引的值使用索引：
+      let items = [1, 2, 3]
+      let first = items[0]
+
+E3009:
+  title: "索引必须是 `Int`，实际为 `{found}`"
+  explain: |
+    数组和字符串的索引是整数。像 `Float` 这样的其他数值类型即使数值是整数也不被
+    接受。
+  help: |
+    使用 `Int` 索引：
+      let items = [1, 2, 3]
+      let first = items[0]
+
+E3010:
+  title: "`if` 各分支类型不兼容：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    当 `if` 作为表达式使用且存在 `else` 时，两个分支必须产生相同的类型。没有
+    `else` 的 `if` 类型为 `Void`，不能用在需要值的地方。
+  help: |
+    让两个分支的类型一致，或忽略该值：
+      let label = if n == 0 { "零" } else { "非零" }
+
+E3011:
+  title: "match 各分支类型不兼容：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    `match` 表达式只有一个结果类型，因此每个分支主体都必须产生该类型。只产生副作用
+    的分支应以 `()` 结束，并把整个 match 当作语句使用。
+  help: |
+    让所有分支主体类型一致：
+      let text = match n {
+        0 => "零",
+        _ => "其他",
+      }
+
+E3012:
+  title: "match 未覆盖所有情况"
+  explain: |
+    `match` 必须处理主题类型所有可能的值。类型检查器会指出尚未覆盖的模式，例如
+    漏掉的 `nil` 情况或缺失的 `_` 兜底分支。
+  help: |
+    补上缺失的模式，或添加通配分支：
+      let text = match n {
+        0 => "零",
+        1 => "一",
+        _ => "其他",
+      }
+
+E3013:
+  title: "需要类型标注"
+  explain: |
+    类型检查器无法从上下文推断该表达式的类型。泛型函数的类型参数只出现在返回类型
+    时，以及空集合，都会出现这种情况。
+  help: |
+    给绑定或调用加上标注：
+      fn make[T]() -> T { panic("尚未实现") }
+      let value: Int = make()
+
+E3014:
+  title: "重新赋值的类型不匹配：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    可变绑定保持声明时的类型。赋入其他类型的值会让变量在程序中途改变类型，因此
+    类型检查器禁止这样做。
+  help: |
+    赋入原类型的值，或声明一个新的绑定：
+      let mut x = 1
+      x = 2
+
+E3015:
+  title: "返回类型不匹配：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    函数体返回的表达式的类型必须与 `-> T` 中声明的返回类型完全一致；即使数值上
+    看起来可以转换，Larkin 也不会做隐式转换，类型不同就是错误。
+  help: |
+    返回声明的类型，或修改函数签名：
+      fn answer() -> Int {
+        42
+      }
+
+E3016:
+  title: "泛型实参个数错误：期望 {n} 个"
+  explain: |
+    泛型类型或泛型函数传入的类型实参个数不对。泛型的参数个数由声明固定。
+  help: |
+    每个类型参数恰好传入一次：
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+      let p: Pair[Int, Str] = Pair { first: 1, second: "one" }
+
+E3017:
+  title: "`nil` 需要可选类型，实际为 `{found}`"
+  explain: |
+    `nil` 表示可选类型（`T?`）的“无值”情况。它不能被放进普通类型，否则编译期
+    就无法知道该值可能缺失。
+  help: |
+    把类型声明为可选类型：
+      let maybe: Int? = nil
+
+E3018:
+  title: "不能解包非可选类型的值 `{found}`"
+  explain: |
+    后缀 `!` 用于解包可选类型，在值为 `nil` 时于运行时失败。把它用在非可选类型
+    的值上一定是错误的。
+  help: |
+    去掉 `!`，或先把值存成可选类型：
+      let x: Int? = 1
+      let y = x!
+      let z = 2
+
+E3019:
+  title: "特质方法 `{name}` 未实现"
+  explain: |
+    `impl` 块声明要实现某个特质，但没有提供该特质声明的全部方法。特质实现会被
+    检查是否完整。
+  help: |
+    实现缺失的方法：
+      trait Shape {
+        fn area(self) -> Int
+      }
+      impl Shape for Square {
+        fn area(self) -> Int { self.side * self.side }
+      }
+
+E3020:
+  title: "特质 `{name}` 不能用作类型"
+  explain: |
+    Larkin 采用静态派发：特质描述一组方法，但不存在动态特质对象类型。特质名不是
+    类型标注。
+  help: |
+    使用具体类型，或让函数直接接收该类型：
+      fn area(s: Square) -> Int { s.side * s.side }
+
+E3021:
+  title: "`{name}` 不是结构体"
+  explain: |
+    结构体字面量使用了枚举、原生类型或特质的名字。结构体字面量只对结构体声明
+    存在。
+  help: |
+    使用结构体类型，或通过变体构造枚举：
+      let p = Point { x: 1, y: 2 }
+      let c = Color::Red
+
+E3022:
+  title: "无效的类型转换"
+  explain: |
+    转换运算符只支持数值与字符之间的转换：`Int`↔`Float`、`Int`↔`Char`，以及
+    同类型转换。`Str` 与 `Int` 等无关类型之间不允许转换。
+  help: |
+    文本转换请使用函数，`as` 只用于数值类型：
+      let n = 3
+      let f = n as Float
+
+E3023:
+  title: "空数组字面量需要类型标注"
+  explain: |
+    空数组字面量中没有任何元素可以揭示元素类型，类型检查器无法凭空推断，因此绑定
+    处必须写明类型。
+  help: |
+    标注数组类型：
+      let items: [Int] = []
+
+E3024:
+  title: "模式类型不匹配：期望 `{expected}`，实际为 `{found}`"
+  explain: |
+    该模式永远无法匹配主题的类型，例如用字符串字面量去匹配 `Int`。这样的分支属于
+    死代码。
+  help: |
+    匹配主题的类型，或更换主题：
+      let n = 1
+      let text = match n {
+        1 => "一",
+        _ => "其他",
+      }
+
+E3025:
+  title: "不能为外部类型 `{name}` 实现特质"
+  explain: |
+    为已有类型编写 `impl` 块时，必须位于声明该类型的模块中，这样所有实现都可见且
+    不会互相冲突。
+  help: |
+    把 `impl` 块移进声明该类型的模块，或引入一个本地的包装结构体。
+
+E3026:
+  title: "缺少返回值：期望 `{expected}`"
+  explain: |
+    函数声明的返回类型不是 `Void`，但函数体存在可以不产生值就结束的路径。每条
+    路径都必须以声明类型的值结束。
+  help: |
+    在每条路径上都返回值：
+      fn answer() -> Int {
+        42
+      }
+
+E3027:
+  title: "不支持的特性"
+  explain: |
+    该语法结构不属于已实现的 Larkin 子集。例如特质约束（`[T: Show]`）、lambda、
+    闭包、动态特质对象，以及前缀 `&`、`*` 这类引用/指针运算符都会被拒绝；E4xxx
+    错误码为未来的借用检查器保留，当前没有借用检查器。
+  help: |
+    用已支持的特性重写：普通泛型参数、通过 `impl` 的静态特质派发，以及具名函数。
+
+E5001:
+  title: "找不到模块 `{module}`"
+  explain: |
+    导入路径没有解析到入口文件所在目录下的任何 `.lk` 文件。模块路径是相对于入口
+    文件所在目录的文件路径，用 `::` 代替 `/`，并省略 `.lk` 后缀。
+  help: |
+    检查拼写和文件位置：
+      import util::math
+    当入口文件是 `src/main.lk` 时，它对应 `src/util/math.lk`。
+
+E5002:
+  title: "被导入的模块没有导出 `{name}`"
+  explain: |
+    模块找到了，但它没有声明这个名称的导出条目。只有标记为 `export` 的声明才能
+    被按名导入。
+  help: |
+    导入已导出的名字，或在该声明处加上导出：
+      export fn helper() -> Int { 1 }
+
+E5003:
+  title: "重复导入 `{name}`"
+  explain: |
+    同一个模块或名字在同一个文件中被导入了多次。第二次导入会再次绑定同一个名字。
+  help: |
+    只保留一个导入；确需两种不同写法时使用别名：
+      import util::math as math
+      import util::text as text
+
+E5004:
+  title: "循环导入，涉及 `{module}`"
+  explain: |
+    模块之间构成的有向图必须无环。两个或更多模块互相导入，导致不存在合法的编译
+    顺序。
+  help: |
+    把共享的声明移到第三个模块，让双方都导入它：
+      src/main.lk       导入 util::model
+      src/util/model.lk 不导入 main 中的任何内容
+
+E5005:
+  title: "无效的模块路径 `{path}`"
+  explain: |
+    该路径在语法上不可用：可能为空、以 `::` 开头或结尾、包含 `..`，或指向项目
+    根目录之外。模块路径必须留在源码树内部。
+  help: |
+    写出不带前导、尾随或重复冒号的相对模块路径：
+      import util::math
+
+E5006:
+  title: "导入的 `{name}` 有歧义"
+  explain: |
+    两个导入绑定了同一个非限定名，因此使用该名字时无法确定指向哪个条目。编译器
+    不会自行猜测。
+  help: |
+    给其中一个导入起别名，或在使用时加限定：
+      import a::value as a_value
+      import b::value as b_value
+
+E5007:
+  title: "不能导入私有条目 `{name}`"
+  explain: |
+    该条目在另一个模块中声明，但没有导出。私有条目在它自己的模块之外不可见，也
+    无法被导入。
+  help: |
+    在它所在的模块中导出：
+      export fn helper() -> Int { 1 }
+
+E0601:
+  title: "在 `{path}` 找不到 `project.yml`"
+  explain: |
+    指定的目录中没有 `project.yml`，Larkin 无法确定要构建的源码树和入口文件。
+    通常只要在项目目录内运行命令即可。
+  help: |
+    用 `larkin new NAME` 创建项目，或把命令指向项目根目录：
+      larkin build path/to/project
+
+E0602:
+  title: "配置项 `{path}` 期望 {expected}，实际为 {actual}"
+  explain: |
+    `project.yml` 中某个字段的类型与模式允许的类型不同。例如布尔字段被写成了带
+    引号的字符串，或标量字段被写成了映射。
+  help: |
+    使用该字段期望的、不加引号的 YAML 类型：
+      incremental:
+        enabled: true
+
+E0603:
+  title: "配置项 `{path}` 的值无效"
+  explain: |
+    字段类型正确，但取值不在允许的集合或范围内。例如未知的目标平台、不支持的语言，
+    或非正的锁超时时间。
+  help: |
+    使用文档中给出的取值：
+      compiler:
+        target: vm
+      lang: zh
+
+E0604:
+  title: "入口文件 `{path}` 不存在"
+  explain: |
+    `entry` 字段指向的文件不存在。入口文件同时决定根模块，以及解析模块路径时使用
+    的基准目录。
+  help: |
+    创建入口文件，或修正 `project.yml` 中的路径：
+      entry: src/main.lk
+
+E0605:
+  title: "输出路径 `{path}` 无效"
+  explain: |
+    `output` 路径无法使用：它可能为空、指向一个已存在的目录，或位于编译器无法
+    创建文件的位置。
+  help: |
+    给出文件路径，最好放在 build 目录下：
+      output: build/my-app
+
+E0610:
+  title: "缓存锁在 {timeout} 毫秒后超时（持有者 PID {pid}）"
+  explain: |
+    另一个 Larkin 进程持有增量缓存锁，并且在 `incremental.lock_timeout_ms`
+    到期前没有释放。消息中给出了持有者进程号，便于区分“构建仍在进行”与“锁已过期”。
+  help: |
+    等待另一个构建结束。如果该进程已不存在，下次运行会自动清理锁；慢速机器上可以
+    调大超时时间：
+      incremental:
+        lock_timeout_ms: 20000
+
+E0611:
+  title: "YAML 语法错误：{path} 第 {line} 行第 {col} 列：{message}"
+  explain: |
+    `project.yml` 无法被 Larkin 内置的 YAML 子集解析器解析。常见原因是用制表符
+    缩进、缺少冒号、重复键，以及像 `{a: 1}`、`[1, 2]` 这样的流式集合——这些是
+    有意不支持的。
+  help: |
+    用空格缩进，映射和列表都用块式写法：
+      dependencies:
+        util:
+          path: ../util
+
+W0001:
+  title: "未使用的变量 `{name}`"
+  explain: |
+    该绑定创建后从未被读取。它可能是重构后遗留的，也可能是本来应该被使用的值。
+  help: |
+    删除该绑定或使用它。确定要丢弃该值时，用下划线开头可以消除警告：
+      let _unused = compute()
+
+W0002:
+  title: "未使用的导入 `{name}`"
+  explain: |
+    导入的模块或名字在本文件中从未被引用。未使用的导入会轻微拖慢编译，也说明代码与
+    导入列表可能已经不同步。
+  help: |
+    删除该导入，或使用导入的名字：
+      import util::math
+      let x = math::abs(-1)
+
+W0003:
+  title: "不可达代码"
+  explain: |
+    该语句永远不会执行，因为控制流已经离开当前块：例如 `return`、`break` 或
+    `continue` 之后的代码，或兜底模式之后的分支。
+  help: |
+    删除死代码，或把它移到控制流语句之前。
+
+W0004:
+  title: "`{name}` 上的 `mut` 是多余的"
+  explain: |
+    该绑定被声明为可变，但初始化之后从未被赋值。不可变性可以表达意图，也能让编译器
+    发现意外的写入。
+  help: |
+    去掉 `mut`：
+      let total = 0
+
+W0005:
+  title: "变量 `{name}` 遮蔽了先前的绑定"
+  explain: |
+    新绑定复用了外层作用域中已经可见的名字。外层值在剩余代码中变得不可访问，这是
+    很常见的困惑来源。
+  help: |
+    换一个名字；如果本意是修改原值，就直接给已有绑定赋值：
+      let mut count = 1
+      count = count + 1
+
+W0006:
+  title: "`{name}` 已废弃"
+  explain: |
+    该条目带有 `@deprecated` 属性，表示它只是为了兼容而保留。新代码应使用属性中
+    指明的替代项。
+  help: |
+    改为调用替代项：
+      @deprecated("请改用 compute_total")
+      fn total() -> Int { 0 }
+      let x = compute_total()
+
+W0007:
+  title: "未使用的私有函数 `{name}`"
+  explain: |
+    一个未导出的函数在整个项目中从未被调用。除非它本来要作为模块公开接口的一部分，
+    否则它就是死代码。
+  help: |
+    删除该函数；如果其他模块应当使用它，就标记为 `export`：
+      export fn helper() -> Int { 1 }
+
+W0008:
+  title: "未使用的参数 `{name}`"
+  explain: |
+    参数已声明，但函数体从未读取它。这通常意味着实现被遗漏，或函数签名已经过时。
+  help: |
+    删除该参数；确实有意不用时，用下划线开头重命名：
+      fn on_event(_event: Int) -> Void {}
+
+W0601:
+  title: "project.yml 中存在未知字段 `{path}`"
+  explain: |
+    配置里含有 Larkin 不认识的字段。它会被忽略，通常是因为拼写错误，或该字段属于
+    更新版本的编译器。
+  help: |
+    对照 docs/project-config.md 检查拼写：
+      compiler:
+        warnings_as_errors: false
+
+W0602:
+  title: "未知属性 `{name}`"
+  explain: |
+    该属性不属于 Larkin 认识的属性（`@test`、`@inline`、`@deprecated`）。未知
+    属性只产生警告并忽略，这样更新的注记仍然可以向前兼容。
+  help: |
+    删除该属性，或改用受支持的属性：
+      @inline
+      fn fast() -> Int { 1 }
+
+W0603:
+  title: "未知的编译器指令 `{name}`"
+  explain: |
+    指令能被解析，但在当前编译器中没有任何作用。只有 `#cfg(target: "...")` 是
+    生效的；其他指令会被保留并报告为警告，而不是让构建失败。
+  help: |
+    改用受支持的指令 `#cfg(target: "linux")`，或删除未知指令，然后重新构建：
+      fn platform() -> Str { "linux" }
+
+W0610:
+  title: "已清理 PID {pid} 遗留的过期缓存锁"
+  explain: |
+    增量缓存锁指向的进程已经不存在，或锁文件因崩溃而被遗弃、被截断，因此在短暂的
+    宽限期后被清理，构建继续进行。过期锁通常出现在崩溃或被强制终止的构建之后。
+  help: |
+    无需处理。如果频繁出现，请检查构建期间是否有进程被杀；调大
+    `incremental.lock_timeout_ms` 对过期锁没有帮助。
+
+W0611:
+  title: "缓存条目 `{path}` 已损坏；正在重新编译"
+  explain: |
+    某个缓存单元无法解码，例如文件被截断或被手工修改。该条目会被删除并重新构建，
+    因此构建结果仍然正确。
+  help: |
+    无需处理。如果持续出现损坏，说明磁盘可能已满或存在故障；删除 `.larkin-cache`
+    目录可以强制完整重建：
+      删除 .larkin-cache 目录
+
+W0612:
+  title: "缓存格式不匹配；从头重新构建"
+  explain: |
+    缓存由不同版本的编译器或不同的缓存格式写入。缓存条目会被整体判定为失效，而
+    不是被错误地读取。
+  help: |
+    无需处理，缓存会被重写。想避免该提示，请保持编译器版本一致，或自行清理
+    `.larkin-cache`。
+
+R0001:
+  title: "解包了值为 `nil` 的可选类型"
+  explain: |
+    `!` 运算符作用在一个值为 `nil` 的可选类型上。解包“无值”没有任何结果，因此
+    虚拟机会带着调用栈终止程序。
+  help: |
+    先用 `match` 判断 `nil`，或提供兜底值：
+      let value = match maybe {
+        nil => 0,
+        n => n,
+      }
+
+R0002:
+  title: "索引 {index} 超出长度 {len} 的范围"
+  explain: |
+    使用的索引没有指向数组、字符串或元组内部。合法索引范围是 `0` 到 `len - 1`。
+  help: |
+    索引前先检查长度：
+      if index >= 0 && index < len(items) {
+        println(str(items[index]))
+      }
+
+R0003:
+  title: "除以零"
+  explain: |
+    整数除法或取余的除数为零，结果没有定义。浮点除零遵循 IEEE 规则，会得到无穷大，
+    而不会终止程序。
+  help: |
+    先检查除数：
+      if divisor != 0 {
+        let share = total / divisor
+      }
+
+R0004:
+  title: "调用栈溢出"
+  explain: |
+    调用栈超过了深度上限，几乎总是由无界递归引起。虚拟机会报告把栈压过上限的那次
+    调用。
+  help: |
+    补上基准情况，或把递归改写为带显式状态的循环：
+      fn countdown(n: Int) -> Int {
+        if n == 0 { 0 } else { countdown(n - 1) }
+      }
+
+R0005:
+  title: "断言失败：{msg}"
+  explain: |
+    `assert` 表达式收到了 `false`。断言用于记录本应永远成立的不变量，失败时终止
+    程序，避免错误假设被悄悄忽略。
+  help: |
+    修正条件或违反它的代码。传入消息可以让失败更容易排查：
+      assert(total >= 0, "total 不能为负数")
+
+R0006:
+  title: "panic：{msg}"
+  explain: |
+    程序用消息调用了 `panic`，主动以运行时错误终止。panic 用于不可达状态和无法
+    恢复的错误。
+  help: |
+    改为处理该错误；确实需要 panic 时，让消息描述被违反的不变量：
+      panic("不可达：解析器没有返回模块")
+
+R0007:
+  title: "切片边界无效：{start}..{end}，长度为 {len}"
+  explain: |
+    切片必须满足 `0 <= start <= end <= len`。请求的范围超出了序列，或结束位置在
+    开始位置之前。
+  help: |
+    切片前先修正边界：
+      let from = 1
+      let to = 2
+      let part = items[from..to]
+
+R0008:
+  title: "动态类型错误：{msg}"
+  explain: |
+    某个字节码指令收到了类型不符合预期的运行时值。类型检查器本应避免这种情况，因此
+    这条消息通常意味着编译产物损坏或编译器存在缺陷。
+  help: |
+    先清理增量缓存并重新构建。如果错误仍然出现，请连同打印出的调用栈一起上报。
+
+labels:
+  defined_here: "此处定义"
+  declared_here: "此处声明"
+  previous_definition: "先前的定义"
+  first_used_here: "首次使用于此"
+  expected_because: "因为此处而期望"
+  imported_here: "此处导入"
+  method_declared_here: "方法声明于此"
+  trait_declared_here: "特质声明于此"
+  parameter_declared_here: "参数声明于此"
+  type_declared_here: "类型声明于此"
+  variant_declared_here: "变体声明于此"
+  unreachable_here: "不可达代码从这里开始"
+  condition_here: "条件从这里开始"
+  field_declared_here: "字段声明于此"
+  function_declared_here: "函数声明于此"
+  binding_declared_here: "绑定声明于此"
+  loop_starts_here: "循环从这里开始"
+  return_type_declared_here: "返回类型声明于此"
+  implemented_here: "实现于此"
+  module_declared_here: "模块声明于此"
+  called_here: "从此处调用"
+  assigned_here: "此处赋值"
+  entry_declared_here: "入口声明于此"
+
+footer:
+  errors: "因 {n} 个错误而中止"
+  warnings: "{n} 个警告"

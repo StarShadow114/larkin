@@ -1,0 +1,1602 @@
+# Diagnostic Code Reference
+
+Every diagnostic Larkin can emit is listed here. The `title`, `explain` and `help`
+text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI script
+`ci/check-messages.py` enforces that both tables cover exactly the same codes.
+
+**Reading this chapter**
+
+* The table lists every code, its severity and a one-line summary in English and
+  Chinese.
+* Each code then has a short **triggering** snippet and the **fixed** version.
+  Snippets marked `error` / `warning` / `runtime` reproduce the diagnostic when
+  compiled (or executed, for `R…` codes). Configuration snippets are YAML; cache
+  snippets describe the cache state.
+* `E4xxx` is **reserved for a future borrow checker and not implemented**; Larkin
+  has no borrow checker, and unary `&` / `*` are rejected as unsupported
+  (**E3027**).
+
+## 1. Complete code table
+
+| Code | Severity | English summary | 中文摘要 |
+|---|---|---|---|
+| E0001 | error | unexpected character | 无法识别的字符 |
+| E0002 | error | unterminated string literal | 字符串字面量未闭合 |
+| E0003 | error | invalid escape sequence | 无效的转义序列 |
+| E0004 | error | invalid character literal | 无效的字符字面量 |
+| E0005 | error | malformed numeric literal | 数字字面量格式错误 |
+| E0006 | error | unterminated block comment | 块注释未闭合 |
+| E0007 | error | integer literal out of range | 整数字面量超出范围 |
+| E0008 | error | invalid unicode escape | 无效的 Unicode 转义 |
+| E0009 | error | non-ASCII identifier | 标识符包含非 ASCII 字符 |
+| E1001 | error | expected token | 期望某个标记 |
+| E1002 | error | unexpected token | 意外的标记 |
+| E1003 | error | expected expression | 期望表达式 |
+| E1004 | error | expected type | 期望类型 |
+| E1005 | error | expected pattern | 期望模式 |
+| E1006 | error | expected identifier | 期望标识符 |
+| E1007 | error | unclosed delimiter | 定界符未闭合 |
+| E1008 | error | mismatched closing delimiter | 结束定界符不匹配 |
+| E1009 | error | multiple statements need `;` | 同一行多条语句需要分号 |
+| E1010 | error | invalid assignment target | 无效的赋值目标 |
+| E1011 | error | expected function body | 期望函数体 |
+| E1012 | error | invalid generic parameter list | 无效的泛型参数列表 |
+| E1013 | error | invalid attribute | 无效的属性 |
+| E1014 | error | invalid compiler directive | 无效的编译器指令 |
+| E1015 | error | keyword used as identifier | 关键字被用作标识符 |
+| E1016 | error | stray `else` | 多余的 `else` |
+| E2001 | error | undefined variable | 未定义的变量 |
+| E2002 | error | undefined function | 未定义的函数 |
+| E2003 | error | undefined type | 未定义的类型 |
+| E2004 | error | duplicate definition | 重复定义 |
+| E2005 | error | assignment to immutable binding | 给不可变绑定赋值 |
+| E2006 | error | `break` outside loop | `break` 不在循环中 |
+| E2007 | error | `continue` outside loop | `continue` 不在循环中 |
+| E2008 | error | `return` outside function | `return` 不在函数中 |
+| E2009 | error | unknown field | 未知的字段 |
+| E2010 | error | missing struct field | 结构体字面量缺少字段 |
+| E2011 | error | duplicate struct field | 结构体字段重复 |
+| E2012 | error | unknown enum variant | 未知的枚举变体 |
+| E2013 | error | private item | 私有条目 |
+| E2014 | error | duplicate parameter | 参数重复 |
+| E2015 | error | unresolved method | 无法解析方法 |
+| E2016 | error | missing `main` | 缺少 `main` |
+| E2017 | error | `self` outside method | `self` 用在方法之外 |
+| E3001 | error | type mismatch | 类型不匹配 |
+| E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
+| E3003 | error | unsupported operator | 不支持的运算符 |
+| E3004 | error | condition must be `Bool` | 条件必须是 `Bool` |
+| E3005 | error | wrong argument count | 参数个数错误 |
+| E3006 | error | argument type mismatch | 参数类型不匹配 |
+| E3007 | error | not callable | 值不可调用 |
+| E3008 | error | not indexable | 值不能索引 |
+| E3009 | error | index must be `Int` | 索引必须是 `Int` |
+| E3010 | error | `if` branch type mismatch | `if` 分支类型不匹配 |
+| E3011 | error | match-arm type mismatch | match 分支类型不匹配 |
+| E3012 | error | non-exhaustive match | match 未覆盖所有情况 |
+| E3013 | error | type annotation required | 需要类型标注 |
+| E3014 | error | reassignment type mismatch | 重新赋值类型不匹配 |
+| E3015 | error | return type mismatch | 返回类型不匹配 |
+| E3016 | error | generic arity mismatch | 泛型实参个数错误 |
+| E3017 | error | `nil` requires optional type | `nil` 需要可选类型 |
+| E3018 | error | unwrap of non-optional | 解包非可选类型 |
+| E3019 | error | trait method not implemented | 特质方法未实现 |
+| E3020 | error | trait used as type | 特质不能用作类型 |
+| E3021 | error | not a struct | 不是结构体 |
+| E3022 | error | invalid cast | 无效的类型转换 |
+| E3023 | error | empty array needs annotation | 空数组需要类型标注 |
+| E3024 | error | pattern type mismatch | 模式类型不匹配 |
+| E3025 | error | impl for foreign type | 为外部类型实现特质 |
+| E3026 | error | missing return value | 缺少返回值 |
+| E3027 | error | unsupported feature | 不支持的特性 |
+| E5001 | error | module not found | 找不到模块 |
+| E5002 | error | imported name not found | 导入的名字不存在 |
+| E5003 | error | duplicate import | 重复导入 |
+| E5004 | error | circular import | 循环导入 |
+| E5005 | error | invalid module path | 无效的模块路径 |
+| E5006 | error | ambiguous import | 导入有歧义 |
+| E5007 | error | private import | 导入私有条目 |
+| E0601 | error | `project.yml` not found | 找不到 `project.yml` |
+| E0602 | error | config type mismatch | 配置项类型错误 |
+| E0603 | error | config value invalid | 配置项的值无效 |
+| E0604 | error | entry file missing | 入口文件不存在 |
+| E0605 | error | output path invalid | 输出路径无效 |
+| E0610 | error | lock timeout | 缓存锁超时 |
+| E0611 | error | YAML syntax error | YAML 语法错误 |
+| W0001 | warning | unused variable | 未使用的变量 |
+| W0002 | warning | unused import | 未使用的导入 |
+| W0003 | warning | unreachable code | 不可达代码 |
+| W0004 | warning | unnecessary `mut` | 多余的 `mut` |
+| W0005 | warning | shadowed variable | 变量被遮蔽 |
+| W0006 | warning | deprecated item | 条目已废弃 |
+| W0007 | warning | unused private function | 未使用的私有函数 |
+| W0008 | warning | unused parameter | 未使用的参数 |
+| W0601 | warning | unknown project.yml field | project.yml 中的未知字段 |
+| W0602 | warning | unknown attribute | 未知属性 |
+| W0603 | warning | unknown directive | 未知编译器指令 |
+| W0610 | warning | stale lock removed | 已清理过期锁 |
+| W0611 | warning | corrupted cache entry | 缓存条目损坏 |
+| W0612 | warning | cache version mismatch | 缓存格式不匹配 |
+| R0001 | runtime | unwrap nil | 解包 `nil` |
+| R0002 | runtime | index out of bounds | 索引越界 |
+| R0003 | runtime | division by zero | 除以零 |
+| R0004 | runtime | stack overflow | 调用栈溢出 |
+| R0005 | runtime | assertion failed | 断言失败 |
+| R0006 | runtime | panic | panic |
+| R0007 | runtime | invalid slice bounds | 切片边界无效 |
+| R0008 | runtime | dynamic type error | 动态类型错误 |
+
+## 2. Lexical errors (E0xxx)
+
+### E0001 · unexpected character
+
+```larkin
+let x = 1 § 2      // § is not part of any Larkin token
+```
+
+```larkin
+let x = 1 + 2
+```
+
+### E0002 · unterminated string literal
+
+```larkin
+let s = "not closed
+```
+
+```larkin
+let s = "closed"
+let multi = """two
+lines"""
+```
+
+### E0003 · invalid escape sequence
+
+```larkin
+let s = "a \q b"   // \q is not a valid escape
+```
+
+```larkin
+let s = "a \n b"
+let path = "C:\\temp"
+```
+
+### E0004 · invalid character literal
+
+```larkin
+let c = 'ab'
+```
+
+```larkin
+let c = 'a'
+let s = "ab"
+```
+
+### E0005 · malformed numeric literal
+
+```larkin
+let n = 1__000
+```
+
+```larkin
+let n = 1_000
+```
+
+### E0006 · unterminated block comment
+
+```larkin
+/* this never ends
+let x = 1
+```
+
+```larkin
+/* this ends */
+let x = 1
+```
+
+### E0007 · integer literal out of range
+
+```larkin
+let n = 9223372036854775808   // 2^63, above Int max
+```
+
+```larkin
+let n = 9223372036854775807
+let f = 9223372036854775808.0
+```
+
+### E0008 · invalid unicode escape
+
+```larkin
+let s = "\u{110000}"   // above U+10FFFF
+```
+
+```larkin
+let s = "\u{1F600}"
+```
+
+### E0009 · non-ASCII identifier
+
+```larkin
+let 数量 = 1
+```
+
+```larkin
+let count = 1
+let label = "数量"
+```
+
+## 3. Syntax errors (E1xxx)
+
+### E1001 · expected token
+
+```larkin
+fn add(a: Int, b: Int -> Int { a + b }   // missing `)`
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+```
+
+### E1002 · unexpected token
+
+```larkin
+let x = 1 + + 2
+```
+
+```larkin
+let x = 1 + 2
+```
+
+### E1003 · expected expression
+
+```larkin
+let x =
+```
+
+```larkin
+let x = 0
+```
+
+### E1004 · expected type
+
+```larkin
+let n: = 1
+```
+
+```larkin
+let n: Int = 1
+```
+
+### E1005 · expected pattern
+
+```larkin
+match n {
+    => 1,
+}
+```
+
+```larkin
+match n {
+    _ => 1,
+}
+```
+
+### E1006 · expected identifier
+
+```larkin
+let = 1
+```
+
+```larkin
+let x = 1
+```
+
+### E1007 · unclosed delimiter
+
+```larkin
+fn f(x: Int {
+    x
+}
+```
+
+```larkin
+fn f(x: Int) -> Int {
+    x
+}
+```
+
+### E1008 · mismatched closing delimiter
+
+```larkin
+let xs = [1, 2)
+```
+
+```larkin
+let xs = [1, 2]
+```
+
+### E1009 · multiple statements on one line need `;`
+
+```larkin
+let a = 1 let b = 2
+```
+
+```larkin
+let a = 1; let b = 2
+```
+
+### E1010 · invalid assignment target
+
+```larkin
+1 = 2
+```
+
+```larkin
+let mut x = 1
+x = 2
+```
+
+### E1011 · expected function body
+
+```larkin
+fn answer() -> Int
+```
+
+```larkin
+fn answer() -> Int { 42 }
+```
+
+### E1012 · invalid generic parameter list
+
+```larkin
+fn f[T, T](value: T) -> T { value }
+```
+
+```larkin
+fn f[T, U](a: T, b: U) -> T { a }
+```
+
+### E1013 · invalid attribute
+
+```larkin
+@1
+fn f() -> Void {}
+```
+
+```larkin
+@inline
+fn f() -> Void {}
+```
+
+### E1014 · invalid compiler directive
+
+```larkin
+#cfg target: "linux"
+fn f() -> Void {}
+```
+
+```larkin
+#cfg(target: "linux")
+fn f() -> Void {}
+```
+
+### E1015 · keyword used as identifier
+
+```larkin
+let match = 1
+```
+
+```larkin
+let match_result = 1
+```
+
+### E1016 · stray `else`
+
+```larkin
+fn main() -> Void {
+    else {
+        println("no")
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    if true {
+        println("yes")
+    } else {
+        println("no")
+    }
+}
+```
+
+## 4. Name resolution errors (E2xxx)
+
+### E2001 · undefined variable
+
+```larkin
+fn main() -> Void {
+    println(str(count))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let count = 0
+    println(str(count))
+}
+```
+
+### E2002 · undefined function
+
+```larkin
+fn main() -> Void {
+    greet()
+}
+```
+
+```larkin
+fn greet() -> Void { println("hi") }
+
+fn main() -> Void {
+    greet()
+}
+```
+
+### E2003 · undefined type
+
+```larkin
+fn main() -> Void {
+    let p: Point = nil
+}
+```
+
+```larkin
+struct Point { x: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.x))
+}
+```
+
+### E2004 · duplicate definition
+
+```larkin
+fn helper() -> Int { 1 }
+fn helper() -> Int { 2 }
+```
+
+```larkin
+fn helper() -> Int { 1 }
+fn helper_two() -> Int { 2 }
+```
+
+### E2005 · assignment to immutable binding
+
+```larkin
+fn main() -> Void {
+    let count = 0
+    count = 1
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut count = 0
+    count = 1
+}
+```
+
+### E2006 · `break` outside of a loop
+
+```larkin
+fn main() -> Void {
+    break
+}
+```
+
+```larkin
+fn main() -> Void {
+    while true {
+        break
+    }
+}
+```
+
+### E2007 · `continue` outside of a loop
+
+```larkin
+fn main() -> Void {
+    continue
+}
+```
+
+```larkin
+fn main() -> Void {
+    for i in 0..3 {
+        continue
+    }
+}
+```
+
+### E2008 · `return` outside of a function
+
+```larkin
+return 1
+```
+
+```larkin
+fn answer() -> Int {
+    return 1
+}
+```
+
+### E2009 · unknown field
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1, y: 2 }
+    println(str(p.z))
+}
+```
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1, y: 2 }
+    println(str(p.x))
+}
+```
+
+### E2010 · missing struct field
+
+```larkin
+let p = Point { x: 1 }
+```
+
+```larkin
+let p = Point { x: 1, y: 2 }
+```
+
+### E2011 · duplicate struct field
+
+```larkin
+let p = Point { x: 1, x: 2 }
+```
+
+```larkin
+let p = Point { x: 1, y: 2 }
+```
+
+### E2012 · unknown enum variant
+
+```larkin
+enum Color { Red, Green }
+
+fn main() -> Void {
+    let c = Color::Blue
+}
+```
+
+```larkin
+enum Color { Red, Green, Blue }
+
+fn main() -> Void {
+    let c = Color::Blue
+}
+```
+
+### E2013 · private item
+
+```larkin
+// src/util.lk
+fn helper() -> Int { 1 }
+```
+
+```larkin
+// src/util.lk
+export fn helper() -> Int { 1 }
+```
+
+### E2014 · duplicate parameter
+
+```larkin
+fn add(a: Int, a: Int) -> Int { a }
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+```
+
+### E2015 · unresolved method
+
+```larkin
+struct Point { x: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.sum()))
+}
+```
+
+```larkin
+struct Point { x: Int }
+
+impl Point {
+    fn sum(self) -> Int { self.x }
+}
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.sum()))
+}
+```
+
+### E2016 · missing `fn main()`
+
+```larkin
+fn helper() -> Int { 1 }
+```
+
+```larkin
+fn helper() -> Int { 1 }
+
+fn main() -> Void {
+    println(str(helper()))
+}
+```
+
+### E2017 · `self` used outside a method
+
+```larkin
+fn total() -> Int {
+    self.x
+}
+```
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn total(p: Point) -> Int {
+    p.x + p.y
+}
+```
+
+## 5. Type errors (E3xxx)
+
+### E3001 · type mismatch
+
+```larkin
+let count: Int = "three"
+```
+
+```larkin
+let count: Int = 3
+```
+
+### E3002 · no implicit numeric conversion
+
+```larkin
+let f: Float = 1
+```
+
+```larkin
+let f: Float = 1 as Float
+```
+
+### E3003 · unsupported operator
+
+```larkin
+let n = "a" - "b"
+```
+
+```larkin
+let n = 1 - 2
+```
+
+### E3004 · condition must be `Bool`
+
+```larkin
+if 1 {
+    println("yes")
+}
+```
+
+```larkin
+if 1 > 0 {
+    println("yes")
+}
+```
+
+### E3005 · wrong number of arguments
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1)))
+}
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, 2)))
+}
+```
+
+### E3006 · argument type mismatch
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, "two")))
+}
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, 2)))
+}
+```
+
+### E3007 · not callable
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    x()
+}
+```
+
+```larkin
+fn one() -> Int { 1 }
+
+fn main() -> Void {
+    let x = one()
+    println(str(x))
+}
+```
+
+### E3008 · not indexable
+
+```larkin
+fn main() -> Void {
+    let n: Int = 1
+    println(str(n[0]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[0]))
+}
+```
+
+### E3009 · index must be `Int`
+
+```larkin
+let xs = [1, 2, 3]
+let first = xs["0"]
+```
+
+```larkin
+let xs = [1, 2, 3]
+let first = xs[0]
+```
+
+### E3010 · `if` branch type mismatch
+
+```larkin
+let label = if true { 1 } else { "one" }
+```
+
+```larkin
+let label = if true { "one" } else { "zero" }
+```
+
+### E3011 · match-arm type mismatch
+
+```larkin
+let text = match n {
+    0 => "zero",
+    _ => 1,
+}
+```
+
+```larkin
+let text = match n {
+    0 => "zero",
+    _ => "many",
+}
+```
+
+### E3012 · non-exhaustive match
+
+```larkin
+let text = match true {
+    false => "no",
+}
+```
+
+```larkin
+let text = match true {
+    false => "no",
+    true => "yes",
+}
+```
+
+### E3013 · type annotation required
+
+```larkin
+fn make[T]() -> T {
+    panic("no default")
+}
+
+fn main() -> Void {
+    let value = make()
+}
+```
+
+```larkin
+fn make[T]() -> T {
+    panic("no default")
+}
+
+fn main() -> Void {
+    let value: Int = make()
+}
+```
+
+### E3014 · reassignment type mismatch
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = "one"
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = 2
+}
+```
+
+### E3015 · return type mismatch
+
+```larkin
+fn answer() -> Int {
+    "forty-two"
+}
+```
+
+```larkin
+fn answer() -> Int {
+    42
+}
+```
+
+### E3016 · wrong number of generic arguments
+
+```larkin
+struct Pair[A, B] { first: A, second: B }
+
+fn main() -> Void {
+    let p: Pair[Int] = nil
+}
+```
+
+```larkin
+struct Pair[A, B] { first: A, second: B }
+
+fn main() -> Void {
+    let p: Pair[Int, Str]? = nil
+}
+```
+
+### E3017 · `nil` requires an optional type
+
+```larkin
+let x: Int = nil
+```
+
+```larkin
+let x: Int? = nil
+```
+
+### E3018 · unwrap of a non-optional
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    println(str(x!))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let x: Int? = 1
+    println(str(x!))
+}
+```
+
+### E3019 · trait method not implemented
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+impl Shape for Square {
+    // `area` missing
+}
+```
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+impl Shape for Square {
+    fn area(self) -> Int { self.side * self.side }
+}
+```
+
+### E3020 · trait used as a type
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+fn total(s: Shape) -> Int { s.area() }
+```
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+fn total(s: Square) -> Int { s.area() }
+```
+
+### E3021 · `{name}` is not a struct
+
+```larkin
+fn main() -> Void {
+    let x = Int { value: 1 }
+}
+```
+
+```larkin
+struct Box { value: Int }
+
+fn main() -> Void {
+    let x = Box { value: 1 }
+}
+```
+
+### E3022 · invalid cast
+
+```larkin
+let n = "42" as Int
+```
+
+```larkin
+let n = 42
+let truncated = 42.9 as Int
+```
+
+### E3023 · empty array literal needs a type annotation
+
+```larkin
+let items = []
+```
+
+```larkin
+let items: [Int] = []
+```
+
+### E3024 · pattern type mismatch
+
+```larkin
+let n = 1
+let text = match n {
+    "one" => "a string arm",
+    _ => "other",
+}
+```
+
+```larkin
+let n = 1
+let text = match n {
+    1 => "one",
+    _ => "other",
+}
+```
+
+### E3025 · cannot implement a trait for a foreign type
+
+```larkin
+// in a module that does not declare `Int`
+impl Shape for Int {
+    fn area(self) -> Int { 0 }
+}
+```
+
+```larkin
+// in the module that declares the type
+struct Square { side: Int }
+
+impl Shape for Square {
+    fn area(self) -> Int { self.side * self.side }
+}
+```
+
+### E3026 · missing return value
+
+```larkin
+fn answer() -> Int {
+    42;
+}
+```
+
+```larkin
+fn answer() -> Int {
+    42
+}
+```
+
+### E3027 · unsupported feature
+
+```larkin
+fn print_all[T: Show](items: [T]) -> Void {}   // trait bounds are not implemented
+```
+
+```larkin
+fn print_all(items: [Int]) -> Void {
+    for i in 0..len(items) {
+        println(str(items[i]))
+    }
+}
+```
+
+## 6. Module errors (E5xxx)
+
+### E5001 · module not found
+
+```larkin
+import util::nosuch
+```
+
+```larkin
+// requires src/util/math.lk
+import util::math
+```
+
+### E5002 · imported name not found
+
+```larkin
+import { helper } from util::math
+```
+
+```larkin
+import { abs } from util::math
+```
+
+### E5003 · duplicate import
+
+```larkin
+import util::math
+import util::math
+```
+
+```larkin
+import util::math
+```
+
+### E5004 · circular import
+
+```text
+src/main.lk      import util::a
+src/util/a.lk    import util::b
+src/util/b.lk    import util::a      // cycle
+```
+
+```text
+src/main.lk        import util::model, util::a
+src/util/model.lk  (imports neither a nor b)
+src/util/a.lk      import util::model
+src/util/b.lk      import util::model
+```
+
+### E5005 · invalid module path
+
+```larkin
+import ::util
+```
+
+```larkin
+import util::math
+```
+
+### E5006 · ambiguous import
+
+```larkin
+import a::value
+import b::value
+
+fn main() -> Void {
+    println(str(value))
+}
+```
+
+```larkin
+import a::value as a_value
+import b::value as b_value
+
+fn main() -> Void {
+    println(str(a_value))
+}
+```
+
+### E5007 · cannot import private item
+
+```larkin
+// src/util.lk
+fn helper() -> Int { 1 }
+
+// src/main.lk
+import util::helper
+```
+
+```larkin
+// src/util.lk
+export fn helper() -> Int { 1 }
+```
+
+## 7. Configuration and cache errors (E06xx)
+
+### E0601 · `project.yml` not found
+
+```text
+$ larkin build /tmp/not-a-project
+error[E0601]: `project.yml` not found at `/tmp/not-a-project`
+```
+
+```text
+$ larkin build /path/to/project     # contains project.yml
+```
+
+### E0602 · config type mismatch
+
+```yaml
+incremental:
+  enabled: "yes"      # string, but a boolean is required
+```
+
+```yaml
+incremental:
+  enabled: true
+```
+
+### E0603 · config value invalid
+
+```yaml
+compiler:
+  target: wasm
+```
+
+```yaml
+compiler:
+  target: vm
+```
+
+### E0604 · entry file missing
+
+```yaml
+entry: src/app.lk     # file does not exist
+```
+
+```yaml
+entry: src/main.lk
+```
+
+### E0605 · invalid output path
+
+```yaml
+output: .             # an existing directory, not a file path
+```
+
+```yaml
+output: build/my-app
+```
+
+### E0610 · cache lock timeout
+
+```text
+# another larkin process holds .larkin-cache/lock
+$ larkin build
+error[E0610]: Cache lock timeout after 5000 ms (held by PID 4242)
+```
+
+```yaml
+incremental:
+  lock_timeout_ms: 20000   # wait longer on a slow machine
+```
+
+### E0611 · YAML syntax error
+
+```yaml
+incremental:
+	enabled: true         # tab indentation
+```
+
+```yaml
+incremental:
+  enabled: true
+```
+
+## 8. Warnings (W0xxx / W06xx)
+
+### W0001 · unused variable
+
+```larkin
+fn main() -> Void {
+    let unused = 1
+    println("done")
+}
+```
+
+```larkin
+fn main() -> Void {
+    let _unused = 1
+    println("done")
+}
+```
+
+### W0002 · unused import
+
+```larkin
+import util::math
+
+fn main() -> Void {
+    println("done")
+}
+```
+
+```larkin
+import util::math
+
+fn main() -> Void {
+    println(str(math::abs(-1)))
+}
+```
+
+### W0003 · unreachable code
+
+```larkin
+fn f() -> Int {
+    return 1
+    println("never")
+}
+```
+
+```larkin
+fn f() -> Int {
+    println("reachable")
+    1
+}
+```
+
+### W0004 · unnecessary `mut`
+
+```larkin
+fn main() -> Void {
+    let mut total = 0
+    println(str(total))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let total = 0
+    println(str(total))
+}
+```
+
+### W0005 · shadowed variable
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let x = 2
+    println(str(x))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = 2
+    println(str(x))
+}
+```
+
+### W0006 · deprecated item
+
+```larkin
+@deprecated("use compute_total instead")
+fn total() -> Int { 0 }
+
+fn main() -> Void {
+    println(str(total()))
+}
+```
+
+```larkin
+fn compute_total() -> Int { 0 }
+
+fn main() -> Void {
+    println(str(compute_total()))
+}
+```
+
+### W0007 · unused private function
+
+```larkin
+fn helper() -> Int { 1 }
+
+fn main() -> Void {
+    println("done")
+}
+```
+
+```larkin
+fn main() -> Void {
+    println("done")
+}
+```
+
+### W0008 · unused parameter
+
+```larkin
+fn on_event(event: Int) -> Void {
+    println("event")
+}
+```
+
+```larkin
+fn on_event(_event: Int) -> Void {
+    println("event")
+}
+```
+
+### W0601 · unknown project.yml field
+
+```yaml
+comppiler:        # typo: the field is ignored
+  optimization: 2
+```
+
+```yaml
+compiler:
+  optimization: 2
+```
+
+### W0602 · unknown attribute
+
+```larkin
+@fastest
+fn f() -> Int { 1 }
+```
+
+```larkin
+@inline
+fn f() -> Int { 1 }
+```
+
+### W0603 · unknown compiler directive
+
+```larkin
+#feature(experimental: true)
+fn f() -> Void {}
+```
+
+```larkin
+#cfg(target: "linux")
+fn f() -> Void {}
+```
+
+### W0610 · stale lock removed
+
+```text
+.larkin-cache/lock contains {"pid": 4242, ...}; process 4242 is gone
+[larkin] removed stale cache lock left by PID 4242
+```
+
+```text
+# an abandoned/truncated lock file (crash during creation) is also cleaned up
+# after a short grace period; no action is needed
+```
+
+### W0611 · corrupted cache entry
+
+```text
+objects/<key>.json is truncated and cannot be decoded
+warning[W0611]: corrupted cache entry `.larkin-cache/objects/<key>.json`; recompiling
+```
+
+```text
+# no action needed; to rebuild everything from scratch:
+rm -rf .larkin-cache
+```
+
+### W0612 · cache version mismatch
+
+```text
+manifest.json was written by a different cache format version
+warning[W0612]: cache format mismatch; rebuilding from scratch
+```
+
+```text
+# no action needed; keep the compiler version stable to avoid the warning
+```
+
+## 9. Runtime errors (R0xxx)
+
+Runtime errors print the diagnostic plus a stack trace and exit with code `1`.
+
+### R0001 · unwrapped `nil` optional
+
+```larkin
+fn main() -> Void {
+    let maybe: Int? = nil
+    println(str(maybe!))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let maybe: Int? = nil
+    let value = match maybe {
+        nil => 0,
+        n => n,
+    }
+    println(str(value))
+}
+```
+
+### R0002 · index out of bounds
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[3]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    if 3 < len(xs) {
+        println(str(xs[3]))
+    }
+}
+```
+
+### R0003 · division by zero
+
+```larkin
+fn main() -> Void {
+    let n = 0
+    println(str(10 / n))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let n = 0
+    if n != 0 {
+        println(str(10 / n))
+    }
+}
+```
+
+### R0004 · stack overflow
+
+```larkin
+fn down(n: Int) -> Int {
+    down(n + 1)      // no base case
+}
+
+fn main() -> Void {
+    println(str(down(0)))
+}
+```
+
+```larkin
+fn down(n: Int) -> Int {
+    if n <= 0 { 0 } else { down(n - 1) }
+}
+
+fn main() -> Void {
+    println(str(down(5)))
+}
+```
+
+### R0005 · assertion failed
+
+```larkin
+fn main() -> Void {
+    assert(2 + 2 == 5, "arithmetic is broken")
+}
+```
+
+```larkin
+fn main() -> Void {
+    assert(2 + 2 == 4, "arithmetic works")
+}
+```
+
+### R0006 · panic
+
+```larkin
+fn main() -> Void {
+    panic("reached an unreachable state")
+}
+```
+
+```larkin
+fn main() -> Void {
+    println("handled the error instead")
+}
+```
+
+### R0007 · invalid slice bounds
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[2..1]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[1..2]))
+}
+```
+
+### R0008 · dynamic type error
+
+```text
+dynamic type error: expected Int, got Str
+```
+
+```text
+# rebuild without the incremental cache; if it persists, report it with the
+# printed stack trace — the type checker should have prevented this
+```
+
+
+

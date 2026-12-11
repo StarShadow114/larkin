@@ -1,0 +1,1190 @@
+# Larkin diagnostic messages — English.
+# Every diagnostic code in docs/ARCHITECTURE.md section 9 has title/explain/help.
+# Placeholders use Python str.format syntax; unknown placeholders are left intact.
+# Keep the code set and the label set strictly in sync with messages/zh.yml
+# (enforced by ci/check-messages.py).
+
+E0001:
+  title: "Unexpected character `{ch}`"
+  explain: |
+    The lexer found a character that cannot begin any Larkin token. Larkin
+    source files are UTF-8, but identifiers, keywords and operators are ASCII;
+    non-ASCII text is only allowed inside string and character literals.
+  help: |
+    Remove the stray character, or put the text inside a string literal.
+    Unicode code points can be written with an escape, for example:
+      let smile = "\u{1F600}"
+
+E0002:
+  title: "Unterminated string literal"
+  explain: |
+    A string literal was opened but never closed before the end of the line
+    (or the end of the file). Ordinary strings must finish on the line where
+    they start, because a newline terminates them.
+  help: |
+    Add the closing quote, or use a multi-line string when the text spans lines:
+      let a = "one line"
+      let b = """text that
+      spans two lines"""
+
+E0003:
+  title: "Invalid escape sequence"
+  explain: |
+    A backslash inside a string or character literal was followed by a
+    character that is not a recognised escape. Larkin supports `\n`, `\t`,
+    `\r`, `\0`, `\\`, `\'`, `\"` and the unicode form `\u{...}`.
+  help: |
+    Use a supported escape, or double the backslash when a literal backslash is
+    wanted:
+      let path = "C:\\temp"
+      let tab = "a\tb"
+
+E0004:
+  title: "Invalid character literal"
+  explain: |
+    A character literal must contain exactly one character between the single
+    quotes. Empty literals (`''`), literals with several characters (`'ab'`)
+    and literals broken across a line are rejected. Use a string literal for
+    text longer than one character.
+  help: |
+    Keep one character, or switch to a string:
+      let c = 'a'
+      let s = "ab"
+    Escapes such as `'\n'` and `'\u{1F600}'` count as one character.
+
+E0005:
+  title: "Malformed numeric literal"
+  explain: |
+    A numeric literal could not be decoded. Typical causes are misplaced digit
+    separators (`1__000`, a trailing `_`), a base prefix without digits (`0x`)
+    or a malformed exponent.
+  help: |
+    Digit separators must sit between digits:
+      let good = 1_000_000
+      let hex = 0xDEAD_BEEF
+      let bin = 0b1010_0001
+
+E0006:
+  title: "Unterminated block comment"
+  explain: |
+    A block comment was opened with `/*` and the end of the file was reached
+    before the matching `*/`. Block comments nest in Larkin, so every `/*`
+    needs its own `*/`.
+  help: |
+    Close every nested comment:
+      /* outer /* inner */ still a comment */
+      let x = 1
+
+E0007:
+  title: "Integer literal out of range: `{value}`"
+  explain: |
+    Larkin's `Int` is a signed 64-bit integer. A literal larger than
+    2^63 - 1 cannot be represented, so the lexer rejects it instead of
+    silently wrapping.
+  help: |
+    Use a smaller value, split the computation, or use `Float` when the range
+    of floating point matters more than exact precision:
+      let big = 9223372036854775807
+      let f = 9223372036854775808.0
+
+E0008:
+  title: "Invalid unicode escape"
+  explain: |
+    The `\u{...}` escape must contain one to six hexadecimal digits and name a
+    valid Unicode scalar value. Surrogate code points and values above
+    U+10FFFF are not representable.
+  help: |
+    Write the code point in hexadecimal between braces:
+      let e = "\u{1F600}"
+      let a = "\u{41}"
+
+E0009:
+  title: "Non-ASCII identifier `{name}`"
+  explain: |
+    Identifiers may only contain ASCII letters, digits and underscores, and
+    cannot start with a digit. Non-ASCII letters look like identifiers, which
+    would make programs visually ambiguous, so they are rejected.
+  help: |
+    Rename the identifier using ASCII characters. Keep user-facing text inside
+    string literals:
+      let greeting = "你好"
+
+E1001:
+  title: "Expected {expected}, found {found}"
+  explain: |
+    The parser needed a particular token to continue the current construct but
+    found something else. The note on the following line usually points at the
+    construct that is incomplete.
+  help: |
+    Add the missing token or remove the unexpected one. A common example is a
+    missing `)` in a parameter list:
+      fn add(a: Int, b: Int) -> Int { a + b }
+
+E1002:
+  title: "Unexpected {found}"
+  explain: |
+    The token is well-formed but cannot appear in this position. This usually
+    means the preceding expression or declaration is already complete.
+  help: |
+    Delete the extra token, or finish the construct it belongs to. If two
+    statements ended up on one line, separate them with `;`:
+      let a = 1
+      let b = 2
+
+E1003:
+  title: "Expected an expression, found {found}"
+  explain: |
+    An expression was required here, for example after `let x =`, after `return`
+    or as a match-arm body, but the parser found a token that cannot start an
+    expression.
+  help: |
+    Supply a value. Expressions include literals, variables, calls, `if`,
+    `match`, blocks and array/tuple literals:
+      let x = 1
+      let y = if x > 0 { x } else { -x }
+
+E1004:
+  title: "Expected a type, found {found}"
+  explain: |
+    A type annotation or a generic type argument was required, but the parser
+    found something that is not a type. Type names start with an uppercase
+    letter or are primitive keywords such as `Int`, `Str` or `Void`.
+  help: |
+    Write a type after the colon, or remove the annotation:
+      let n: Int = 1
+      let items: [Int] = [1, 2, 3]
+
+E1005:
+  title: "Expected a pattern, found {found}"
+  explain: |
+    A match arm needs a pattern before `=>`. Patterns are `_`, a binding name,
+    a literal, a range such as `1..9`, a variant such as `Some(x)`, a tuple
+    pattern, or `nil`.
+  help: |
+    Add a pattern on the left of `=>`:
+      match n {
+        0 => "zero"
+        1..9 => "digit"
+        _ => "many"
+      }
+
+E1006:
+  title: "Expected an identifier, found {found}"
+  explain: |
+    A declaration or pattern needs a name but none was supplied. Keywords are
+    not identifiers, so a keyword used as a name is reported separately as
+    E1015.
+  help: |
+    Add a valid name:
+      let total = 0
+      fn compute_total() -> Int { total }
+
+E1007:
+  title: "Unclosed delimiter `{ch}`"
+  explain: |
+    A `(`, `[` or `{` was opened and the matching closing delimiter never
+    appeared. The parser reports the opening position, which is usually where
+    the missing delimiter belongs.
+  help: |
+    Close the delimiter. Brackets may span several lines, but every opener needs
+    a closer:
+      fn area(w: Int, h: Int) -> Int {
+        w * h
+      }
+
+E1008:
+  title: "Mismatched closing delimiter: expected `{expected}`, found `{found}`"
+  explain: |
+    A closing delimiter does not match the innermost open one. For example a
+    `)` closed a `[` or a `}` closed a `(`.
+  help: |
+    Replace the closing delimiter with the one named in the message:
+      let items = [1, 2, 3]
+      let total = (items[0] + items[1]) * 2
+
+E1009:
+  title: "Multiple statements on one line need `;`"
+  explain: |
+    Larkin's semicolons are optional at the end of a line: a newline ends a
+    statement. When two statements share a line they must be separated by `;`,
+    otherwise the parser cannot tell where the first one ends.
+  help: |
+    Insert a semicolon, or put each statement on its own line:
+      let a = 1; let b = 2
+
+E1010:
+  title: "Invalid assignment target"
+  explain: |
+    Only places that can store a value may appear on the left of `=`: a mutable
+    local, a mutable local's field, an array element or a mutable struct field.
+    Literals, calls and immutable bindings cannot be assigned to.
+  help: |
+    Assign to a mutable binding instead:
+      let mut x = 1
+      x = 2
+
+E1011:
+  title: "Expected a function body"
+  explain: |
+    A function declaration needs a `{ ... }` body. Bodies may only be omitted
+    for method signatures inside a `trait` block, where the implementation is
+    supplied later by an `impl`.
+  help: |
+    Add a body, or move the signature into a trait:
+      fn answer() -> Int { 42 }
+
+E1012:
+  title: "Invalid generic parameter list"
+  explain: |
+    A generic parameter list must be non-empty, use unique identifier names and
+    contain only plain parameter names such as `[T, U]`. Duplicates or
+    non-name entries are rejected.
+  help: |
+    List each type parameter once:
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+
+E1013:
+  title: "Invalid attribute `{name}`"
+  explain: |
+    An attribute must be written `@name` or `@name(arguments)` and must appear
+    directly before a declaration. Attributes known to Larkin are `@test`,
+    `@inline` and `@deprecated`; unknown names are a warning, not an error.
+  help: |
+    Attach a well-formed attribute to a declaration:
+      @deprecated("use compute_total instead")
+      fn total() -> Int { 0 }
+
+E1014:
+  title: "Invalid compiler directive `{name}`"
+  explain: |
+    A compiler directive must be written `#name(key: value, ...)` with named
+    arguments and must appear before the declaration it controls. The only
+    active condition is `#cfg(target: "...")`.
+  help: |
+    Use the documented form. Write the directive `#cfg(target: "linux")` on its
+    own line directly above the declaration it controls:
+      fn platform() -> Str { "linux" }
+
+E1015:
+  title: "Keyword `{name}` used as an identifier"
+  explain: |
+    Keywords such as `fn`, `let`, `match`, `struct` and `trait` are reserved and
+    cannot name variables, functions, fields or types. This keeps the grammar
+    unambiguous.
+  help: |
+    Pick a different name, for example by adding a prefix or suffix:
+      let match_result = 1
+
+E1016:
+  title: "`else` without a matching `if`"
+  explain: |
+    An `else` block must directly follow an `if` or `else if` block. The parser
+    found `else` where no `if` was in progress.
+  help: |
+    Attach the `else` to an `if`, or remove it:
+      if ready {
+        start()
+      } else {
+        wait()
+      }
+
+E2001:
+  title: "Undefined variable `{name}`"
+  explain: |
+    The name was used in expression position but no local binding, parameter or
+    imported item with that name is in scope. Declarations at the top level of
+    a module are resolved after the whole module is read, so ordering is not the
+    cause.
+  help: |
+    Check the spelling, declare the variable first, or import it:
+      let count = 0
+      println(str(count))
+
+E2002:
+  title: "Undefined function `{name}`"
+  explain: |
+    A call names a function that is not declared in the current module and not
+    imported. Methods must be called on a receiver (`value.method()`), not as
+    free functions.
+  help: |
+    Declare the function, import it, or qualify it with its module:
+      import util::math
+      let x = math::abs(-3)
+
+E2003:
+  title: "Undefined type `{name}`"
+  explain: |
+    A type annotation or generic argument names a type that is not declared in
+    the module and not imported. Built-in types are written exactly as `Int`,
+    `Float`, `Bool`, `Char`, `Str`, `Void` and `Any`.
+  help: |
+    Spell the built-in type correctly or import the declared type:
+      let n: Int = 1
+
+E2004:
+  title: "Duplicate definition of `{name}`"
+  explain: |
+    Two declarations in the same scope share a name. Top-level declarations are
+    order-independent, which means a later definition cannot replace an earlier
+    one.
+  help: |
+    Rename one of the declarations, or remove the duplicated one:
+      fn compute_total() -> Int { 1 }
+      fn compute_average() -> Int { 0 }
+
+E2005:
+  title: "Cannot assign to immutable binding `{name}`"
+  explain: |
+    The binding was introduced with `let`, which is immutable by default, but
+    the program assigns to it. Mutability must be requested where the binding is
+    created, not where it is assigned.
+  help: |
+    Declare the binding with `mut`:
+      let mut count = 0
+      count = count + 1
+
+E2006:
+  title: "`break` outside of a loop"
+  explain: |
+    `break` exits the innermost `while`, `for` or `loop`. It was used where no
+    loop encloses it, so there is nothing to exit.
+  help: |
+    Move the `break` into a loop, or return from the function instead:
+      while true {
+        break
+      }
+
+E2007:
+  title: "`continue` outside of a loop"
+  explain: |
+    `continue` jumps to the next iteration of the innermost loop. It was used
+    where no loop encloses it.
+  help: |
+    Move the `continue` inside a loop body:
+      for i in 0..10 {
+        continue
+      }
+
+E2008:
+  title: "`return` outside of a function"
+  explain: |
+    `return` ends the enclosing function. It was used outside any function body,
+    for example at module top level where only declarations are allowed.
+  help: |
+    Put the statement inside a function:
+      fn main() -> Void {
+        return
+      }
+
+E2009:
+  title: "Unknown field `{field}`"
+  explain: |
+    A struct value is projected with a field name that the struct does not
+    declare. Struct fields are fixed at the declaration site; there is no way to
+    add fields at runtime.
+  help: |
+    Use a declared field, or add the field to the struct:
+      struct Point {
+        x: Int,
+        y: Int,
+      }
+      let p = Point { x: 1, y: 2 }
+      println(str(p.x))
+
+E2010:
+  title: "Missing field `{field}` in struct literal"
+  explain: |
+    Every field of a struct must be initialised when the value is created. The
+    struct literal omits at least one field, so the value would be incomplete.
+  help: |
+    Provide the missing field:
+      let p = Point { x: 1, y: 2 }
+
+E2011:
+  title: "Duplicate field `{field}` in struct literal"
+  explain: |
+    The same field is initialised twice in one struct literal. The second value
+    would silently override the first, so it is rejected.
+  help: |
+    Keep exactly one initialiser per field:
+      let p = Point { x: 1, y: 2 }
+
+E2012:
+  title: "Unknown enum variant `{name}`"
+  explain: |
+    The variant does not belong to the enum being constructed or matched. Variant
+    names are scoped to their enum, so a similarly named variant of another enum
+    is not accepted.
+  help: |
+    Use a declared variant, or qualify it when the enum name is needed:
+      enum Color {
+        Red,
+        Green,
+        Blue,
+      }
+      let c = Color::Red
+
+E2013:
+  title: "`{name}` is private"
+  explain: |
+    The item exists but is not exported from its module. Only declarations
+    marked `export` are visible to other modules; everything else is private to
+    the file that declares it.
+  help: |
+    Export the item in its own module, or use a public API instead:
+      export fn helper() -> Int { 1 }
+    Then import it where it is needed.
+
+E2014:
+  title: "Duplicate parameter `{name}`"
+  explain: |
+    Two parameters of the same function share a name, so the body cannot tell
+    them apart and calls become ambiguous.
+  help: |
+    Give each parameter a distinct name:
+      fn distance(x: Int, y: Int) -> Int { x + y }
+
+E2015:
+  title: "Unresolved method `{name}`"
+  explain: |
+    A method call names a method that is not declared for the receiver's type.
+    Methods are introduced by `impl Type { ... }` or by implementing a trait,
+    and must live in the module that declares the type.
+  help: |
+    Declare the method in an `impl` block for that type:
+      impl Point {
+        fn sum(self) -> Int { self.x + self.y }
+      }
+
+E2016:
+  title: "Missing `fn main()`"
+  explain: |
+    The program's entry module must define `fn main() -> Void`. The module was
+    compiled as the entry point but no `main` function was found.
+  help: |
+    Add the entry point to the entry module:
+      fn main() -> Void {
+        println("hello")
+      }
+
+E2017:
+  title: "`self` used outside a method"
+  explain: |
+    `self` refers to the receiver of a method and is only bound inside methods
+    declared in `impl` or `trait` blocks. A plain function has no receiver.
+  help: |
+    Use a normal parameter, or move the function into an `impl` block:
+      fn total(p: Point) -> Int { p.x + p.y }
+
+E3001:
+  title: "Type mismatch: expected `{expected}`, found `{found}`"
+  explain: |
+    The expression produces a different type than the context requires. Larkin
+    has no implicit conversions between unrelated types, so values must match
+    the destination type exactly.
+  help: |
+    Produce the expected type, or use an explicit cast when one is legal:
+      let n: Int = 1
+      let f: Float = n as Float
+
+E3002:
+  title: "No implicit numeric conversion: expected `{expected}`, found `{found}`"
+  explain: |
+    `Int`, `Float`, `Char` and `Bool` are distinct types and never convert
+    implicitly. Mixing them in an assignment, argument or arithmetic expression
+    is an error even when the numeric value would fit.
+  help: |
+    Convert explicitly with `as`, and remember that the conversion may truncate:
+      let n = 3
+      let f = n as Float
+      let back = f as Int
+
+E3003:
+  title: "Operator `{op}` cannot be applied here"
+  explain: |
+    The operator does not support the operand types it was given. For example
+    `-` is not defined for `Str`, and arithmetic on `Any` is not allowed because
+    the dynamic type is unknown at compile time.
+  help: |
+    Convert the operands to a supported type, or use a function such as `str`
+    for formatting:
+      let joined = "a" + "b"
+      let n = 3 - 1
+
+E3004:
+  title: "Condition must be `Bool`, found `{found}`"
+  explain: |
+    `if`, `while` and match guards test a condition, and the condition must be a
+    `Bool`. Unlike some languages, an integer or a non-empty string is not
+    treated as true.
+  help: |
+    Compare explicitly:
+      if count > 0 {
+        println("positive")
+      }
+
+E3005:
+  title: "Wrong number of arguments: expected {n}"
+  explain: |
+    The call supplies a different number of arguments than the function declares.
+    Every parameter must be given; default arguments are not part of Larkin.
+  help: |
+    Pass exactly the declared arguments:
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+E3006:
+  title: "Argument type mismatch: expected `{expected}`, found `{found}`"
+  explain: |
+    The argument in this position has a different type than the corresponding
+    parameter. Arguments are matched by position, so check the parameter order
+    as well as the type.
+  help: |
+    Convert the value or pass the expected type:
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+E3007:
+  title: "Value of type `{found}` is not callable"
+  explain: |
+    A call expression was applied to a value that is not a function. Only
+    functions, methods and values whose type is a function type can be called.
+  help: |
+    Call the function by name, or bind a function-typed value first:
+      fn double(n: Int) -> Int { n * 2 }
+      let result = double(3)
+
+E3008:
+  title: "Value of type `{found}` cannot be indexed"
+  explain: |
+    Indexing is defined for arrays, `Str` and tuples only. Indexing another type
+    such as `Int` or a struct is an error.
+  help: |
+    Index only indexable values:
+      let items = [1, 2, 3]
+      let first = items[0]
+
+E3009:
+  title: "Index must be `Int`, found `{found}`"
+  explain: |
+    Array and string indices are integers. Other numeric types such as `Float`
+    are not accepted even when the value is whole.
+  help: |
+    Use an `Int` index:
+      let items = [1, 2, 3]
+      let first = items[0]
+
+E3010:
+  title: "`if` branches have incompatible types: expected `{expected}`, found `{found}`"
+  explain: |
+    When `if` is used as an expression and both branches exist, both branches
+    must produce the same type. An `if` without `else` has type `Void` and cannot
+    be used where a value is required.
+  help: |
+    Make both branches agree, or ignore the value:
+      let label = if n == 0 { "zero" } else { "nonzero" }
+
+E3011:
+  title: "Match arms have incompatible types: expected `{expected}`, found `{found}`"
+  explain: |
+    A `match` expression has a single result type, so every arm body must
+    produce that type. Arms that only perform side effects should end in `()` and
+    the match should be used as a statement.
+  help: |
+    Make all arm bodies agree:
+      let text = match n {
+        0 => "zero",
+        _ => "many",
+      }
+
+E3012:
+  title: "Non-exhaustive match"
+  explain: |
+    A `match` must handle every possible value of its subject type. The checker
+    reports a pattern that is not covered, such as a missing `nil` case or a
+    missing `_` fallback.
+  help: |
+    Add the missing pattern, or add a wildcard arm:
+      let text = match n {
+        0 => "zero",
+        1 => "one",
+        _ => "many",
+      }
+
+E3013:
+  title: "Type annotation required"
+  explain: |
+    The checker cannot infer the type of this expression from its context. This
+    happens with generic functions whose type parameters appear only in the
+    return type, and with empty collections.
+  help: |
+    Annotate the binding or the call:
+      fn make[T]() -> T { panic("not built") }
+      let value: Int = make()
+
+E3014:
+  title: "Reassignment type mismatch: expected `{expected}`, found `{found}`"
+  explain: |
+    A mutable binding keeps the type it was declared with. Assigning a value of
+    another type would change the variable's type midway through the program,
+    which the checker forbids.
+  help: |
+    Assign a value of the original type, or declare a new binding:
+      let mut x = 1
+      x = 2
+
+E3015:
+  title: "Return type mismatch: expected `{expected}`, found `{found}`"
+  explain: |
+    The value returned from the function body has a different type than the
+    declared return type.
+  help: |
+    Return the declared type, or change the signature:
+      fn answer() -> Int {
+        42
+      }
+
+E3016:
+  title: "Wrong number of generic arguments: expected {n}"
+  explain: |
+    A generic type or function was applied to the wrong number of type
+    arguments. Generic arity is fixed by the declaration.
+  help: |
+    Supply every type parameter exactly once:
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+      let p: Pair[Int, Str] = Pair { first: 1, second: "one" }
+
+E3017:
+  title: "`nil` requires an optional type, found `{found}`"
+  explain: |
+    `nil` represents the absent case of an optional type (`T?`). It cannot be
+    stored in a plain type, because then there would be no way to know statically
+    that the value may be absent.
+  help: |
+    Declare the type as optional:
+      let maybe: Int? = nil
+
+E3018:
+  title: "Cannot unwrap a non-optional value of type `{found}`"
+  explain: |
+    The postfix `!` unwraps an optional, failing at runtime when the value is
+    `nil`. Applying it to a value that is not optional is always a mistake.
+  help: |
+    Remove the `!`, or store the value as an optional first:
+      let x: Int? = 1
+      let y = x!
+      let z = 2
+
+E3019:
+  title: "Trait method `{name}` is not implemented"
+  explain: |
+    The `impl` block claims to implement a trait but does not provide every
+    method declared by that trait. Trait implementations are checked for
+    completeness.
+  help: |
+    Implement the missing method:
+      trait Shape {
+        fn area(self) -> Int
+      }
+      impl Shape for Square {
+        fn area(self) -> Int { self.side * self.side }
+      }
+
+E3020:
+  title: "Trait `{name}` cannot be used as a type"
+  explain: |
+    Larkin uses static dispatch: traits describe a set of methods, but there is
+    no dynamic trait object type. A trait name is not a type annotation.
+  help: |
+    Use the concrete type, or write the function to take the type directly:
+      fn area(s: Square) -> Int { s.side * s.side }
+
+E3021:
+  title: "`{name}` is not a struct"
+  explain: |
+    A struct literal was written with the name of an enum, a primitive or a
+    trait. Struct literals only exist for struct declarations.
+  help: |
+    Use a struct type, or construct the enum with a variant:
+      let p = Point { x: 1, y: 2 }
+      let c = Color::Red
+
+E3022:
+  title: "Invalid cast"
+  explain: |
+    The cast operator only supports numeric and character conversions:
+    `Int`↔`Float`, `Int`↔`Char`, and identity casts. Casting between unrelated
+    types such as `Str` and `Int` is not allowed.
+  help: |
+    Use a conversion function for text, and reserve casts for numeric types:
+      let n = 3
+      let f = n as Float
+
+E3023:
+  title: "Empty array literal needs a type annotation"
+  explain: |
+    An empty array literal contains no element that could reveal its element
+    type. The checker cannot invent one, so the binding must state it.
+  help: |
+    Annotate the array type:
+      let items: [Int] = []
+
+E3024:
+  title: "Pattern type mismatch: expected `{expected}`, found `{found}`"
+  explain: |
+    The pattern can never match the subject's type, for example matching a string
+    literal against an `Int`. Such an arm would be dead code.
+  help: |
+    Match the subject's type, or change the subject:
+      let n = 1
+      let text = match n {
+        1 => "one",
+        _ => "other",
+      }
+
+E3025:
+  title: "Cannot implement a trait for a foreign type `{name}`"
+  explain: |
+    An `impl` block for an existing type must live in the module that declares
+    that type, so that all implementations are visible and cannot conflict.
+  help: |
+    Move the `impl` block into the module that declares the type, or introduce
+    a local newtype struct that wraps it.
+
+E3026:
+  title: "Missing return value: expected `{expected}`"
+  explain: |
+    The function declares a return type other than `Void`, but its body can
+    finish without producing a value. Every path must end in a value of the
+    declared type.
+  help: |
+    Return a value on every path:
+      fn answer() -> Int {
+        42
+      }
+
+E3027:
+  title: "Unsupported feature"
+  explain: |
+    The construct is not part of the implemented Larkin subset. Examples include
+    trait bounds (`[T: Show]`), lambdas, closures, dynamic trait objects, and
+    the prefix reference operators `&` and `*`. The E4xxx code range is reserved
+    for a future borrow checker, which Larkin does not have today; the language
+    specification deliberately leaves these out of scope for route A.
+  help: |
+    Restructure with the supported features: plain generic parameters, static
+    trait dispatch through `impl`, and named functions.
+
+E5001:
+  title: "Module `{module}` not found"
+  explain: |
+    An import path does not resolve to a `.lk` file below the entry file's
+    directory. Module paths are file paths relative to the entry directory,
+    written with `::` instead of `/` and without the `.lk` suffix.
+  help: |
+    Check the spelling and the file location:
+      import util::math
+    requires `src/util/math.lk` when the entry file is `src/main.lk`.
+
+E5002:
+  title: "`{name}` is not exported by the imported module"
+  explain: |
+    The imported module was found, but it does not declare an exported item with
+    this name. Only declarations marked `export` can be imported by name.
+  help: |
+    Import an exported name, or export the declaration:
+      export fn helper() -> Int { 1 }
+
+E5003:
+  title: "Duplicate import of `{name}`"
+  explain: |
+    The same module or name is imported more than once in the same file. The
+    second import would bind the same name twice.
+  help: |
+    Keep a single import, using an alias if two different spellings are needed:
+      import util::math as math
+      import util::text as text
+
+E5004:
+  title: "Circular import involving `{module}`"
+  explain: |
+    Modules form a directed graph that must be acyclic. Two or more modules
+    import each other, so no valid compilation order exists.
+  help: |
+    Move the shared declarations into a third module that both sides import:
+      src/main.lk      imports util::model
+      src/util/model.lk imports nothing from main
+
+E5005:
+  title: "Invalid module path `{path}`"
+  explain: |
+    The path is syntactically unusable: it may be empty, start or end with `::`,
+    contain `..` or point outside the project root. Module paths must stay inside
+    the source tree.
+  help: |
+    Write a relative module path without leading, trailing or repeated colons:
+      import util::math
+
+E5006:
+  title: "Ambiguous import `{name}`"
+  explain: |
+    Two imports bind the same unqualified name, so a use of that name cannot be
+    resolved to one item. The compiler refuses to guess.
+  help: |
+    Import one of them with an alias, or qualify the use:
+      import a::value as a_value
+      import b::value as b_value
+
+E5007:
+  title: "Cannot import private item `{name}`"
+  explain: |
+    The item is declared in another module but is not exported. Private items are
+    invisible outside their own module and cannot be imported.
+  help: |
+    Export the declaration in its module:
+      export fn helper() -> Int { 1 }
+
+E0601:
+  title: "`project.yml` not found at `{path}`"
+  explain: |
+    The requested directory does not contain a `project.yml`, so Larkin cannot
+    tell which source tree and entry file to build. Running from inside a
+    project directory is usually enough.
+  help: |
+    Create a project with `larkin new NAME`, or point the command at the project
+    root:
+      larkin build path/to/project
+
+E0602:
+  title: "Config path `{path}` expects {expected}, found {actual}"
+  explain: |
+    A `project.yml` field has a different type than the schema allows. For
+    example a boolean field was given a quoted string, or a scalar field was
+    given a mapping.
+  help: |
+    Use the unquoted YAML type the field expects:
+      incremental:
+        enabled: true
+
+E0603:
+  title: "Invalid value for config path `{path}`"
+  explain: |
+    The field's type is correct but the value is outside the allowed set or
+    range. Examples are an unknown target, an unsupported language, or a
+    non-positive lock timeout.
+  help: |
+    Use one of the documented values:
+      compiler:
+        target: vm
+      lang: zh
+
+E0604:
+  title: "Entry file `{path}` does not exist"
+  explain: |
+    The `entry` field points at a file that is not present. The entry file
+    determines the root module and the directory used to resolve module paths.
+  help: |
+    Create the entry file, or correct the path in `project.yml`:
+      entry: src/main.lk
+
+E0605:
+  title: "Invalid output path `{path}`"
+  explain: |
+    The `output` path cannot be used: it may be empty, name an existing
+    directory, or point somewhere the compiler cannot create a file.
+  help: |
+    Give a file path, ideally below the build directory:
+      output: build/my-app
+
+E0610:
+  title: "Cache lock timeout after {timeout} ms (held by PID {pid})"
+  explain: |
+    Another Larkin process holds the incremental cache lock and did not release
+    it before `incremental.lock_timeout_ms` expired. The message names the owning
+    process so the stale case can be told apart from a long build.
+  help: |
+    Wait for the other build to finish. If the process is gone, the next run
+    cleans the lock automatically; the timeout can be raised for slow machines:
+      incremental:
+        lock_timeout_ms: 20000
+
+E0611:
+  title: "Invalid YAML in {path} at line {line}:{col}: {message}"
+  explain: |
+    `project.yml` could not be parsed by Larkin's built-in YAML subset parser.
+    Common causes are tab indentation, missing colons, duplicate keys and flow
+    collections such as `{a: 1}` or `[1, 2]`, which are intentionally not
+    supported.
+  help: |
+    Use spaces for indentation and block style for mappings and lists:
+      dependencies:
+        util:
+          path: ../util
+
+W0001:
+  title: "Unused variable `{name}`"
+  explain: |
+    The binding is never read after it is created. It may be a leftover from
+    refactoring, or a value that was meant to be used.
+  help: |
+    Remove the binding, or use it. Prefixing with an underscore silences the
+    warning when the value is intentionally discarded:
+      let _unused = compute()
+
+W0002:
+  title: "Unused import `{name}`"
+  explain: |
+    An imported module or name is never referenced in this file. Unused imports
+    slow compilation slightly and suggest the code drifted from the imports.
+  help: |
+    Delete the import, or use the imported name:
+      import util::math
+      let x = math::abs(-1)
+
+W0003:
+  title: "Unreachable code"
+  explain: |
+    The statement can never run because control flow already left the block, for
+    example code after `return`, `break` or `continue`, or an arm after a
+    catch-all pattern.
+  help: |
+    Delete the dead code, or move it before the control-flow statement.
+
+W0004:
+  title: "Unnecessary `mut` on `{name}`"
+  explain: |
+    The binding is declared mutable but never assigned after initialisation.
+    Immutability documents intent and lets the compiler catch accidental writes.
+  help: |
+    Drop `mut`:
+      let total = 0
+
+W0005:
+  title: "Variable `{name}` shadows an earlier binding"
+  explain: |
+    A new binding reuses a name that is already visible in an enclosing scope.
+    The outer value becomes unreachable for the rest of the block, which is a
+    frequent source of confusion.
+  help: |
+    Use a different name, or assign to the existing binding when that is the
+    intent:
+      let mut count = 1
+      count = count + 1
+
+W0006:
+  title: "`{name}` is deprecated"
+  explain: |
+    The item carries a `@deprecated` attribute, which marks it as kept only for
+    compatibility. New code should use the replacement named in the attribute.
+  help: |
+    Call the replacement instead:
+      @deprecated("use compute_total instead")
+      fn total() -> Int { 0 }
+      let x = compute_total()
+
+W0007:
+  title: "Unused private function `{name}`"
+  explain: |
+    A non-exported function is never called anywhere in the project. It is dead
+    code unless it is meant to be part of the module's public surface.
+  help: |
+    Delete the function, or mark it `export` if other modules should use it:
+      export fn helper() -> Int { 1 }
+
+W0008:
+  title: "Unused parameter `{name}`"
+  explain: |
+    The parameter is declared but never read in the function body. This often
+    signals a forgotten implementation or an outdated signature.
+  help: |
+    Remove the parameter, or rename it with a leading underscore when it is
+    intentionally unused:
+      fn on_event(_event: Int) -> Void {}
+
+W0601:
+  title: "Unknown field `{path}` in project.yml"
+  explain: |
+    The configuration contains a field that Larkin does not recognise. It is
+    ignored, usually because of a typo or because the field belongs to a newer
+    compiler version.
+  help: |
+    Check the spelling against docs/project-config.md:
+      compiler:
+        warnings_as_errors: false
+
+W0602:
+  title: "Unknown attribute `{name}`"
+  explain: |
+    The attribute is not one of the attributes Larkin recognises (`@test`,
+    `@inline`, `@deprecated`). Unknown attributes are ignored with a warning so
+    that newer annotations remain forward compatible.
+  help: |
+    Remove the attribute, or use a supported one:
+      @inline
+      fn fast() -> Int { 1 }
+
+W0603:
+  title: "Unknown compiler directive `{name}`"
+  explain: |
+    The directive is parsed but has no effect in this compiler. Only
+    `#cfg(target: "...")` is active; other directives are preserved and reported
+    as a warning rather than failing the build.
+  help: |
+    Use the supported directive `#cfg(target: "linux")`, or delete the unknown
+    one, then rebuild:
+      fn platform() -> Str { "linux" }
+
+W0610:
+  title: "Removed stale cache lock left by PID {pid}"
+  explain: |
+    The incremental cache lock named a process that no longer exists, or the lock
+    file was abandoned or truncated by a crash, so the lock was removed after a
+    grace period and the build continued. A stale lock usually follows a crash or
+    a killed build.
+  help: |
+    No action is needed. If this repeats often, check for processes killed during
+    builds; raising `incremental.lock_timeout_ms` does not help the stale case.
+
+W0611:
+  title: "Corrupted cache entry `{path}`; recompiling"
+  explain: |
+    A cached unit could not be decoded, for example because the file was
+    truncated or edited by hand. The entry is deleted and the unit is rebuilt,
+    so the build result is still correct.
+  help: |
+    No action is needed. Persistent corruption indicates a full or failing disk;
+    deleting `.larkin-cache` forces a clean rebuild:
+      remove the .larkin-cache directory
+
+W0612:
+  title: "Cache format mismatch; rebuilding from scratch"
+  explain: |
+    The cache was written by a different compiler version or cache format. Cache
+    entries are intentionally invalidated instead of being misread.
+  help: |
+    No action is needed. The cache is rewritten; to avoid the message, keep the
+    same compiler version or clear `.larkin-cache` yourself.
+
+R0001:
+  title: "Unwrapped `nil` optional"
+  explain: |
+    The `!` operator was applied to an optional whose value is `nil`. Unwrapping
+    an absent value has no result, so the VM stops the program with a runtime
+    error and a stack trace.
+  help: |
+    Check for `nil` with `match` before unwrapping, or provide a fallback:
+      let value = match maybe {
+        nil => 0,
+        n => n,
+      }
+
+R0002:
+  title: "Index {index} out of bounds for length {len}"
+  explain: |
+    An index was used that does not point inside the array, string or tuple.
+    Valid indices run from `0` to `len - 1`.
+  help: |
+    Check the length before indexing:
+      if index >= 0 && index < len(items) {
+        println(str(items[index]))
+      }
+
+R0003:
+  title: "Division by zero"
+  explain: |
+    Integer division or remainder by zero has no defined result. Floating point
+    division by zero follows IEEE rules and yields infinity instead of stopping
+    the program.
+  help: |
+    Guard the divisor:
+      if divisor != 0 {
+        let share = total / divisor
+      }
+
+R0004:
+  title: "Stack overflow"
+  explain: |
+    The call stack exceeded its limit, almost always because of unbounded
+    recursion. The VM reports the call that pushed the stack over the limit.
+  help: |
+    Add a base case, or convert the recursion to a loop with explicit state:
+      fn countdown(n: Int) -> Int {
+        if n == 0 { 0 } else { countdown(n - 1) }
+      }
+
+R0005:
+  title: "Assertion failed: {msg}"
+  explain: |
+    An `assert` expression received `false`. Assertions document invariants that
+    should always hold, and they stop the program so the broken assumption is not
+    silently ignored.
+  help: |
+    Fix the condition or the code that violated it. Pass a message to make the
+    failure easier to diagnose:
+      assert(total >= 0, "total must not be negative")
+
+R0006:
+  title: "Panic: {msg}"
+  explain: |
+    The program called `panic` with a message, deliberately aborting with a
+    runtime error. Panics are for unreachable states and unrecoverable errors.
+  help: |
+    Handle the error instead of panicking, or make the panic message describe the
+    violated invariant:
+      panic("unreachable: parser returned no module")
+
+R0007:
+  title: "Invalid slice bounds: {start}..{end} for length {len}"
+  explain: |
+    A slice must satisfy `0 <= start <= end <= len`. The requested range is
+    outside the sequence, or its end precedes its start.
+  help: |
+    Clamp the bounds before slicing:
+      let from = 1
+      let to = 2
+      let part = items[from..to]
+
+R0008:
+  title: "Dynamic type error: {msg}"
+  explain: |
+    A bytecode operation received a runtime value of an unexpected type. The type
+    checker should make this impossible, so the message usually indicates
+    corrupted compiled data or a compiler bug.
+  help: |
+    Rebuild the project without the incremental cache. If the error persists,
+    report it together with the printed stack trace.
+
+labels:
+  defined_here: "defined here"
+  declared_here: "declared here"
+  previous_definition: "previous definition"
+  first_used_here: "first used here"
+  expected_because: "expected because of this"
+  imported_here: "imported here"
+  method_declared_here: "method declared here"
+  trait_declared_here: "trait declared here"
+  parameter_declared_here: "parameter declared here"
+  type_declared_here: "type declared here"
+  variant_declared_here: "variant declared here"
+  unreachable_here: "unreachable code starts here"
+  condition_here: "condition starts here"
+  field_declared_here: "field declared here"
+  function_declared_here: "function declared here"
+  binding_declared_here: "binding declared here"
+  loop_starts_here: "loop starts here"
+  return_type_declared_here: "return type declared here"
+  implemented_here: "implemented here"
+  module_declared_here: "module declared here"
+  called_here: "called from here"
+  assigned_here: "assigned here"
+  entry_declared_here: "entry declared here"
+
+footer:
+  errors: "aborting due to {n} error(s)"
+  warnings: "{n} warning(s)"

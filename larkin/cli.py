@@ -1,0 +1,497 @@
+"""Command line interface for the Larkin toolchain.
+
+Subcommands: ``build``, ``run``, ``check``, ``fmt``, ``test``, ``new``,
+``dump-tokens``, ``dump-ast``.  Exit codes: 0 success, 1 compile/runtime error,
+2 usage error, 3 internal compiler error.
+
+Diagnostics always go to stderr; program output and status messages to stdout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import traceback
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .diag import ColorMode, DiagnosticBag, Renderer
+from .i18n import I18n, SUPPORTED_LANGS, resolve_language
+
+__all__ = ["main", "build_parser"]
+
+
+# ---------------------------------------------------------------------------
+# Argument parsing
+# ---------------------------------------------------------------------------
+
+
+def _common_parent() -> argparse.ArgumentParser:
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument(
+        "--lang",
+        choices=list(SUPPORTED_LANGS),
+        default=argparse.SUPPRESS,
+        help="diagnostic language: en or zh (overrides project.yml and LARKIN_LANG)",
+    )
+    parent.add_argument(
+        "--color",
+        choices=list(ColorMode.CHOICES),
+        default=argparse.SUPPRESS,
+        help="colour output: auto (default), always, never",
+    )
+    parent.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
+                        help="verbose output")
+    return parent
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="larkin",
+        description="Larkin compiler, runtime and toolchain",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"larkin {__version__}"
+    )
+    parser.add_argument(
+        "--lang", choices=list(SUPPORTED_LANGS), default=argparse.SUPPRESS,
+        help="diagnostic language: en or zh",
+    )
+    parser.add_argument(
+        "--color", choices=list(ColorMode.CHOICES), default=argparse.SUPPRESS,
+        help="colour output: auto, always, never",
+    )
+    common = _common_parent()
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    build = subparsers.add_parser("build", parents=[common],
+                                  help="compile the project")
+    build.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    build.add_argument("--release", action="store_true",
+                       help="optimisation level 3")
+    build.add_argument("--target", choices=("vm", "native"),
+                       help="output target override")
+
+    run = subparsers.add_parser("run", parents=[common],
+                                help="compile and execute the project")
+    run.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    run.add_argument("--release", action="store_true",
+                     help="optimisation level 3")
+    run.add_argument("--target", choices=("vm", "native"),
+                     help="output target override")
+
+    check = subparsers.add_parser("check", parents=[common],
+                                  help="type-check without generating code")
+    check.add_argument("path", nargs="?", default=".",
+                       help="project root or .lk file")
+
+    fmt = subparsers.add_parser("fmt", parents=[common],
+                                help="format Larkin source files")
+    fmt.add_argument("path", nargs="?", default=".",
+                     help="file or directory to format")
+    fmt.add_argument("--check", action="store_true",
+                     help="exit 1 if any file would change; do not write")
+    fmt.add_argument("--write", action="store_true",
+                     help="rewrite files in place (default)")
+    fmt.add_argument("--stdout", action="store_true",
+                     help="print the formatted file to stdout")
+
+    test = subparsers.add_parser("test", parents=[common],
+                                 help="run @test functions")
+    test.add_argument("path", nargs="?", default=".", help="project root")
+
+    new = subparsers.add_parser("new", help="create a new Larkin project")
+    new.add_argument("name", help="project directory name")
+    new.add_argument("--dir", default=".", help="parent directory")
+
+    tokens = subparsers.add_parser("dump-tokens", parents=[common],
+                                   help="print the token stream of a file")
+    tokens.add_argument("file", help=".lk source file")
+
+    ast_parser = subparsers.add_parser("dump-ast", parents=[common],
+                                       help="print the AST of a file as JSON")
+    ast_parser.add_argument("file", help=".lk source file")
+    return parser
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _arg(args: argparse.Namespace, name: str, default: Any = None) -> Any:
+    return getattr(args, name, default)
+
+
+def _target(args: argparse.Namespace) -> Path:
+    path = Path(_arg(args, "path", ".")).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(f"path not found: {path}")
+    return path
+
+
+def _load_config(target: Path, bag: DiagnosticBag) -> Any:
+    """Load the project config for ``target`` (directory or ``.lk`` file)."""
+    from . import project
+
+    if target.is_file():
+        root = project.find_project(target.parent)
+        if root is not None:
+            return project.load_project_for_target(target, bag)
+        # Standalone single-file mode: no project.yml is required for
+        # build/run/check on one file (project-root commands still report
+        # E0601 for directories without project.yml).
+        config = project.default_config(target.parent)
+        config.entry = target.resolve()
+        return config
+    return project.load_project_for_target(target, bag)
+
+
+def _make_i18n(cli_lang: str | None, config: Any = None) -> I18n:
+    project_lang = getattr(config, "lang", None) if config is not None else None
+    try:
+        lang = resolve_language(cli_lang, project_lang, None)
+    except ValueError:
+        lang = "en"
+    return I18n(lang)
+
+
+def _report(
+    bag: DiagnosticBag,
+    renderer: Renderer,
+    *,
+    warnings_as_errors: bool = False,
+) -> bool:
+    """Print diagnostics; return True when the build should fail."""
+    diagnostics = bag.sorted()
+    if diagnostics:
+        print(renderer.render_all(diagnostics), file=sys.stderr)
+    errors = sum(1 for d in diagnostics if d.effective_severity == "error")
+    warnings = sum(1 for d in diagnostics if d.effective_severity == "warning")
+    if errors:
+        print("", file=sys.stderr)
+        print(renderer.footer(diagnostics), file=sys.stderr)
+        return True
+    if warnings and warnings_as_errors:
+        print("", file=sys.stderr)
+        print(renderer.footer(diagnostics), file=sys.stderr)
+        print("warnings are treated as errors by project.yml "
+              "(compiler.warnings_as_errors)", file=sys.stderr)
+        return True
+    if warnings:
+        print(renderer.footer(diagnostics), file=sys.stderr)
+    return False
+
+
+def _internal_error(exc: BaseException) -> int:
+    print("error[E9000]: internal compiler error", file=sys.stderr)
+    print(f"  {type(exc).__name__}: {exc}", file=sys.stderr)
+    print("  please report this with the backtrace below:", file=sys.stderr)
+    traceback.print_exc(file=sys.stderr)
+    return 3
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+
+def _cmd_build(args: argparse.Namespace) -> int:
+    from . import build as build_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    try:
+        config = _load_config(target, bag)
+    except Exception:  # noqa: BLE001 - project loader should not raise
+        return _internal_error(sys.exc_info()[1])
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    bag.diagnostics.clear()
+    if _arg(args, "release"):
+        config.compiler.optimization = 3
+    result = build_mod.build_project(
+        config,
+        bag,
+        do_codegen=True,
+        verbose=bool(_arg(args, "verbose")),
+        require_main=target.is_dir(),
+        target_override=_arg(args, "target"),
+    )
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    if not result.ok or result.bundle is None:
+        return 1
+    output = build_mod.package_program(result.bundle, config, __version__)
+    kind = "executable" if config.compiler.target == "native" else "bytecode bundle"
+    print(f"built {output} ({kind}, target={config.compiler.target})")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    from . import build as build_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    config = _load_config(target, bag)
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    bag.diagnostics.clear()
+    if _arg(args, "release"):
+        config.compiler.optimization = 3
+    result = build_mod.build_project(
+        config,
+        bag,
+        do_codegen=True,
+        verbose=bool(_arg(args, "verbose")),
+        require_main=target.is_dir(),
+        target_override=_arg(args, "target"),
+    )
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    if not result.ok or result.bundle is None:
+        return 1
+    return build_mod.run_program(result.bundle, bag, i18n)
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    from . import build as build_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    config = _load_config(target, bag)
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    bag.diagnostics.clear()
+    result = build_mod.build_project(
+        config,
+        bag,
+        do_codegen=False,
+        verbose=bool(_arg(args, "verbose")),
+        require_main=target.is_dir(),
+    )
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    if not result.ok:
+        return 1
+    count = len(result.loaded.order) if result.loaded else 0
+    print(f"check passed: {count} module(s)")
+    return 0
+
+
+def _cmd_test(args: argparse.Namespace) -> int:
+    from . import build as build_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    config = _load_config(target, bag)
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    bag.diagnostics.clear()
+    return build_mod.run_tests(
+        config, bag, i18n, verbose=bool(_arg(args, "verbose"))
+    )
+
+
+def _cmd_fmt(args: argparse.Namespace) -> int:
+    from . import fmt as fmt_mod
+    from . import project as project_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    from . import project as project_mod
+
+    if target.is_dir():
+        config = _load_config(target, bag)
+    else:
+        root = project_mod.find_project(target.parent)
+        config = (
+            project_mod.load_project(root, bag)
+            if root is not None
+            else project_mod.default_config(target.parent)
+        )
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    options = config.format
+    if target.is_file():
+        files = [target]
+    elif target.is_dir():
+        files = [
+            path
+            for path in sorted(target.rglob("*.lk"))
+            if ".larkin-cache" not in path.parts
+            and "build" not in path.parts
+            and ".git" not in path.parts
+        ]
+    else:
+        print(f"error: path not found: {target}", file=sys.stderr)
+        return 1
+    changed: list[Path] = []
+    lexical_errors = False
+    for path in files:
+        try:
+            source_text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+            lexical_errors = True
+            continue
+        lex_bag = DiagnosticBag()
+        from .lexer import tokenize
+
+        tokenize(source_text, str(path), lex_bag)
+        if lex_bag.has_errors:
+            if _report(lex_bag, renderer):
+                lexical_errors = True
+                continue
+        result = fmt_mod.format_file(
+            path,
+            options,
+            write=not _arg(args, "check") and not _arg(args, "stdout"),
+        )
+        if _arg(args, "stdout"):
+            sys.stdout.write(result.text)
+            if not result.text.endswith("\n"):
+                sys.stdout.write("\n")
+        elif result.changed:
+            changed.append(path)
+    if _report(bag, renderer) or lexical_errors:
+        return 1
+    if _arg(args, "check"):
+        if changed:
+            for path in changed:
+                print(f"would reformat {path}", file=sys.stderr)
+            print(f"{len(changed)} file(s) need formatting", file=sys.stderr)
+            return 1
+        print(f"format check passed ({len(files)} file(s))")
+        return 0
+    if not _arg(args, "stdout"):
+        for path in changed:
+            print(f"formatted {path}")
+    return 0
+
+
+def _cmd_new(args: argparse.Namespace) -> int:
+    from . import project as project_mod
+
+    name = args.name.strip()
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        print(f"error: invalid project name: {args.name!r}", file=sys.stderr)
+        return 2
+    parent = Path(_arg(args, "dir", ".")).expanduser().resolve()
+    root = (parent / name).resolve()
+    if root.exists() and (root / "project.yml").exists():
+        print(f"error: project already exists: {root}", file=sys.stderr)
+        return 1
+    root.mkdir(parents=True, exist_ok=True)
+    config_path = project_mod.write_default_project(root)
+    print(f"created Larkin project {root}")
+    print(f"  {config_path}")
+    print("  next: larkin run .")
+    return 0
+
+
+def _cmd_dump_tokens(args: argparse.Namespace) -> int:
+    from .lexer import tokenize
+
+    path = Path(args.file)
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    bag = DiagnosticBag()
+    tokens = tokenize(source, str(path), bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang")),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer):
+        return 1
+    print(f"{'KIND':<12} {'SPAN':<16} {'VALUE':<24} TEXT")
+    for token in tokens:
+        if token.kind == "NEWLINE":
+            continue
+        location = f"{token.span.start_line}:{token.span.start_col}"
+        value = "" if token.value is None else repr(token.value)
+        text = token.text.replace("\n", "\\n")
+        print(f"{token.kind:<12} {location:<16} {value:<24} {text}")
+    return 0
+
+
+def _cmd_dump_ast(args: argparse.Namespace) -> int:
+    from . import astdump
+    from .parser import parse_source
+
+    path = Path(args.file)
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"error: cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    bag = DiagnosticBag()
+    module = parse_source(source, str(path), path.stem, bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang")),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer):
+        return 1
+    print(astdump.dump_ast_json(module))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+_COMMANDS = {
+    "build": _cmd_build,
+    "run": _cmd_run,
+    "check": _cmd_check,
+    "fmt": _cmd_fmt,
+    "test": _cmd_test,
+    "new": _cmd_new,
+    "dump-tokens": _cmd_dump_tokens,
+    "dump-ast": _cmd_dump_ast,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return 0
+    handler = _COMMANDS.get(args.command)
+    if handler is None:  # pragma: no cover - argparse guards this
+        parser.print_help()
+        return 2
+    try:
+        return handler(args)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        print("interrupted", file=sys.stderr)
+        return 130
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - top-level guard
+        return _internal_error(exc)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

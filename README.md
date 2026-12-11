@@ -1,0 +1,169 @@
+# Larkin
+
+**Larkin** is a statically typed, systems-oriented programming language with
+optional type annotations, expression-oriented syntax, first-class incremental
+compilation, bilingual (English / 中文) diagnostics, and a self-hosted bytecode
+virtual machine.
+
+This repository contains the complete toolchain, written from scratch for this
+project — no existing Larkin/Ember code was used.
+
+> **Status:** the language, compiler, runtime, incremental build system, formatter,
+> diagnostics, documentation and test suites in this repository are the
+> reference implementation. Features that are intentionally not implemented are
+> listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
+> [docs/zh/faq.md](docs/zh/faq.md).
+
+## Quick start
+
+```bash
+# from the repository root
+./bin/larkin --version
+./bin/larkin run examples/hello/src/main.lk     # compile + execute
+./bin/larkin build                              # uses ./project.yml
+./bin/larkin check examples/hello/src/main.lk   # type-check only
+./bin/larkin fmt --check                        # verify formatting
+./bin/larkin test                               # run @test functions
+./bin/larkin build --verbose                    # per-unit cache hit/miss
+```
+
+Install the `larkin` executable on your `PATH`:
+
+```bash
+./tools/install.sh                 # symlink to /usr/local/bin/larkin
+# or: pip install -e .             # provides the `larkin` console script
+```
+
+A minimal program:
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3, 4, 5]
+    let doubled = map(xs, double)
+    print(doubled[0])
+    print(len(doubled))
+}
+
+fn double(x: Int) -> Int { x * 2 }
+```
+
+## Implementation route: **A — self-hosted bytecode VM**
+
+The specification offers three routes.  Larkin deliberately chooses **route A**
+(a bytecode VM, optionally JIT-able) and will not switch:
+
+| Route | Why / why not |
+|---|---|
+| **A. Bytecode VM** ✅ | Chosen. No native toolchain/LLVM dependency, fully deterministic, portable to any host with Python 3, and gives the runtime full control over value layout, call stacks and rich runtime error traces — exactly what a language whose selling point is *friendly diagnostics* needs. Incremental caching is per-module bytecode, which is easy to serialise and validate. |
+| B. LLVM native codegen | Rejected: heavy external dependency and long build times, which contradicts the "fast incremental compilation" design goal, and would be very hard to validate in this environment. |
+| C. C backend (`cc`) | Rejected: fastest to prototype but the C toolchain becomes a required dependency, runtime error stack traces are much harder to make precise, and the generated code would be harder to cache/validate incrementally. |
+
+The `native` build target in `project.yml` still produces a **self-contained
+executable** — a Python zipapp that embeds the VM, the bytecode and the message
+tables. It runs anywhere `python3` exists, but it is *not* machine code. This is
+stated honestly in the docs rather than pretending to be an LLVM backend.
+
+## Implementation language: **Python 3.12, standard library only**
+
+* **No third-party dependencies** (a hard engineering rule of this project):
+  even the YAML subset parser used for `project.yml` and `messages/*.yml` is
+  implemented in `larkin/yamlparse.py`.
+* Python makes the compiler itself portable and trivially inspectable, which
+  matters for a language whose diagnostics must be explained and extended.
+* The VM is a straightforward stack machine; performance is adequate for the
+  teaching/tooling use cases route A is meant for.
+
+## Feature overview
+
+* **Lexer/parser**: all literals (dec/hex/binary ints, floats, chars, escapes,
+  raw and multiline strings), nested block comments, doc comments (`///`),
+  attributes (`@inline`, `@deprecated(...)`, `@test`) and compiler directives
+  (`#cfg(target: "linux")`), optional semicolons, full operator precedence.
+* **The `[ ]` triple meaning**: indexing, half-open slicing, array literals and
+  array types, and generic arguments — with a documented speculative-parse
+  disambiguation algorithm and boundary cases (see `docs/en/brackets.md`).
+* **Type system**: `Int`, `Float`, `Bool`, `Char`, `Str`, `Void`, `Any`,
+  arrays, tuples, function types, structs, enums, traits/impls, optionals
+  (`T?`, `nil`, postfix `!`), explicit casts (`as`) and **no implicit numeric
+  conversion**. Generics are monomorphised.
+* **Everything is an expression**: blocks, `if`, `match`, loops have values;
+  the last expression of a function is its result.
+* **Pattern matching**: literals, inclusive ranges, bindings, guards, wildcard,
+  tuples, enum variants and `nil`, with exhaustiveness checking.
+* **Diagnostics**: error codes (`E0142` style), source excerpts with coloured
+  carets, explanations, actionable fixes, jump hints to related locations,
+  runtime call stacks, `NO_COLOR`, `--color`, and full English/Chinese message
+  tables with fallback.
+* **Incremental compilation**: per-module content/interface-hash cache keys,
+  inter-process lock with stale-lock recovery, corruption tolerance, and
+  `--verbose` hit/miss reporting.
+* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `new`, `dump-tokens`,
+  `dump-ast`.
+
+## Documentation
+
+Bilingual and structurally symmetric:
+
+| English | 中文 |
+|---|---|
+| [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
+| [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
+| [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
+| [Generics](docs/en/generics.md) | [泛型](docs/zh/generics.md) |
+| [The three meanings of `[ ]`](docs/en/brackets.md) | [方括号的三重语义](docs/zh/brackets.md) |
+| [Modules](docs/en/modules.md) | [模块](docs/zh/modules.md) |
+| [project.yml](docs/en/project-config.md) | [project.yml](docs/zh/project-config.md) |
+| [Incremental builds](docs/en/incremental-build.md) | [增量编译](docs/zh/incremental-build.md) |
+| [Diagnostics](docs/en/diagnostics.md) | [诊断系统](docs/zh/diagnostics.md) |
+| [Error-code reference](docs/en/error-codes.md) | [错误码参考](docs/zh/error-codes.md) |
+| [CLI reference](docs/en/cli.md) | [命令行参考](docs/zh/cli.md) |
+| [FAQ & limitations](docs/en/faq.md) | [常见问题](docs/zh/faq.md) |
+
+Internal design contract (single source of truth for contributors):
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository layout
+
+```
+bin/larkin            executable launcher
+larkin/               compiler + VM + tools (Python package)
+messages/             en.yml / zh.yml diagnostic message tables
+docs/en, docs/zh      bilingual documentation
+examples/             runnable example projects + conformance tests
+benchmarks/           bytecode/VM benchmarks
+tests/                unit, integration, diagnostics, incremental, concurrency
+ci/                   one-command CI entry point
+project.yml           repository-root Larkin project (examples/hello)
+```
+
+## Testing
+
+One command runs everything (unit, integration, diagnostic snapshots in both
+languages, incremental invalidation, multi-process locking):
+
+```bash
+./ci/run-tests.sh
+```
+
+Individual suites:
+
+```bash
+python3 -m unittest discover -s tests/unit -v
+python3 -m unittest discover -s tests/integration -v
+python3 -m unittest discover -s tests/diag -v
+python3 -m unittest discover -s tests/incremental -v
+python3 -m unittest discover -s tests/concurrency -v
+```
+
+## Engineering conventions
+
+* Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`).
+* Every public API has a docstring; every feature has tests.
+* No undeclared dependencies (the dependency list is empty on purpose).
+* No hardcoded paths: everything comes from `project.yml` or CLI arguments.
+* Unimplemented features are documented as **not implemented** — never left as
+  a TODO or silently ignored.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

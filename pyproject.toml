@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "larkin-compiler"
+version = "0.1.0"
+description = "Larkin: a statically typed systems language with a bytecode VM (compiler, runtime, toolchain)"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Larkin Language Team", email = "team@larkin.dev" }]
+keywords = ["language", "compiler", "bytecode", "vm", "systems-programming"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Compilers",
+]
+# Architectural rule: zero third-party runtime dependencies.
+dependencies = []
+
+[project.scripts]
+larkin = "larkin.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/StarShadow114/larkin"
+
+[tool.setuptools]
+packages = ["larkin"]
+
+[tool.setuptools.package-data]
+larkin = []

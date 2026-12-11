@@ -1,0 +1,577 @@
+"""Concrete syntax tree for Larkin.
+
+Everything is an expression except declarations, and every node carries a
+precise :class:`~larkin.span.Span`.  Nodes are regular (non-slotted) dataclasses
+so later phases may attach semantic annotations (``expr.type``,
+``call.target_name`` …) without changing the tree shape.  The exact annotation
+contract shared by the type checker and the bytecode compiler is documented in
+``docs/ARCHITECTURE.md``.
+
+Constructor order: value fields first, ``span`` last.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .span import Span
+
+__all__ = [
+    "Node", "Decl", "Expr", "Stmt", "Pattern", "TypeExpr",
+    "Program", "Module", "FnDecl", "Param", "StructDecl", "FieldDecl",
+    "EnumDecl", "VariantDecl", "TraitDecl", "ImplDecl", "ImportDecl",
+    "ImportName", "Attr", "Directive",
+    "Block", "LetStmt", "Assign", "WhileExpr", "ForExpr", "LoopExpr",
+    "BreakExpr", "ContinueExpr", "ReturnExpr", "IfExpr", "MatchExpr",
+    "MatchArm", "IntLit", "FloatLit", "BoolLit", "CharLit", "StrLit",
+    "NilLit", "Var", "Path", "ArrayLit", "TupleLit", "StructLit",
+    "FieldInit", "Call", "FieldAccess", "Index", "Slice", "Unary",
+    "Binary", "Cast", "Unwrap", "RangeExpr",
+    "WildcardPat", "BindingPat", "LitPat", "RangePat", "EnumPat",
+    "TuplePat", "NilPat",
+    "TypeName", "TypeArray", "TypeTuple", "TypeFn", "TypeOptional",
+]
+
+
+class Node:
+    """Base marker class for every syntax-tree node."""
+
+    span: Span
+
+    def children(self) -> list["Node"]:
+        """Direct child nodes (used by generic traversals in tests)."""
+        result: list[Node] = []
+        for value in vars(self).values():
+            if isinstance(value, Node):
+                result.append(value)
+            elif isinstance(value, list):
+                result.extend(item for item in value if isinstance(item, Node))
+        result.sort(key=lambda node: node.span.start_offset)
+        return result
+
+
+class Decl(Node):
+    """Base class for top-level declarations."""
+
+
+class Expr(Node):
+    """Base class for expressions (including control flow, which has a value)."""
+
+
+class Stmt(Node):
+    """Base class for statements that produce no value (``let``)."""
+
+
+class Pattern(Node):
+    """Base class for match patterns."""
+
+
+class TypeExpr(Node):
+    """Base class for syntactic types."""
+
+
+# ---------------------------------------------------------------------------
+# Program / modules
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Module(Node):
+    """One source file."""
+
+    module_path: str
+    decls: list[Decl]
+    doc: str | None
+    span: Span
+
+
+@dataclass
+class Program(Node):
+    """All modules of a compilation, with the entry module first."""
+
+    modules: list[Module]
+    entry: str
+    span: Span
+
+    def module_map(self) -> dict[str, Module]:
+        return {module.module_path: module for module in self.modules}
+
+
+# ---------------------------------------------------------------------------
+# Declarations
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Attr(Node):
+    """``@name`` / ``@name(args)`` attribute."""
+
+    name: str
+    args: list[Expr]
+    named: dict[str, Expr]
+    span: Span
+
+
+@dataclass
+class Directive(Node):
+    """``#name(key: value, ...)`` compiler directive."""
+
+    name: str
+    args: dict[str, Expr]
+    span: Span
+
+
+@dataclass
+class Param(Node):
+    """Function parameter. ``name == "self"`` marks a method receiver."""
+
+    name: str
+    type: TypeExpr | None
+    span: Span
+
+
+@dataclass
+class FnDecl(Decl):
+    """``fn name[T](params) -> Ret { body }``; also trait method signatures
+    (``body is None``)."""
+
+    name: str
+    type_params: list[str]
+    params: list[Param]
+    ret: TypeExpr | None
+    body: Block | None
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
+class FieldDecl(Node):
+    name: str
+    type: TypeExpr
+    span: Span
+
+
+@dataclass
+class StructDecl(Decl):
+    name: str
+    type_params: list[str]
+    fields: list[FieldDecl]
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
+class VariantDecl(Node):
+    name: str
+    payload: list[TypeExpr]
+    span: Span
+
+
+@dataclass
+class EnumDecl(Decl):
+    name: str
+    type_params: list[str]
+    variants: list[VariantDecl]
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
+class TraitDecl(Decl):
+    name: str
+    type_params: list[str]
+    methods: list[FnDecl]
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
+class ImplDecl(Decl):
+    """``impl Type { ... }`` or ``impl Trait for Type { ... }``."""
+
+    trait: TypeExpr | None
+    type: TypeExpr
+    methods: list[FnDecl]
+    attrs: list[Attr]
+    doc: str | None
+    span: Span
+
+
+@dataclass
+class ImportName(Node):
+    name: str
+    alias: str | None
+    span: Span
+
+
+@dataclass
+class ImportDecl(Decl):
+    """Import declaration.
+
+    ``kind == "path"``: ``import a::b::item [as alias]`` — the last segment is
+    either a module file or an item inside the parent module.
+    ``kind == "names"``: ``import { x, y as z } from a::b``.
+    """
+
+    kind: str
+    path: list[str]
+    names: list[ImportName] | None
+    alias: str | None
+    span: Span
+
+
+# ---------------------------------------------------------------------------
+# Statements and control flow
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Block(Expr):
+    """A brace-delimited block.  Its value is the value of the last item when
+    that item is an expression, otherwise ``Void``."""
+
+    items: list[Node]
+    span: Span
+
+
+@dataclass
+class LetStmt(Stmt):
+    name: str
+    type: TypeExpr | None
+    init: Expr | None
+    mutable: bool
+    span: Span
+
+
+@dataclass
+class Assign(Expr):
+    """``target = value`` and compound assignments (``op`` is ``=`` or ``+=``…)."""
+
+    target: Expr
+    op: str
+    value: Expr
+    span: Span
+
+
+@dataclass
+class WhileExpr(Expr):
+    cond: Expr
+    body: Block
+    span: Span
+
+
+@dataclass
+class ForExpr(Expr):
+    """``for name in iterable { body }``."""
+
+    name: str
+    iterable: Expr
+    body: Block
+    span: Span
+
+
+@dataclass
+class LoopExpr(Expr):
+    body: Block
+    span: Span
+
+
+@dataclass
+class BreakExpr(Expr):
+    span: Span
+
+
+@dataclass
+class ContinueExpr(Expr):
+    span: Span
+
+
+@dataclass
+class ReturnExpr(Expr):
+    value: Expr | None
+    span: Span
+
+
+@dataclass
+class IfExpr(Expr):
+    cond: Expr
+    then: Block
+    else_: Block | IfExpr | None
+    span: Span
+
+
+@dataclass
+class MatchArm(Node):
+    pattern: Pattern
+    guard: Expr | None
+    body: Expr
+    span: Span
+
+
+@dataclass
+class MatchExpr(Expr):
+    subject: Expr
+    arms: list[MatchArm]
+    span: Span
+
+
+# ---------------------------------------------------------------------------
+# Literals and primary expressions
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class IntLit(Expr):
+    value: int
+    span: Span
+
+
+@dataclass
+class FloatLit(Expr):
+    value: float
+    span: Span
+
+
+@dataclass
+class BoolLit(Expr):
+    value: bool
+    span: Span
+
+
+@dataclass
+class CharLit(Expr):
+    value: int
+    span: Span
+
+
+@dataclass
+class StrLit(Expr):
+    value: str
+    span: Span
+
+
+@dataclass
+class NilLit(Expr):
+    span: Span
+
+
+@dataclass
+class Var(Expr):
+    name: str
+    span: Span
+
+
+@dataclass
+class Path(Expr):
+    """A ``::``-qualified path used in expression position (e.g. ``m::f``)."""
+
+    segments: list[str]
+    span: Span
+
+
+@dataclass
+class ArrayLit(Expr):
+    items: list[Expr]
+    span: Span
+
+
+@dataclass
+class TupleLit(Expr):
+    items: list[Expr]
+    span: Span
+
+
+@dataclass
+class FieldInit(Node):
+    name: str
+    value: Expr
+    span: Span
+
+
+@dataclass
+class StructLit(Expr):
+    """``Name[Args]{ field: value, ... }``.
+
+    The syntactic type is kept in ``type_expr`` so that the semantic
+    annotation ``.type`` (present on every expression after checking) does not
+    collide with it.
+    """
+
+    type_expr: TypeExpr
+    fields: list[FieldInit]
+    span: Span
+
+
+@dataclass
+class Call(Expr):
+    callee: Expr
+    args: list[Expr]
+    type_args: list[TypeExpr] | None
+    span: Span
+
+
+@dataclass
+class FieldAccess(Expr):
+    obj: Expr
+    name: str
+    span: Span
+
+
+@dataclass
+class Index(Expr):
+    obj: Expr
+    index: Expr
+    span: Span
+
+
+@dataclass
+class Slice(Expr):
+    """``obj[start..end]``; ``start``/``end`` may be ``None`` (open side)."""
+
+    obj: Expr
+    start: Expr | None
+    end: Expr | None
+    span: Span
+
+
+@dataclass
+class Unary(Expr):
+    op: str
+    operand: Expr
+    span: Span
+
+
+@dataclass
+class Binary(Expr):
+    op: str
+    left: Expr
+    right: Expr
+    span: Span
+
+
+@dataclass
+class Cast(Expr):
+    value: Expr
+    target: TypeExpr
+    span: Span
+
+
+@dataclass
+class Unwrap(Expr):
+    """Postfix ``!`` optional unwrap."""
+
+    operand: Expr
+    span: Span
+
+
+@dataclass
+class RangeExpr(Expr):
+    """``start..end`` range (half-open; used by ``for`` loops)."""
+
+    start: Expr
+    end: Expr
+    span: Span
+
+
+# ---------------------------------------------------------------------------
+# Patterns
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class WildcardPat(Pattern):
+    span: Span
+
+
+@dataclass
+class BindingPat(Pattern):
+    name: str
+    span: Span
+
+
+@dataclass
+class LitPat(Pattern):
+    """A literal pattern; ``lit`` is the corresponding literal expression."""
+
+    lit: Expr
+    span: Span
+
+
+@dataclass
+class RangePat(Pattern):
+    """Inclusive range pattern ``lo..hi`` (see docs/brackets.md for the
+    deliberate difference from half-open slice ranges)."""
+
+    lo: int
+    hi: int
+    span: Span
+
+
+@dataclass
+class EnumPat(Pattern):
+    """``Variant``, ``Variant(p, ...)`` or ``Enum::Variant(p, ...)``."""
+
+    name: str
+    qualifier: str | None
+    payload: list[Pattern]
+    span: Span
+
+
+@dataclass
+class TuplePat(Pattern):
+    items: list[Pattern]
+    span: Span
+
+
+@dataclass
+class NilPat(Pattern):
+    span: Span
+
+
+# ---------------------------------------------------------------------------
+# Type expressions
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class TypeName(TypeExpr):
+    """Named type with optional generic arguments and module qualifier."""
+
+    name: str
+    args: list[TypeExpr]
+    qualifier: list[str]
+    span: Span
+
+
+@dataclass
+class TypeArray(TypeExpr):
+    elem: TypeExpr
+    span: Span
+
+
+@dataclass
+class TypeTuple(TypeExpr):
+    items: list[TypeExpr]
+    span: Span
+
+
+@dataclass
+class TypeFn(TypeExpr):
+    params: list[TypeExpr]
+    ret: TypeExpr | None
+    span: Span
+
+
+@dataclass
+class TypeOptional(TypeExpr):
+    inner: TypeExpr
+    span: Span

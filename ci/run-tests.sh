@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# One-command CI entry point for the Larkin toolchain.
+#
+# Runs: byte-compilation check, diagnostic message coverage, all unit tests,
+# end-to-end integration tests, bilingual diagnostic snapshot tests,
+# incremental-build tests, multi-process lock tests, formatter idempotency and
+# the example-project conformance suite.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+PYTHON="${PYTHON:-python3}"
+echo "== Larkin CI =="
+echo "python: $("$PYTHON" --version 2>&1)"
+echo
+
+echo "== byte-compile =="
+"$PYTHON" -m py_compile larkin/*.py
+echo "ok"
+echo
+
+echo "== message-table coverage =="
+"$PYTHON" ci/check-messages.py
+echo
+
+for suite in unit integration diag incremental concurrency; do
+  if compgen -G "tests/$suite/test_*.py" > /dev/null; then
+    echo "== $suite tests =="
+    "$PYTHON" -m unittest discover -s "tests/$suite" -t . -v
+    echo
+  fi
+done
+
+echo "== end-to-end conformance (examples) =="
+if [ -d examples ]; then
+  "$PYTHON" tests/run_examples.py
+fi
+
+echo
+echo "All checks passed."

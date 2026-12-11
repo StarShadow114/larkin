@@ -1,0 +1,226 @@
+# Command-Line Interface
+
+The `larkin` launcher is a thin wrapper around `python3 -m larkin`. Every
+subcommand accepts a project path, and the process always ends with one of the
+documented exit codes.
+
+## 1. Synopsis
+
+```text
+larkin <command> [arguments] [options]
+
+commands:
+  build [PATH] [--verbose] [--release] [--target vm|native]
+  run   [PATH]
+  check [PATH] [--verbose]
+  fmt   [PATH] [--check] [--write]
+  test  [PATH]
+  new   NAME
+  dump-tokens FILE
+  dump-ast    FILE
+
+  larkin --version
+  larkin --help
+```
+
+`PATH` defaults to `.` and means either:
+
+* a **project root** — a directory containing `project.yml`, or
+* a **`.lk` file** — treated as the entry file; its directory becomes the source
+  root and module paths are resolved relative to it.
+
+## 2. Common options
+
+| Option | Values | Meaning |
+|---|---|---|
+| `--lang` | `en`, `zh` | Diagnostic language. Overrides `project.yml`, `LARKIN_LANG` and the locale. |
+| `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics. `auto` is the default and colourises only on a TTY. |
+| `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
+| `--help` | flag | Usage summary. |
+| `--version` | flag | Compiler version, printed as `larkin <version>`. |
+
+`--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
+then the locale, then English. An unsupported `--lang` value is a usage error
+(exit code 2); an unsupported `lang:` in `project.yml` is the configuration
+error E0603.
+
+## 3. `larkin build`
+
+```sh
+larkin build [PATH] [--verbose] [--release] [--target vm|native]
+```
+
+Compiles the project and writes the output named by `output` in `project.yml`.
+
+* `--target vm` (default) — a bytecode bundle executed by the virtual machine.
+* `--target native` — a self-contained executable Python zipapp: it embeds the
+  VM and the compiled bytecode, has a shebang and can be run directly. It is
+  **not machine code** and still needs Python 3.12+ on the target machine. The
+  executable bakes the project's `lang:` into the artefact so runtime error
+  messages use the same language; at run time, `LARKIN_LANG` overrides it and
+  `NO_COLOR` disables ANSI colour.
+* `--release` — request an optimised build for distribution. The exact
+  optimisation level is compiler-defined; debug information is not needed by a
+  release artefact.
+* `--verbose` — print one line per compilation unit, for example:
+
+```text
+[miss] main      (source changed)
+[hit ] util::math
+[hit ] util::str
+wrote build/hello
+```
+
+The `[hit ]` / `[miss]` lines are the incremental cache report; see
+[incremental-build.md](incremental-build.md).
+
+`build` does not execute the program. Use `run` for that.
+
+## 4. `larkin run`
+
+```sh
+larkin run [PATH]
+larkin run [PATH] [--lang en|zh]
+```
+
+Compiles the project (using the incremental cache) and immediately executes it
+in the VM.
+
+**Program arguments are not implemented.** Route A has no argv channel: `main`
+takes no parameters, no builtin exposes the process arguments, and `larkin run`
+does not forward anything to the program. `--` followed by values is therefore a
+usage error, not a way to pass program arguments. If a program needs
+configuration, compile the values into the source (or into a string constant) and
+rebuild.
+
+`run` exits with the program's result: `0` on success, `1` on a compile error or
+a runtime error. A runtime error prints the diagnostic (for example `R0001`)
+plus a full stack trace with function names and source locations.
+
+```text
+error[R0001]: Unwrapped `nil` optional
+  --> src/main.lk:7:19
+   |
+ 7 |     let value = maybe!
+   |                   ^~~~
+   |
+  = explanation:
+    ...
+stack trace:
+  0  main::main at src/main.lk:7:19
+```
+
+## 5. `larkin check`
+
+```sh
+larkin check [PATH] [--verbose]
+```
+
+Runs the full front end — lexing, parsing, module discovery, name resolution,
+type checking — but stops before bytecode generation. Nothing is written to disk
+except cache entries. This is the fastest way to validate a change and it is what
+an editor integration should call.
+
+Exit code `1` means at least one error was reported. Warnings alone do not fail
+`check` unless `compiler.warnings_as_errors` is enabled.
+
+## 6. `larkin fmt`
+
+```sh
+larkin fmt [PATH] [--check] [--write]
+```
+
+Formats source files with the project's formatting rules (4-space indent by
+default, configurable under `format:` in `project.yml`).
+
+* Without flags, the formatted result for a single `.lk` file is written to
+  standard output.
+* `--write` rewrites the files in place.
+* `--check` writes nothing; it exits with `1` if any file would change. Use it in
+  CI.
+
+The formatter is token/line preserving: comments and intentional blank lines
+survive, and only whitespace and optional trailing commas are normalised.
+`fmt --check` exiting `1` is not a compile error; it means "formatting differs".
+
+## 7. `larkin test`
+
+```sh
+larkin test [PATH]
+```
+
+Discovers test modules under `test.dir` (default `tests/`) matching `test.pattern`
+(default `*_test.lk`), collects functions annotated with `@test`, and runs them
+in the VM.
+
+```larkin
+@test
+fn addition_works() -> Void {
+    assert(add(2, 2) == 4, "2 + 2 must be 4")
+}
+```
+
+A test fails when it returns a runtime error or when an `assert` fails. The
+process exits `1` if any test failed, `0` otherwise. Tests are ordinary functions
+with no parameters and return type `Void`; the runner reports each test by name.
+
+## 8. `larkin new`
+
+```sh
+larkin new NAME
+```
+
+Creates a project directory `NAME` containing `project.yml` and `src/main.lk`
+with a minimal `main`. It refuses to overwrite an existing directory. Nothing is
+compiled.
+
+## 9. `larkin dump-tokens` and `larkin dump-ast`
+
+```sh
+larkin dump-tokens FILE
+larkin dump-ast FILE
+```
+
+Debugging aids. `dump-tokens` prints the lexer output — token kind, exact source
+text, decoded literal value when applicable, and source location — one token per
+line. `dump-ast` prints the parsed syntax tree for one file. Both accept a single
+`.lk` file, not a project.
+
+These commands are for compiler development and are not part of the stable
+user-facing API, but their output is useful when reporting a parser bug.
+
+## 10. Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. For `run`, the program finished without a runtime error. |
+| `1` | Compile error, runtime error, `fmt --check` found differences, or a test failed. |
+| `2` | Usage error: unknown subcommand or flag, missing required argument, unsupported `--lang` value, unreadable path. |
+| `3` | Internal compiler error (a bug in Larkin itself). The message asks you to report it. |
+
+A configuration error such as a missing `project.yml` (E0601), an invalid config
+value (E0603) or a missing entry file (E0604) is reported as a diagnostic and
+uses exit code `1`: the command line was well-formed, the project was not.
+
+## 11. Environment variables
+
+| Variable | Effect |
+|---|---|
+| `LARKIN_LANG` | Diagnostic language, used when `--lang` and `project.yml` do not decide it. |
+| `LARKIN_MESSAGES_DIR` | Alternate directory containing `en.yml` and `zh.yml` (used by tests and packaging). |
+| `NO_COLOR` | If set to any value (including the empty string), ANSI colour is disabled even on a TTY. |
+| `TERM` | `TERM=dumb` disables colour in `auto` mode. |
+| `LC_ALL`, `LC_MESSAGES`, `LANG` | Locale used as the last language signal before falling back to English. |
+
+## 12. Typical session
+
+```sh
+larkin new demo
+cd demo
+../larkin fmt --write
+../larkin check --verbose
+../larkin test
+../larkin run
+../larkin build --target native
+./build/demo
+```

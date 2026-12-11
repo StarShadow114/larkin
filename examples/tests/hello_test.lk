@@ -1,0 +1,10 @@
+@test
+fn arithmetic_works() -> Void {
+    assert(1 + 2 == 3, "1 + 2 == 3")
+}
+
+@test
+fn strings_work() -> Void {
+    let greeting = "hello, " + "world"
+    assert(len(greeting) == 12, "concatenated length")
+}

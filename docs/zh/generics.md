@@ -1,0 +1,205 @@
+# 泛型与单态化
+
+泛型声明让一份定义服务多种具体类型。Larkin 通过**单态化**实现泛型：每个具体实例都被
+编译成自己的函数（或自己的具名类型），而不是在运行时被擦除或装箱。
+
+## 1. 语法
+
+类型参数写在名字后面的方括号中：
+
+```larkin
+fn identity[T](value: T) -> T {
+    value
+}
+
+struct Pair[A, B] {
+    first: A,
+    second: B,
+}
+
+enum Maybe[T] {
+    Nothing,
+    Just(T),
+}
+
+trait Container[T] {
+    fn first(self) -> T
+}
+```
+
+调用与字面量可以显式提供具体类型实参，也可以让它们被推断：
+
+```larkin
+fn main() -> Void {
+    let n = identity[Int](41)
+    let s = identity("inferred")        // T 推断为 Str
+    let p = Pair[Int, Str] { first: 1, second: "one" }
+    println(str(n) + " " + s)
+}
+```
+
+如果类型参数无法推断，绑定处需要标注（**E3013**）。类型实参个数错误是 **E3016**。
+
+## 2. 单态化细节
+
+泛型函数**在每个定义模块中编译一次**作为模板。当某个编译单元以具体类型实参调用泛型
+函数时，类型检查器会记录：
+
+* `mono_args` —— 按声明顺序排列的具体类型；
+* `mono_key` —— 特化后的函数名，例如 `util::identity$Int` 或
+  `main::Pair$Int$Str`。
+
+随后链接器会为所有单元中出现的每个 `mono_key` 克隆模板函数体。结果每个实例都是一个真实
+的字节码函数。由于运行时值带有动态标签，特化后的函数体在结构上完全相同，但它们确实作
+为不同函数存在——这是单态化，不是类型擦除。
+
+示例：
+
+```larkin
+// src/util.lk
+export fn identity[T](value: T) -> T { value }
+
+// src/main.lk
+fn main() -> Void {
+    let a = identity[Int](1)
+    let b = identity[Str]("one")
+}
+```
+
+链接之后存在两个字节码函数：
+
+```text
+util::identity$Int
+util::identity$Str
+```
+
+命名规则是：
+
+```text
+<定义模块>::<泛型名>$<实参1>$<实参2>…
+```
+
+类型实参使用标准类型拼写：`Int`、`Str`、`[Int]`、`Int?`、`Pair[Int, Str]`。嵌套的泛型
+实例会平铺进名字中，因此 `identity[[Int]]` 变成 `util::identity$[Int]`，
+`identity[Pair[Int, Str]]` 变成 `util::identity$Pair[Int, Str]`。
+
+泛型**结构体与枚举**是具名的：`Pair[Int, Str]` 与 `Pair[Str, Int]` 是不同类型，
+也都不同于 `Pair[Int, Int]`。泛型结构体的字段按实例布局；泛型枚举的变体携带实例化类型
+的负载。
+
+## 3. 泛型方法与 impl 块
+
+方法在 `impl` 块中声明。`impl` 块指向一个具体类型，它本身不声明类型参数：
+
+```larkin
+struct Box[T] {
+    value: T,
+}
+
+impl Box[Int] {
+    fn doubled(self) -> Int {
+        self.value * 2
+    }
+}
+
+impl Box[Str] {
+    fn shouted(self) -> Str {
+        self.value + "!"
+    }
+}
+```
+
+方法按 `impl` 头部中的具体类型进行特化，因此每个实例只会得到为它编写的方法。特质实现遵循
+同样的规则：
+
+```larkin
+trait Show {
+    fn show(self) -> Str
+}
+
+impl Show for Box[Int] {
+    fn show(self) -> Str { "Box(" + str(self.value) + ")" }
+}
+```
+
+`impl` 块必须位于声明该类型的模块中，否则是 **E3025**。
+
+## 4. 没有特质约束——明确未实现
+
+Larkin **没有特质约束**。不能这样写：
+
+```larkin
+fn print_all[T: Show](items: [T]) -> Void {   // 错误 E3027
+    for i in 0..len(items) {
+        println(items[i].show())
+    }
+}
+```
+
+也没有 `where` 子句。泛型函数体按字面检查，因此泛型函数只能使用对**所有** `T` 都合法的
+操作——实践中就是传递值、把值存进结构、做结构比较，以及调用接受它们的非泛型函数。要在
+泛型值上调用特质方法，你必须知道它的具体类型；在 Larkin 的子集中，通常的变法是针对每个
+具体类型写一个小的非泛型包装函数，或者直接接收具体类型。
+
+这是已实现子集的刻意限制，而不是疏忽：
+
+* 没有约束（`[T: Show]`）—— **E3027**；
+* 没有 `where` 子句 —— **E3027**；
+* 参数/返回位置没有 `impl Trait` —— **E3027**；
+* 不能对类型参数做动态派发 —— 把特质当类型使用会报 **E3020**。
+
+动态特质对象（`dyn Trait`）也不存在。特质始终是静态派发：方法调用在编译期根据接收者的
+具体类型解析。
+
+## 5. 泛型元数与推断
+
+元数由声明固定。`Pair` 恰好接受两个类型实参；`identity` 恰好接受一个。
+
+```larkin
+let bad1: Pair[Int] = ...           // E3016
+let bad2 = identity[Int, Str](1)    // E3016
+```
+
+推断使用调用处的实参类型：
+
+```larkin
+let x = identity(42)        // T = Int
+let y = identity("text")    // T = Str
+let z = identity([1, 2])    // T = [Int]
+```
+
+即使推断可以工作，也可以显式提供类型实参；显式列表总是优先，并与声明核对。
+
+## 6. 运行时表示
+
+由于虚拟机为每个值打动态标签：
+
+* `Int` 与 `Pair[Int, Str]` 内部的 `Int` 表示相同；
+* 特化函数不会改变指令序列——每个 `mono_key` 生成相同的字节码；
+* 数组、元组与结构体统一存储元素值；
+* 枚举负载按变体存储，并按变体的负载下标读取。
+
+因此单态化关乎的是**类型身份与名字解析**，而不是不同的机器表示。`$` 编码的名字是稳定且
+可观察的结果：诊断、`dump-ast` 与调用栈都会显示它们，缓存也为每个实例保存一份编译结果。
+
+## 7. 缓存内容
+
+存在哪些实例由整个程序的调用点决定，因此链接发生在所有单元检查完成之后。单元对象保存
+该单元的泛型**模板**以及它自身代码引用的 `mono_key`。当另一个单元开始使用新实例时，
+链接器从定义单元的模板克隆它。这样增量缓存是诚实的：修改 `identity` 的私有函数体会重新
+编译 `util`，而现有特化会在链接时从新模板重建。
+
+## 8. 小结
+
+| 特性 | 是否支持 |
+|---|---|
+| 泛型函数 `fn f[T](x: T) -> T` | 支持 |
+| 泛型结构体与枚举 | 支持 |
+| 泛型特质 | 支持 |
+| 显式类型实参 `f[Int](x)` | 支持 |
+| 从实参推断 | 支持 |
+| 每个实例单态化为独立字节码 | 支持（`.mono_key`） |
+| 在 `impl` 块上声明类型参数 | 不支持（请写具体实例） |
+| 特质约束 / `where` | 不支持 —— **E3027** |
+| `impl Trait`、`dyn Trait` | 不支持 —— **E3027** / **E3020** |
+| 以 lambda 或闭包作为泛型值 | 不支持 —— **E3027** |

@@ -1,0 +1,37 @@
+# Larkin's repository-root project file.
+#
+# The compiler itself is written in Python; this `project.yml` makes the
+# repository a runnable Larkin project so that `larkin build/run/check/test`
+# can be demonstrated directly after cloning.  Real examples live in
+# `examples/` and each of them has its own `project.yml`.
+name: larkin
+version: 0.1.0
+authors:
+  - Larkin Language Team <team@larkin.dev>
+description: Larkin reference examples and conformance suite
+
+lang: en                  # diagnostic language: en | zh
+entry: examples/hello/src/main.lk
+output: build/hello
+
+compiler:
+  optimization: 2         # 0-3
+  debug_info: true
+  warnings_as_errors: false
+  target: native          # native (self-contained executable) | vm (bytecode bundle)
+
+dependencies: {}
+
+incremental:
+  enabled: true
+  cache_dir: .larkin-cache
+  lock_timeout_ms: 5000
+
+format:
+  indent: 4
+  max_width: 100
+  trailing_comma: true
+
+test:
+  dir: examples/tests
+  pattern: "*_test.lk"

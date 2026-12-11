@@ -1,0 +1,4 @@
+/// The canonical first Larkin program.
+fn main() -> Void {
+    print("hello, larkin\n")
+}
