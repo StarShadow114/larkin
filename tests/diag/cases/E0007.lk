@@ -1,0 +1,4 @@
+// E0007 integer literal out of range: 2^63 does not fit in a signed 64-bit Int.
+fn main() -> Void {
+    let _n = 9223372036854775808
+}

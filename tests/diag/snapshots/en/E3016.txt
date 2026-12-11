@@ -1,0 +1,18 @@
+error[E3016]: Wrong number of generic arguments: expected 2
+  --> <file>:8:13
+  |
+8 |     let _p: Pair[Int]? = nil
+  |             ^~~~~~~~~
+  |
+  = explanation:
+    A generic type or function was applied to the wrong number of type
+    arguments. Generic arity is fixed by the declaration.
+  = help:
+    Supply every type parameter exactly once:
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+      let p: Pair[Int, Str] = Pair { first: 1, second: "one" }
+
+aborting due to 1 error(s)

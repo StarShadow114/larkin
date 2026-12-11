@@ -1,0 +1,22 @@
+error[E2004]: Duplicate definition of `helper`
+  --> <file>:3:1
+  |
+3 | export fn helper() -> Int { 2 }
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  --> <file>:2:1
+  |
+2 | export fn helper() -> Int { 1 }
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ previous definition
+  |
+  = explanation:
+    Two declarations in the same scope share a name. Top-level declarations are
+    order-independent, which means a later definition cannot replace an earlier
+    one.
+  = help:
+    Rename one of the declarations, or remove the duplicated one:
+      fn compute_total() -> Int { 1 }
+      fn compute_average() -> Int { 0 }
+  = note: previous definition (<file>:2:1)
+
+aborting due to 1 error(s)

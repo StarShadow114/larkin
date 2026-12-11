@@ -1,0 +1,14 @@
+error[E1015]: 关键字 `match` 被用作标识符
+  --> <file>:2:11
+  |
+2 | export fn match() -> Void {}
+  |           ^~~~~
+  |
+  = explanation:
+    `fn`、`let`、`match`、`struct`、`trait` 等关键字是保留字，不能用作变量名、
+    函数名、字段名或类型名。这样文法才能保持无歧义。
+  = help:
+    换一个名字，例如加上前缀或后缀：
+      let match_result = 1
+
+因 1 个错误而中止

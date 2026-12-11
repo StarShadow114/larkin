@@ -1,0 +1,16 @@
+error[E1002]: Unexpected `let`
+  --> <file>:2:1
+  |
+2 | let x = 1
+  | ^~~
+  |
+  = explanation:
+    The token is well-formed but cannot appear in this position. This usually
+    means the preceding expression or declaration is already complete.
+  = help:
+    Delete the extra token, or finish the construct it belongs to. If two
+    statements ended up on one line, separate them with `;`:
+      let a = 1
+      let b = 2
+
+aborting due to 1 error(s)

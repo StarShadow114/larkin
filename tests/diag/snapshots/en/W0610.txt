@@ -1,0 +1,15 @@
+warning[W0610]: Removed stale cache lock left by PID <pid>
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    The incremental cache lock named a process that no longer exists, or the lock
+    file was abandoned or truncated by a crash, so the lock was removed after a
+    grace period and the build continued. A stale lock usually follows a crash or
+    a killed build.
+  = help:
+    No action is needed. If this repeats often, check for processes killed during
+    builds; raising `incremental.lock_timeout_ms` does not help the stale case.
+1 warning(s)

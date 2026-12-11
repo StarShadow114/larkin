@@ -1,0 +1,15 @@
+error[E1015]: Keyword `match` used as an identifier
+  --> <file>:2:11
+  |
+2 | export fn match() -> Void {}
+  |           ^~~~~
+  |
+  = explanation:
+    Keywords such as `fn`, `let`, `match`, `struct` and `trait` are reserved and
+    cannot name variables, functions, fields or types. This keeps the grammar
+    unambiguous.
+  = help:
+    Pick a different name, for example by adding a prefix or suffix:
+      let match_result = 1
+
+aborting due to 1 error(s)

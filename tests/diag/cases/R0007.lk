@@ -1,0 +1,5 @@
+// R0007 invalid slice bounds: the end precedes the start.
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[2..1]))
+}

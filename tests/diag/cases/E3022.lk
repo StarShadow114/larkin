@@ -1,0 +1,4 @@
+// E3022 invalid cast: casts only support numeric and character conversions.
+fn main() -> Void {
+    let _n = "42" as Int
+}

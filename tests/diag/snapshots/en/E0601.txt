@@ -1,0 +1,11 @@
+error[E0601]: `project.yml` not found at `<project>/project.yml`
+  = explanation:
+    The requested directory does not contain a `project.yml`, so Larkin cannot
+    tell which source tree and entry file to build. Running from inside a
+    project directory is usually enough.
+  = help:
+    Create a project with `larkin new NAME`, or point the command at the project
+    root:
+      larkin build path/to/project
+
+aborting due to 1 error(s)

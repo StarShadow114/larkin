@@ -1,0 +1,7 @@
+// W0603 unknown compiler directive: only `#cfg(target: ...)` is active.
+#feature(experimental: true)
+export fn fast() -> Void {}
+
+fn main() -> Void {
+    fast()
+}

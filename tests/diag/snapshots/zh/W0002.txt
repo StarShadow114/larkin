@@ -1,0 +1,14 @@
+warning[W0002]: 未使用的导入 `math`
+  --> <file>:2:1
+  |
+2 | import util::math
+  | ^~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    导入的模块或名字在本文件中从未被引用。未使用的导入会轻微拖慢编译，也说明代码与
+    导入列表可能已经不同步。
+  = help:
+    删除该导入，或使用导入的名字：
+      import util::math
+      let x = math::abs(-1)
+1 个警告

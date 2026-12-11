@@ -1,0 +1,6 @@
+// E3006 argument type mismatch: the second argument must be `Int`.
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, "two")))
+}

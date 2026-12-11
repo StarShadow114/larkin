@@ -1,0 +1,17 @@
+error[R0007]: 切片边界无效：2..1，长度为 3
+  --> <file>:4:17
+  |
+4 |     println(str(xs[2..1]))
+  |                 ^
+  |
+  = explanation:
+    切片必须满足 `0 <= start <= end <= len`。请求的范围超出了序列，或结束位置在
+    开始位置之前。
+  = help:
+    切片前先修正边界：
+      let from = 1
+      let to = 2
+      let part = items[from..to]
+
+stack trace:
+  0  main::main at <file>:4:17

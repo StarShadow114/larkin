@@ -1,0 +1,15 @@
+error[E5004]: Circular import involving `main -> util::a -> main`
+  --> <tmp>/util/a.lk:2:1
+  |
+2 | import main
+  | ^~~~~~~~~~~
+  |
+  = explanation:
+    Modules form a directed graph that must be acyclic. Two or more modules
+    import each other, so no valid compilation order exists.
+  = help:
+    Move the shared declarations into a third module that both sides import:
+      src/main.lk      imports util::model
+      src/util/model.lk imports nothing from main
+
+aborting due to 1 error(s)

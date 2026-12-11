@@ -1,0 +1,8 @@
+// E3024 pattern type mismatch: a `Str` pattern can never match an `Int`.
+fn main() -> Void {
+    let n = 1
+    let _text = match n {
+        "one" => "a string arm"
+        _ => "other"
+    }
+}

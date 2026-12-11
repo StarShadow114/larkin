@@ -1,0 +1,4 @@
+// E3010 `if` branches have incompatible types.
+fn main() -> Void {
+    let _label = if true { 1 } else { "one" }
+}

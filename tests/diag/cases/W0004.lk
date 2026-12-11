@@ -1,0 +1,5 @@
+// W0004 unnecessary `mut`: `total` is never assigned after initialisation.
+fn main() -> Void {
+    let mut total = 0
+    println(str(total))
+}

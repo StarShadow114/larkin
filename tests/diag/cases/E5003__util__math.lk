@@ -1,0 +1,4 @@
+// Companion module for E5003: `math::abs` is used by the entry module.
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}

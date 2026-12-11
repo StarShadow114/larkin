@@ -1,0 +1,17 @@
+error[R0007]: Invalid slice bounds: 2..1 for length 3
+  --> <file>:4:17
+  |
+4 |     println(str(xs[2..1]))
+  |                 ^
+  |
+  = explanation:
+    A slice must satisfy `0 <= start <= end <= len`. The requested range is
+    outside the sequence, or its end precedes its start.
+  = help:
+    Clamp the bounds before slicing:
+      let from = 1
+      let to = 2
+      let part = items[from..to]
+
+stack trace:
+  0  main::main at <file>:4:17

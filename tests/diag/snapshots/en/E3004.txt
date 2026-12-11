@@ -1,0 +1,17 @@
+error[E3004]: Condition must be `Bool`, found `Int`
+  --> <file>:3:8
+  |
+3 |     if 1 {
+  |        ^
+  |
+  = explanation:
+    `if`, `while` and match guards test a condition, and the condition must be a
+    `Bool`. Unlike some languages, an integer or a non-empty string is not
+    treated as true.
+  = help:
+    Compare explicitly:
+      if count > 0 {
+        println("positive")
+      }
+
+aborting due to 1 error(s)

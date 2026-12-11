@@ -1,0 +1,16 @@
+error[E2015]: 无法解析方法 `sum`
+  --> <file>:8:17
+  |
+8 |     println(str(p.sum()))
+  |                 ^~~~~
+  |
+  = explanation:
+    方法调用指向的方法没有为接收者类型声明。方法通过 `impl Type { ... }` 或实现
+    特质来引入，并且必须位于声明该类型的模块中。
+  = help:
+    在该类型的 `impl` 块中声明这个方法：
+      impl Point {
+        fn sum(self) -> Int { self.x + self.y }
+      }
+
+因 1 个错误而中止

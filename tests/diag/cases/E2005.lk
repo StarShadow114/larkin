@@ -1,0 +1,6 @@
+// E2005 cannot assign to an immutable binding: `count` was declared with `let`.
+fn main() -> Void {
+    let count = 0
+    println(str(count))
+    count = 1
+}

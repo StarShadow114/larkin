@@ -1,0 +1,8 @@
+// E1013 invalid attribute: an attribute needs a name after the `@`.
+// `import` is a keyword, so the parser reports the attribute and then discards
+// it while parsing the import on the same line.
+@import util::math
+
+fn main() -> Void {
+    println(str(math::abs(-1)))
+}

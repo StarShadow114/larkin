@@ -1,0 +1,17 @@
+error[E0007]: Integer literal out of range: `9223372036854775808`
+  --> <file>:3:14
+  |
+3 |     let _n = 9223372036854775808
+  |              ^~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    Larkin's `Int` is a signed 64-bit integer. A literal larger than
+    2^63 - 1 cannot be represented, so the lexer rejects it instead of
+    silently wrapping.
+  = help:
+    Use a smaller value, split the computation, or use `Float` when the range
+    of floating point matters more than exact precision:
+      let big = 9223372036854775807
+      let f = 9223372036854775808.0
+
+aborting due to 1 error(s)

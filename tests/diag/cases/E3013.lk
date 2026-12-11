@@ -1,0 +1,2 @@
+// E3013 type annotation required: the parameter has no declared type.
+export fn f(x) -> Void {}

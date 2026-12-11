@@ -1,0 +1,4 @@
+// E3023 empty array literal needs a type annotation.
+fn main() -> Void {
+    let _items = []
+}

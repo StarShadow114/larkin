@@ -1,0 +1,15 @@
+error[E1011]: Expected a function body
+  --> <file>:2:26
+  |
+2 | export fn answer() -> Int
+  |                          ^
+  |
+  = explanation:
+    A function declaration needs a `{ ... }` body. Bodies may only be omitted
+    for method signatures inside a `trait` block, where the implementation is
+    supplied later by an `impl`.
+  = help:
+    Add a body, or move the signature into a trait:
+      fn answer() -> Int { 42 }
+
+aborting due to 1 error(s)

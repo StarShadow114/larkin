@@ -1,0 +1,8 @@
+// W0008 unused parameter: `event` is never read in the body.
+fn on_event(event: Int) -> Void {
+    println("event")
+}
+
+fn main() -> Void {
+    on_event(1)
+}

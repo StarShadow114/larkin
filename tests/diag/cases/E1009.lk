@@ -1,0 +1,4 @@
+// E1009 multiple statements on one line need `;`.
+fn main() -> Void {
+    let _a = 1 let _b = 2
+}

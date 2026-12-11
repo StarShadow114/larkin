@@ -1,0 +1,27 @@
+error[E3020]: 特质 `main::Shape` 不能用作类型
+  --> <file>:6:20
+  |
+6 | export fn total(s: Shape) -> Int { s.area() }
+  |                    ^~~~~
+  |
+  = explanation:
+    Larkin 采用静态派发：特质描述一组方法，但不存在动态特质对象类型。特质名不是
+    类型标注。
+  = help:
+    使用具体类型，或让函数直接接收该类型：
+      fn area(s: Square) -> Int { s.side * s.side }
+
+error[E3020]: 特质 `main::Shape` 不能用作类型
+  --> <file>:6:20
+  |
+6 | export fn total(s: Shape) -> Int { s.area() }
+  |                    ^~~~~
+  |
+  = explanation:
+    Larkin 采用静态派发：特质描述一组方法，但不存在动态特质对象类型。特质名不是
+    类型标注。
+  = help:
+    使用具体类型，或让函数直接接收该类型：
+      fn area(s: Square) -> Int { s.side * s.side }
+
+因 2 个错误而中止

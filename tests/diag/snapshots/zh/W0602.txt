@@ -1,0 +1,14 @@
+warning[W0602]: 未知属性 `fastest`
+  --> <file>:2:1
+  |
+2 | @fastest
+  | ^~~~~~~~
+  |
+  = explanation:
+    该属性不属于 Larkin 认识的属性（`@test`、`@inline`、`@deprecated`）。未知
+    属性只产生警告并忽略，这样更新的注记仍然可以向前兼容。
+  = help:
+    删除该属性，或改用受支持的属性：
+      @inline
+      fn fast() -> Int { 1 }
+1 个警告

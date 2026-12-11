@@ -1,0 +1,14 @@
+error[E0604]: 入口文件 `<project>/src/app.lk` 不存在
+  --> <project>/project.yml:2:1
+  |
+2 | entry: src/app.lk
+  | ^
+  |
+  = explanation:
+    `entry` 字段指向的文件不存在。入口文件同时决定根模块，以及解析模块路径时使用
+    的基准目录。
+  = help:
+    创建入口文件，或修正 `project.yml` 中的路径：
+      entry: src/main.lk
+
+因 1 个错误而中止

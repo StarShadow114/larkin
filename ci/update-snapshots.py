@@ -84,7 +84,6 @@ def main(argv: list[str] | None = None) -> int:
     for code in codes:
         code_ok = True
         for lang in languages:
-            label = f"{code} ({lang})"
             try:
                 text = _runner.render_case(code, lang)
             except (RuntimeError, OSError, ValueError) as exc:

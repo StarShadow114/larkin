@@ -1,0 +1,14 @@
+error[E0604]: Entry file `<project>/src/app.lk` does not exist
+  --> <project>/project.yml:2:1
+  |
+2 | entry: src/app.lk
+  | ^
+  |
+  = explanation:
+    The `entry` field points at a file that is not present. The entry file
+    determines the root module and the directory used to resolve module paths.
+  = help:
+    Create the entry file, or correct the path in `project.yml`:
+      entry: src/main.lk
+
+aborting due to 1 error(s)

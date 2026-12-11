@@ -1,0 +1,17 @@
+error[E0610]: Cache lock timeout after 1 ms (held by PID <pid>)
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    Another Larkin process holds the incremental cache lock and did not release
+    it before `incremental.lock_timeout_ms` expired. The message names the owning
+    process so the stale case can be told apart from a long build.
+  = help:
+    Wait for the other build to finish. If the process is gone, the next run
+    cleans the lock automatically; the timeout can be raised for slow machines:
+      incremental:
+        lock_timeout_ms: 20000
+
+aborting due to 1 error(s)

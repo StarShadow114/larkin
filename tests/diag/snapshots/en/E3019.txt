@@ -1,0 +1,28 @@
+error[E3019]: Trait method `area` is not implemented
+  --> <file>:10:1
+   |
+10 | impl Shape for Square {
+   | ^~~~~~~~~~~~~~~~~~~~~~~
+11 | }
+   | ^
+   |
+  --> <file>:3:5
+  |
+3 |     fn area(self) -> Int
+  |     ^~~~~~~~~~~~~~~~~~~~ method declared here
+  |
+  = explanation:
+    The `impl` block claims to implement a trait but does not provide every
+    method declared by that trait. Trait implementations are checked for
+    completeness.
+  = help:
+    Implement the missing method:
+      trait Shape {
+        fn area(self) -> Int
+      }
+      impl Shape for Square {
+        fn area(self) -> Int { self.side * self.side }
+      }
+  = note: method declared here (<file>:3:5)
+
+aborting due to 1 error(s)

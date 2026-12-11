@@ -1,0 +1,15 @@
+error[E1006]: 期望标识符，实际遇到 `(`
+  --> <file>:3:8
+  |
+3 |     fn (x: Int) -> Int
+  |        ^
+  |
+  = explanation:
+    声明或模式需要一个名字，但没有提供。关键字不能当作标识符使用，这种情况会
+    单独报为 E1015。
+  = help:
+    写一个合法的名字：
+      let total = 0
+      fn compute_total() -> Int { total }
+
+因 1 个错误而中止

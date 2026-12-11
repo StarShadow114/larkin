@@ -1,0 +1,4 @@
+// E3015 return type mismatch: the body produces `Str`, declared `Int`.
+export fn answer() -> Int {
+    "forty-two"
+}

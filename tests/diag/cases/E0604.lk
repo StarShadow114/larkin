@@ -1,0 +1,3 @@
+// @project.yml: name: case\nentry: src/app.lk
+// E0604 entry file missing: `entry` points at a file that does not exist.
+fn main() -> Void {}

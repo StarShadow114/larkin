@@ -1,0 +1,5 @@
+// @project.yml: name: case\nincremental:\n  enabled: true\n  lock_timeout_ms: 1
+// @setup: live-lock
+// @mode: build
+// E0610 cache lock timeout: a live process holds `.larkin-cache/lock`.
+fn main() -> Void {}

@@ -1,0 +1,16 @@
+error[E2002]: Undefined function `greet`
+  --> <file>:3:5
+  |
+3 |     greet()
+  |     ^~~~~
+  |
+  = explanation:
+    A call names a function that is not declared in the current module and not
+    imported. Methods must be called on a receiver (`value.method()`), not as
+    free functions.
+  = help:
+    Declare the function, import it, or qualify it with its module:
+      import util::math
+      let x = math::abs(-3)
+
+aborting due to 1 error(s)

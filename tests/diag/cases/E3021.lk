@@ -1,0 +1,8 @@
+// E3021 not a struct: `Color` is an enum, so it has no struct literal.
+enum Color {
+    Red,
+}
+
+fn main() -> Void {
+    let _c = Color { value: 1 }
+}

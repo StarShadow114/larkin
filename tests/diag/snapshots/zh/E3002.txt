@@ -1,0 +1,16 @@
+error[E3002]: 没有隐式的数值转换：期望 `Int`，实际为 `Float`
+  --> <file>:3:14
+  |
+3 |     let _n = 1 + 1.5
+  |              ^~~~~~~
+  |
+  = explanation:
+    `Int`、`Float`、`Char` 和 `Bool` 是不同的类型，永远不会隐式转换。在赋值、
+    传参或算术表达式中混用它们都是错误，即使数值本身能够容纳。
+  = help:
+    用 `as` 显式转换，并注意转换可能截断：
+      let n = 3
+      let f = n as Float
+      let back = f as Int
+
+因 1 个错误而中止

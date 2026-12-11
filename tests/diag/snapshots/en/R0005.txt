@@ -1,0 +1,17 @@
+error[R0005]: Assertion failed: arithmetic is broken
+  --> <file>:3:5
+  |
+3 |     assert(2 + 2 == 5, "arithmetic is broken")
+  |     ^
+  |
+  = explanation:
+    An `assert` expression received `false`. Assertions document invariants that
+    should always hold, and they stop the program so the broken assumption is not
+    silently ignored.
+  = help:
+    Fix the condition or the code that violated it. Pass a message to make the
+    failure easier to diagnose:
+      assert(total >= 0, "total must not be negative")
+
+stack trace:
+  0  main::main at <file>:3:5

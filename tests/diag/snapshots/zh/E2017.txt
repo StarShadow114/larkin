@@ -1,0 +1,14 @@
+error[E2017]: `self` 用在方法之外
+  --> <file>:2:28
+  |
+2 | export fn total() -> Int { self.x }
+  |                            ^~~~
+  |
+  = explanation:
+    `self` 表示方法的接收者，只在 `impl` 或 `trait` 块中声明的方法里绑定。普通
+    函数没有接收者。
+  = help:
+    改用普通参数，或把函数移进 `impl` 块：
+      fn total(p: Point) -> Int { p.x + p.y }
+
+因 1 个错误而中止

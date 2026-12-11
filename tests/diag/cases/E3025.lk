@@ -1,0 +1,12 @@
+// E3025 cannot implement a trait for a foreign type: `Int` is not declared here.
+trait Shape {
+    fn area(self) -> Int
+}
+
+impl Shape for Int {
+    fn area(self) -> Int { 0 }
+}
+
+fn main() -> Void {
+    println("done")
+}

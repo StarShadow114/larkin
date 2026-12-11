@@ -1,0 +1,18 @@
+error[R0003]: Division by zero
+  --> <file>:4:17
+  |
+4 |     println(str(10 / n))
+  |                 ^
+  |
+  = explanation:
+    Integer division or remainder by zero has no defined result. Floating point
+    division by zero follows IEEE rules and yields infinity instead of stopping
+    the program.
+  = help:
+    Guard the divisor:
+      if divisor != 0 {
+        let share = total / divisor
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

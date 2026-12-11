@@ -1,0 +1,17 @@
+error[E3003]: Operator `-` cannot be applied here
+  --> <file>:3:14
+  |
+3 |     let _n = "a" - "b"
+  |              ^~~~~~~~~
+  |
+  = explanation:
+    The operator does not support the operand types it was given. For example
+    `-` is not defined for `Str`, and arithmetic on `Any` is not allowed because
+    the dynamic type is unknown at compile time.
+  = help:
+    Convert the operands to a supported type, or use a function such as `str`
+    for formatting:
+      let joined = "a" + "b"
+      let n = 3 - 1
+
+aborting due to 1 error(s)

@@ -1,0 +1,13 @@
+warning[W0612]: Cache format mismatch; rebuilding from scratch
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    The cache was written by a different compiler version or cache format. Cache
+    entries are intentionally invalidated instead of being misread.
+  = help:
+    No action is needed. The cache is rewritten; to avoid the message, keep the
+    same compiler version or clear `.larkin-cache` yourself.
+1 warning(s)

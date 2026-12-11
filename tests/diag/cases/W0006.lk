@@ -1,0 +1,7 @@
+// W0006 deprecated item: `total` carries a `@deprecated` attribute.
+@deprecated("use compute_total instead")
+export fn total() -> Int { 0 }
+
+fn main() -> Void {
+    println(str(total()))
+}

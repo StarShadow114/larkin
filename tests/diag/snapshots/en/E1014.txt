@@ -1,0 +1,16 @@
+error[E1014]: Invalid compiler directive `cfg`
+  --> <file>:2:23
+  |
+2 | #cfg(target: "linux", linux)
+  |                       ^~~~~
+  |
+  = explanation:
+    A compiler directive must be written `#name(key: value, ...)` with named
+    arguments and must appear before the declaration it controls. The only
+    active condition is `#cfg(target: "...")`.
+  = help:
+    Use the documented form. Write the directive `#cfg(target: "linux")` on its
+    own line directly above the declaration it controls:
+      fn platform() -> Str { "linux" }
+
+aborting due to 1 error(s)

@@ -1,0 +1,16 @@
+error[E3001]: Type mismatch: expected `Int`, found `Str`
+  --> <file>:3:23
+  |
+3 |     let _count: Int = "three"
+  |                       ^~~~~~~
+  |
+  = explanation:
+    The expression produces a different type than the context requires. Larkin
+    has no implicit conversions between unrelated types, so values must match
+    the destination type exactly.
+  = help:
+    Produce the expected type, or use an explicit cast when one is legal:
+      let n: Int = 1
+      let f: Float = n as Float
+
+aborting due to 1 error(s)

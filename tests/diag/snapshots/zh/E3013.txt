@@ -1,0 +1,27 @@
+error[E3013]: 需要类型标注
+  --> <file>:2:13
+  |
+2 | export fn f(x) -> Void {}
+  |             ^
+  |
+  = explanation:
+    类型检查器无法从上下文推断该表达式的类型。泛型函数的类型参数只出现在返回类型
+    时，以及空集合，都会出现这种情况。
+  = help:
+    给绑定或调用加上标注：
+      fn make[T]() -> T { panic("尚未实现") }
+      let value: Int = make()
+
+warning[W0008]: 未使用的参数 `x`
+  --> <file>:2:13
+  |
+2 | export fn f(x) -> Void {}
+  |             ^
+  |
+  = explanation:
+    参数已声明，但函数体从未读取它。这通常意味着实现被遗漏，或函数签名已经过时。
+  = help:
+    删除该参数；确实有意不用时，用下划线开头重命名：
+      fn on_event(_event: Int) -> Void {}
+
+因 1 个错误而中止  1 个警告

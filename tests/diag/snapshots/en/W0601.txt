@@ -1,0 +1,15 @@
+warning[W0601]: Unknown field `comppiler` in project.yml
+  --> <project>/project.yml:2:1
+  |
+2 | comppiler:
+  | ^
+  |
+  = explanation:
+    The configuration contains a field that Larkin does not recognise. It is
+    ignored, usually because of a typo or because the field belongs to a newer
+    compiler version.
+  = help:
+    Check the spelling against docs/project-config.md:
+      compiler:
+        warnings_as_errors: false
+1 warning(s)

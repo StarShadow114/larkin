@@ -1,0 +1,16 @@
+error[E2005]: Cannot assign to immutable binding `count`
+  --> <file>:5:5
+  |
+5 |     count = 1
+  |     ^~~~~
+  |
+  = explanation:
+    The binding was introduced with `let`, which is immutable by default, but
+    the program assigns to it. Mutability must be requested where the binding is
+    created, not where it is assigned.
+  = help:
+    Declare the binding with `mut`:
+      let mut count = 0
+      count = count + 1
+
+aborting due to 1 error(s)

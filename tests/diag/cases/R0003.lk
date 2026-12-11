@@ -1,0 +1,5 @@
+// R0003 division by zero: integer division has no defined result for zero.
+fn main() -> Void {
+    let n = 0
+    println(str(10 / n))
+}

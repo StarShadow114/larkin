@@ -1,0 +1,19 @@
+error[E3026]: Missing return value: expected `Int`
+  --> <file>:2:27
+  |
+2 | export fn answer() -> Int {
+  |                           ^
+3 | }
+  | ^
+  |
+  = explanation:
+    The function declares a return type other than `Void`, but its body can
+    finish without producing a value. Every path must end in a value of the
+    declared type.
+  = help:
+    Return a value on every path:
+      fn answer() -> Int {
+        42
+      }
+
+aborting due to 1 error(s)

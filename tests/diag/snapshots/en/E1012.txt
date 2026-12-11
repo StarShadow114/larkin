@@ -1,0 +1,18 @@
+error[E1012]: Invalid generic parameter list
+  --> <file>:2:16
+  |
+2 | export fn f[T, T](value: T) -> T { value }
+  |                ^
+  |
+  = explanation:
+    A generic parameter list must be non-empty, use unique identifier names and
+    contain only plain parameter names such as `[T, U]`. Duplicates or
+    non-name entries are rejected.
+  = help:
+    List each type parameter once:
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+
+aborting due to 1 error(s)

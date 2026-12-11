@@ -1,0 +1,16 @@
+error[E3022]: Invalid cast
+  --> <file>:3:14
+  |
+3 |     let _n = "42" as Int
+  |              ^~~~~~~~~~~
+  |
+  = explanation:
+    The cast operator only supports numeric and character conversions:
+    `Int`↔`Float`, `Int`↔`Char`, and identity casts. Casting between unrelated
+    types such as `Str` and `Int` is not allowed.
+  = help:
+    Use a conversion function for text, and reserve casts for numeric types:
+      let n = 3
+      let f = n as Float
+
+aborting due to 1 error(s)

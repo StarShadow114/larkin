@@ -1,0 +1,6 @@
+// E5002 imported name not found: `util::math` exports `abs`, not `helper`.
+import { helper } from util::math
+
+fn main() -> Void {
+    println("done")
+}

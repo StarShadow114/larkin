@@ -1,0 +1,16 @@
+error[E0009]: Non-ASCII identifier `数量`
+  --> <file>:2:11
+  |
+2 | export fn 数量() -> Void {}
+  |           ^~
+  |
+  = explanation:
+    Identifiers may only contain ASCII letters, digits and underscores, and
+    cannot start with a digit. Non-ASCII letters look like identifiers, which
+    would make programs visually ambiguous, so they are rejected.
+  = help:
+    Rename the identifier using ASCII characters. Keep user-facing text inside
+    string literals:
+      let greeting = "你好"
+
+aborting due to 1 error(s)

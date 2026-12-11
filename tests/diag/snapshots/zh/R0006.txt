@@ -1,0 +1,15 @@
+error[R0006]: panic：reached an unreachable state
+  --> <file>:3:5
+  |
+3 |     panic("reached an unreachable state")
+  |     ^
+  |
+  = explanation:
+    程序用消息调用了 `panic`，主动以运行时错误终止。panic 用于不可达状态和无法
+    恢复的错误。
+  = help:
+    改为处理该错误；确实需要 panic 时，让消息描述被违反的不变量：
+      panic("不可达：解析器没有返回模块")
+
+stack trace:
+  0  main::main at <file>:3:5

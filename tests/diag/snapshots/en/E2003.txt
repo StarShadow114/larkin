@@ -1,0 +1,15 @@
+error[E2003]: Undefined type `Point`
+  --> <file>:3:13
+  |
+3 |     let _p: Point = 1
+  |             ^~~~~
+  |
+  = explanation:
+    A type annotation or generic argument names a type that is not declared in
+    the module and not imported. Built-in types are written exactly as `Int`,
+    `Float`, `Bool`, `Char`, `Str`, `Void` and `Any`.
+  = help:
+    Spell the built-in type correctly or import the declared type:
+      let n: Int = 1
+
+aborting due to 1 error(s)

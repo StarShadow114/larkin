@@ -1,0 +1,15 @@
+error[E3005]: Wrong number of arguments: expected 2
+  --> <file>:5:17
+  |
+5 |     println(str(add(1)))
+  |                 ^~~~~~
+  |
+  = explanation:
+    The call supplies a different number of arguments than the function declares.
+    Every parameter must be given; default arguments are not part of Larkin.
+  = help:
+    Pass exactly the declared arguments:
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+aborting due to 1 error(s)

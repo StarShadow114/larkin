@@ -1,0 +1,15 @@
+warning[W0602]: Unknown attribute `fastest`
+  --> <file>:2:1
+  |
+2 | @fastest
+  | ^~~~~~~~
+  |
+  = explanation:
+    The attribute is not one of the attributes Larkin recognises (`@test`,
+    `@inline`, `@deprecated`). Unknown attributes are ignored with a warning so
+    that newer annotations remain forward compatible.
+  = help:
+    Remove the attribute, or use a supported one:
+      @inline
+      fn fast() -> Int { 1 }
+1 warning(s)

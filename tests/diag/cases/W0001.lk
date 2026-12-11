@@ -1,0 +1,5 @@
+// W0001 unused variable: `unused` is read nowhere.
+fn main() -> Void {
+    let unused = 1
+    println("done")
+}

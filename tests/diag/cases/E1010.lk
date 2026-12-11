@@ -1,0 +1,4 @@
+// E1010 invalid assignment target: a literal cannot store a value.
+fn main() -> Void {
+    1 = 2
+}

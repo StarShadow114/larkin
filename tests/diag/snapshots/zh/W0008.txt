@@ -1,0 +1,12 @@
+warning[W0008]: 未使用的参数 `event`
+  --> <file>:2:13
+  |
+2 | fn on_event(event: Int) -> Void {
+  |             ^~~~~~~~~~
+  |
+  = explanation:
+    参数已声明，但函数体从未读取它。这通常意味着实现被遗漏，或函数签名已经过时。
+  = help:
+    删除该参数；确实有意不用时，用下划线开头重命名：
+      fn on_event(_event: Int) -> Void {}
+1 个警告

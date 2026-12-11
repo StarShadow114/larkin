@@ -1,0 +1,16 @@
+error[R0008]: Dynamic type error: negative exponent for `**`
+  --> <file>:3:13
+  |
+3 |     let n = 2 ** -1
+  |             ^
+  |
+  = explanation:
+    A bytecode operation received a runtime value of an unexpected type. The type
+    checker should make this impossible, so the message usually indicates
+    corrupted compiled data or a compiler bug.
+  = help:
+    Rebuild the project without the incremental cache. If the error persists,
+    report it together with the printed stack trace.
+
+stack trace:
+  0  main::main at <file>:3:13

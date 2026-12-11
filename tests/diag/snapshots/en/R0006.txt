@@ -1,0 +1,16 @@
+error[R0006]: Panic: reached an unreachable state
+  --> <file>:3:5
+  |
+3 |     panic("reached an unreachable state")
+  |     ^
+  |
+  = explanation:
+    The program called `panic` with a message, deliberately aborting with a
+    runtime error. Panics are for unreachable states and unrecoverable errors.
+  = help:
+    Handle the error instead of panicking, or make the panic message describe the
+    violated invariant:
+      panic("unreachable: parser returned no module")
+
+stack trace:
+  0  main::main at <file>:3:5

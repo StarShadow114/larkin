@@ -1,0 +1,4 @@
+// E2003 undefined type: `Point` is never declared.
+fn main() -> Void {
+    let _p: Point = 1
+}

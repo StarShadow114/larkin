@@ -1,0 +1,2 @@
+// E0009 non-ASCII identifier: identifiers may only contain ASCII characters.
+export fn 数量() -> Void {}

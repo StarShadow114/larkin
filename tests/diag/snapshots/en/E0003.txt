@@ -1,0 +1,17 @@
+error[E0003]: Invalid escape sequence
+  --> <file>:3:17
+  |
+3 |     let _s = "a \q b"
+  |                 ^~
+  |
+  = explanation:
+    A backslash inside a string or character literal was followed by a
+    character that is not a recognised escape. Larkin supports `\n`, `\t`,
+    `\r`, `\0`, `\\`, `\'`, `\"` and the unicode form `\u{...}`.
+  = help:
+    Use a supported escape, or double the backslash when a literal backslash is
+    wanted:
+      let path = "C:\\temp"
+      let tab = "a\tb"
+
+aborting due to 1 error(s)

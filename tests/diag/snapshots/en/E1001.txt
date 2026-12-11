@@ -1,0 +1,16 @@
+error[E1001]: Expected `)`, found `->`
+  --> <file>:2:30
+  |
+2 | export fn add(a: Int, b: Int -> Int { a + b }
+  |                              ^~
+  |
+  = explanation:
+    The parser needed a particular token to continue the current construct but
+    found something else. The note on the following line usually points at the
+    construct that is incomplete.
+  = help:
+    Add the missing token or remove the unexpected one. A common example is a
+    missing `)` in a parameter list:
+      fn add(a: Int, b: Int) -> Int { a + b }
+
+aborting due to 1 error(s)

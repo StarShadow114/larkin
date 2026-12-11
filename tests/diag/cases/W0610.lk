@@ -1,0 +1,5 @@
+// @project.yml: name: case\nincremental:\n  enabled: true
+// @setup: stale-lock
+// @mode: build
+// W0610 stale cache lock removed: the recorded owner process is gone.
+fn main() -> Void {}

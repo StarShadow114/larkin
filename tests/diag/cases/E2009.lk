@@ -1,0 +1,9 @@
+// E2009 unknown field: `Point` declares no field `z`.
+struct Point {
+    x: Int,
+}
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.z))
+}

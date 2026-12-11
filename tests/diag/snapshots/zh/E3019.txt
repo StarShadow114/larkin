@@ -1,0 +1,27 @@
+error[E3019]: 特质方法 `area` 未实现
+  --> <file>:10:1
+   |
+10 | impl Shape for Square {
+   | ^~~~~~~~~~~~~~~~~~~~~~~
+11 | }
+   | ^
+   |
+  --> <file>:3:5
+  |
+3 |     fn area(self) -> Int
+  |     ^~~~~~~~~~~~~~~~~~~~ 方法声明于此
+  |
+  = explanation:
+    `impl` 块声明要实现某个特质，但没有提供该特质声明的全部方法。特质实现会被
+    检查是否完整。
+  = help:
+    实现缺失的方法：
+      trait Shape {
+        fn area(self) -> Int
+      }
+      impl Shape for Square {
+        fn area(self) -> Int { self.side * self.side }
+      }
+  = note: 方法声明于此 (<file>:3:5)
+
+因 1 个错误而中止

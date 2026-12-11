@@ -1,0 +1,14 @@
+warning[W0008]: Unused parameter `event`
+  --> <file>:2:13
+  |
+2 | fn on_event(event: Int) -> Void {
+  |             ^~~~~~~~~~
+  |
+  = explanation:
+    The parameter is declared but never read in the function body. This often
+    signals a forgotten implementation or an outdated signature.
+  = help:
+    Remove the parameter, or rename it with a leading underscore when it is
+    intentionally unused:
+      fn on_event(_event: Int) -> Void {}
+1 warning(s)

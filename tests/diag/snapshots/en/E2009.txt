@@ -1,0 +1,20 @@
+error[E2009]: Unknown field `z`
+  --> <file>:8:17
+  |
+8 |     println(str(p.z))
+  |                 ^~~
+  |
+  = explanation:
+    A struct value is projected with a field name that the struct does not
+    declare. Struct fields are fixed at the declaration site; there is no way to
+    add fields at runtime.
+  = help:
+    Use a declared field, or add the field to the struct:
+      struct Point {
+        x: Int,
+        y: Int,
+      }
+      let p = Point { x: 1, y: 2 }
+      println(str(p.x))
+
+aborting due to 1 error(s)

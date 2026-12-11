@@ -1,0 +1,16 @@
+error[E1006]: Expected an identifier, found `(`
+  --> <file>:3:8
+  |
+3 |     fn (x: Int) -> Int
+  |        ^
+  |
+  = explanation:
+    A declaration or pattern needs a name but none was supplied. Keywords are
+    not identifiers, so a keyword used as a name is reported separately as
+    E1015.
+  = help:
+    Add a valid name:
+      let total = 0
+      fn compute_total() -> Int { total }
+
+aborting due to 1 error(s)

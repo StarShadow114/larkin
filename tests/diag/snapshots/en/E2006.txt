@@ -1,0 +1,16 @@
+error[E2006]: `break` outside of a loop
+  --> <file>:3:5
+  |
+3 |     break
+  |     ^~~~~
+  |
+  = explanation:
+    `break` exits the innermost `while`, `for` or `loop`. It was used where no
+    loop encloses it, so there is nothing to exit.
+  = help:
+    Move the `break` into a loop, or return from the function instead:
+      while true {
+        break
+      }
+
+aborting due to 1 error(s)

@@ -1,0 +1,14 @@
+error[E0605]: 输出路径 `output` 无效
+  --> <project>/project.yml:2:1
+  |
+2 | output: ../build/app
+  | ^
+  |
+  = explanation:
+    `output` 路径无法使用：它可能为空、指向一个已存在的目录，或位于编译器无法
+    创建文件的位置。
+  = help:
+    给出文件路径，最好放在 build 目录下：
+      output: build/my-app
+
+因 1 个错误而中止

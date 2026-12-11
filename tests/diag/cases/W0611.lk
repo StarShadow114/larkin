@@ -1,0 +1,5 @@
+// @project.yml: name: case\nincremental:\n  enabled: true
+// @setup: corrupt-manifest
+// @mode: build
+// W0611 corrupted cache entry: `manifest.json` cannot be decoded.
+fn main() -> Void {}

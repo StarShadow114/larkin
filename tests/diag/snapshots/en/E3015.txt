@@ -1,0 +1,20 @@
+error[E3015]: Return type mismatch: expected `Int`, found `Str`
+  --> <file>:2:27
+  |
+2 | export fn answer() -> Int {
+  |                           ^
+3 |     "forty-two"
+  | ^~~~~~~~~~~~~~~
+4 | }
+  | ^
+  |
+  = explanation:
+    The value returned from the function body has a different type than the
+    declared return type.
+  = help:
+    Return the declared type, or change the signature:
+      fn answer() -> Int {
+        42
+      }
+
+aborting due to 1 error(s)

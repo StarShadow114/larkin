@@ -1,0 +1,16 @@
+error[E1013]: 无效的属性 `@import`
+  --> <file>:4:2
+  |
+4 | @import util::math
+  |  ^~~~~~
+  |
+  = explanation:
+    属性必须写成 `@name` 或 `@name(arguments)`，并且紧挨着它所修饰的声明。
+    Larkin 认识的属性有 `@test`、`@inline` 和 `@deprecated`；未知属性只会产生
+    警告，不算错误。
+  = help:
+    把格式正确的属性放到声明前面：
+      @deprecated("请改用 compute_total")
+      fn total() -> Int { 0 }
+
+因 1 个错误而中止

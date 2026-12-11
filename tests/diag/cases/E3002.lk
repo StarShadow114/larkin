@@ -1,0 +1,4 @@
+// E3002 no implicit numeric conversion: `Int` and `Float` never mix implicitly.
+fn main() -> Void {
+    let _n = 1 + 1.5
+}

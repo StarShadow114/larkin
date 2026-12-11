@@ -1,0 +1,15 @@
+error[E3009]: Index must be `Int`, found `Str`
+  --> <file>:4:21
+  |
+4 |     let _first = xs["0"]
+  |                     ^~~
+  |
+  = explanation:
+    Array and string indices are integers. Other numeric types such as `Float`
+    are not accepted even when the value is whole.
+  = help:
+    Use an `Int` index:
+      let items = [1, 2, 3]
+      let first = items[0]
+
+aborting due to 1 error(s)

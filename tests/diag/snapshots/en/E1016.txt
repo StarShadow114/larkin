@@ -1,0 +1,18 @@
+error[E1016]: `else` without a matching `if`
+  --> <file>:3:5
+  |
+3 |     else {
+  |     ^~~~
+  |
+  = explanation:
+    An `else` block must directly follow an `if` or `else if` block. The parser
+    found `else` where no `if` was in progress.
+  = help:
+    Attach the `else` to an `if`, or remove it:
+      if ready {
+        start()
+      } else {
+        wait()
+      }
+
+aborting due to 1 error(s)

@@ -1,0 +1,4 @@
+// E1008 mismatched closing delimiter: `)` closes an array literal.
+fn main() -> Void {
+    let _xs = [1, 2)
+}

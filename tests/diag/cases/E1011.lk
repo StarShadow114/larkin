@@ -1,0 +1,2 @@
+// E1011 expected function body: declarations outside traits need `{ ... }`.
+export fn answer() -> Int

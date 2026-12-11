@@ -1,0 +1,17 @@
+error[E2015]: Unresolved method `sum`
+  --> <file>:8:17
+  |
+8 |     println(str(p.sum()))
+  |                 ^~~~~
+  |
+  = explanation:
+    A method call names a method that is not declared for the receiver's type.
+    Methods are introduced by `impl Type { ... }` or by implementing a trait,
+    and must live in the module that declares the type.
+  = help:
+    Declare the method in an `impl` block for that type:
+      impl Point {
+        fn sum(self) -> Int { self.x + self.y }
+      }
+
+aborting due to 1 error(s)

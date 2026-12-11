@@ -1,0 +1,9 @@
+// E2012 unknown enum variant: `Blue` is not declared by `Color`.
+enum Color {
+    Red,
+    Green,
+}
+
+fn main() -> Void {
+    let _c = Color::Blue
+}

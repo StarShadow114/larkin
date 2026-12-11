@@ -1,0 +1,4 @@
+// E0002 unterminated string literal: the newline ends the open string.
+fn main() -> Void {
+    let _s = "oops
+}

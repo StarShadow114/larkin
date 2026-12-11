@@ -1,0 +1,13 @@
+warning[W0003]: Unreachable code
+  --> <file>:4:5
+  |
+4 |     println("never")
+  |     ^~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The statement can never run because control flow already left the block, for
+    example code after `return`, `break` or `continue`, or an arm after a
+    catch-all pattern.
+  = help:
+    Delete the dead code, or move it before the control-flow statement.
+1 warning(s)

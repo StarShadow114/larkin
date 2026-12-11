@@ -1,0 +1,5 @@
+// E3017 `nil` requires an optional type: `str` takes any value but `nil` alone
+// has no optional type in context.
+fn main() -> Void {
+    println(str(nil))
+}

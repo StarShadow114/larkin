@@ -1,0 +1,17 @@
+error[R0003]: 除以零
+  --> <file>:4:17
+  |
+4 |     println(str(10 / n))
+  |                 ^
+  |
+  = explanation:
+    整数除法或取余的除数为零，结果没有定义。浮点除零遵循 IEEE 规则，会得到无穷大，
+    而不会终止程序。
+  = help:
+    先检查除数：
+      if divisor != 0 {
+        let share = total / divisor
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

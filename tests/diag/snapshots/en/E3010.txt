@@ -1,0 +1,15 @@
+error[E3010]: `if` branches have incompatible types: expected `Int`, found `Str`
+  --> <file>:3:18
+  |
+3 |     let _label = if true { 1 } else { "one" }
+  |                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    When `if` is used as an expression and both branches exist, both branches
+    must produce the same type. An `if` without `else` has type `Void` and cannot
+    be used where a value is required.
+  = help:
+    Make both branches agree, or ignore the value:
+      let label = if n == 0 { "zero" } else { "nonzero" }
+
+aborting due to 1 error(s)

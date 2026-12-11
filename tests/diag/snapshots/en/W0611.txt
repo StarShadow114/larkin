@@ -1,0 +1,15 @@
+warning[W0611]: Corrupted cache entry `<project>/.larkin-cache/manifest.json`; recompiling
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    A cached unit could not be decoded, for example because the file was
+    truncated or edited by hand. The entry is deleted and the unit is rebuilt,
+    so the build result is still correct.
+  = help:
+    No action is needed. Persistent corruption indicates a full or failing disk;
+    deleting `.larkin-cache` forces a clean rebuild:
+      remove the .larkin-cache directory
+1 warning(s)

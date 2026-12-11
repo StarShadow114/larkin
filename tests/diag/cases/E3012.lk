@@ -1,0 +1,6 @@
+// E3012 non-exhaustive match: `true` is not covered.
+fn main() -> Void {
+    let _text = match true {
+        false => "no"
+    }
+}

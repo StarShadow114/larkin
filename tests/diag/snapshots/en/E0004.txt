@@ -1,0 +1,18 @@
+error[E0004]: Invalid character literal
+  --> <file>:3:14
+  |
+3 |     let _c = 'ab'
+  |              ^~~~
+  |
+  = explanation:
+    A character literal must contain exactly one character between the single
+    quotes. Empty literals (`''`), literals with several characters (`'ab'`)
+    and literals broken across a line are rejected. Use a string literal for
+    text longer than one character.
+  = help:
+    Keep one character, or switch to a string:
+      let c = 'a'
+      let s = "ab"
+    Escapes such as `'\n'` and `'\u{1F600}'` count as one character.
+
+aborting due to 1 error(s)

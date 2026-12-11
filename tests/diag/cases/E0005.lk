@@ -1,0 +1,4 @@
+// E0005 malformed numeric literal: a doubled digit separator is misplaced.
+fn main() -> Void {
+    let _n = 1__000
+}

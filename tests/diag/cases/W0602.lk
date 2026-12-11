@@ -1,0 +1,7 @@
+// W0602 unknown attribute: `@fastest` is not a known attribute and is ignored.
+@fastest
+export fn fast() -> Int { 1 }
+
+fn main() -> Void {
+    println(str(fast()))
+}

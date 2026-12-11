@@ -1,0 +1,6 @@
+// E5001 module not found: no `util/nosuch.lk` exists below the source root.
+import util::nosuch
+
+fn main() -> Void {
+    println("done")
+}

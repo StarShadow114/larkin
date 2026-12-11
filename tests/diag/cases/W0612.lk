@@ -1,0 +1,5 @@
+// @project.yml: name: case\nincremental:\n  enabled: true
+// @setup: format-mismatch
+// @mode: build
+// W0612 cache format mismatch: the manifest has an unknown format version.
+fn main() -> Void {}

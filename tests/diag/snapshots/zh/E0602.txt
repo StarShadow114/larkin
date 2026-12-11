@@ -1,0 +1,15 @@
+error[E0602]: 配置项 `incremental.enabled` 期望 boolean，实际为 string
+  --> <project>/project.yml:3:3
+  |
+3 |   enabled: 'yes'
+  |   ^
+  |
+  = explanation:
+    `project.yml` 中某个字段的类型与模式允许的类型不同。例如布尔字段被写成了带
+    引号的字符串，或标量字段被写成了映射。
+  = help:
+    使用该字段期望的、不加引号的 YAML 类型：
+      incremental:
+        enabled: true
+
+因 1 个错误而中止

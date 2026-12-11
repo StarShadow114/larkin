@@ -1,0 +1,16 @@
+error[E0603]: 配置项 `compiler.target` 的值无效
+  --> <project>/project.yml:3:3
+  |
+3 |   target: wasm
+  |   ^
+  |
+  = explanation:
+    字段类型正确，但取值不在允许的集合或范围内。例如未知的目标平台、不支持的语言，
+    或非正的锁超时时间。
+  = help:
+    使用文档中给出的取值：
+      compiler:
+        target: vm
+      lang: zh
+
+因 1 个错误而中止

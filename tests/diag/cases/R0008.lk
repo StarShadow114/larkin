@@ -1,0 +1,5 @@
+// R0008 dynamic type error: `**` rejects a negative Int exponent at runtime.
+fn main() -> Void {
+    let n = 2 ** -1
+    println(str(n))
+}

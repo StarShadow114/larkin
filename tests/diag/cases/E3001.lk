@@ -1,0 +1,4 @@
+// E3001 type mismatch: a `Str` value cannot initialise an `Int` binding.
+fn main() -> Void {
+    let _count: Int = "three"
+}

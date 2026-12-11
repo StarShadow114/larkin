@@ -1,0 +1,20 @@
+error[E2012]: Unknown enum variant `Blue`
+  --> <file>:8:14
+  |
+8 |     let _c = Color::Blue
+  |              ^~~~~~~~~~~
+  |
+  = explanation:
+    The variant does not belong to the enum being constructed or matched. Variant
+    names are scoped to their enum, so a similarly named variant of another enum
+    is not accepted.
+  = help:
+    Use a declared variant, or qualify it when the enum name is needed:
+      enum Color {
+        Red,
+        Green,
+        Blue,
+      }
+      let c = Color::Red
+
+aborting due to 1 error(s)

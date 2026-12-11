@@ -1,0 +1,16 @@
+error[E0001]: Unexpected character `§`
+  --> <file>:2:1
+  |
+2 | §
+  | ^
+  |
+  = explanation:
+    The lexer found a character that cannot begin any Larkin token. Larkin
+    source files are UTF-8, but identifiers, keywords and operators are ASCII;
+    non-ASCII text is only allowed inside string and character literals.
+  = help:
+    Remove the stray character, or put the text inside a string literal.
+    Unicode code points can be written with an escape, for example:
+      let smile = "\u{1F600}"
+
+aborting due to 1 error(s)

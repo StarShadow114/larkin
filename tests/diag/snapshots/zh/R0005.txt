@@ -1,0 +1,15 @@
+error[R0005]: 断言失败：arithmetic is broken
+  --> <file>:3:5
+  |
+3 |     assert(2 + 2 == 5, "arithmetic is broken")
+  |     ^
+  |
+  = explanation:
+    `assert` 表达式收到了 `false`。断言用于记录本应永远成立的不变量，失败时终止
+    程序，避免错误假设被悄悄忽略。
+  = help:
+    修正条件或违反它的代码。传入消息可以让失败更容易排查：
+      assert(total >= 0, "total 不能为负数")
+
+stack trace:
+  0  main::main at <file>:3:5

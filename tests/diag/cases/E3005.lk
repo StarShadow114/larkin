@@ -1,0 +1,6 @@
+// E3005 wrong number of arguments: `add` needs two arguments.
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1)))
+}

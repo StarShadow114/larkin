@@ -1,0 +1,16 @@
+error[E1013]: Invalid attribute `@import`
+  --> <file>:4:2
+  |
+4 | @import util::math
+  |  ^~~~~~
+  |
+  = explanation:
+    An attribute must be written `@name` or `@name(arguments)` and must appear
+    directly before a declaration. Attributes known to Larkin are `@test`,
+    `@inline` and `@deprecated`; unknown names are a warning, not an error.
+  = help:
+    Attach a well-formed attribute to a declaration:
+      @deprecated("use compute_total instead")
+      fn total() -> Int { 0 }
+
+aborting due to 1 error(s)

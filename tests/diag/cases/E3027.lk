@@ -1,0 +1,5 @@
+// E3027 unsupported feature: prefix reference operators are not implemented.
+fn main() -> Void {
+    let x = 1
+    let _r = &x
+}

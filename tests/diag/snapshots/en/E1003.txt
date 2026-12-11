@@ -1,0 +1,17 @@
+error[E1003]: Expected an expression, found `}`
+  --> <file>:4:1
+  |
+4 | }
+  | ^
+  |
+  = explanation:
+    An expression was required here, for example after `let x =`, after `return`
+    or as a match-arm body, but the parser found a token that cannot start an
+    expression.
+  = help:
+    Supply a value. Expressions include literals, variables, calls, `if`,
+    `match`, blocks and array/tuple literals:
+      let x = 1
+      let y = if x > 0 { x } else { -x }
+
+aborting due to 1 error(s)

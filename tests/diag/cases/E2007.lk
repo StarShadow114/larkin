@@ -1,0 +1,4 @@
+// E2007 `continue` outside of a loop: there is no next iteration.
+fn main() -> Void {
+    continue
+}

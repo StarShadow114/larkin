@@ -1,0 +1,14 @@
+warning[W0611]: 缓存条目 `<project>/.larkin-cache/manifest.json` 已损坏；正在重新编译
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    某个缓存单元无法解码，例如文件被截断或被手工修改。该条目会被删除并重新构建，
+    因此构建结果仍然正确。
+  = help:
+    无需处理。如果持续出现损坏，说明磁盘可能已满或存在故障；删除 `.larkin-cache`
+    目录可以强制完整重建：
+      删除 .larkin-cache 目录
+1 个警告

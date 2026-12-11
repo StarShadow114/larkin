@@ -1,0 +1,17 @@
+error[R0002]: Index 3 out of bounds for length 3
+  --> <file>:4:17
+  |
+4 |     println(str(xs[3]))
+  |                 ^
+  |
+  = explanation:
+    An index was used that does not point inside the array, string or tuple.
+    Valid indices run from `0` to `len - 1`.
+  = help:
+    Check the length before indexing:
+      if index >= 0 && index < len(items) {
+        println(str(items[index]))
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

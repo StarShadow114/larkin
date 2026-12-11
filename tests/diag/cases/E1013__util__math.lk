@@ -1,0 +1,4 @@
+// Companion module for E1013: the import on the case's first line resolves.
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}

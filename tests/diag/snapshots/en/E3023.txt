@@ -1,0 +1,14 @@
+error[E3023]: Empty array literal needs a type annotation
+  --> <file>:3:18
+  |
+3 |     let _items = []
+  |                  ^~
+  |
+  = explanation:
+    An empty array literal contains no element that could reveal its element
+    type. The checker cannot invent one, so the binding must state it.
+  = help:
+    Annotate the array type:
+      let items: [Int] = []
+
+aborting due to 1 error(s)

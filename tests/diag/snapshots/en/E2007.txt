@@ -1,0 +1,16 @@
+error[E2007]: `continue` outside of a loop
+  --> <file>:3:5
+  |
+3 |     continue
+  |     ^~~~~~~~
+  |
+  = explanation:
+    `continue` jumps to the next iteration of the innermost loop. It was used
+    where no loop encloses it.
+  = help:
+    Move the `continue` inside a loop body:
+      for i in 0..10 {
+        continue
+      }
+
+aborting due to 1 error(s)

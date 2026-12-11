@@ -1,0 +1,4 @@
+// E0008 invalid unicode escape: U+110000 is above the last Unicode scalar value.
+fn main() -> Void {
+    let _s = "\u{110000}"
+}

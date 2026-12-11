@@ -1,0 +1,15 @@
+warning[W0006]: `total` 已废弃
+  --> <file>:6:17
+  |
+6 |     println(str(total()))
+  |                 ^~~~~
+  |
+  = explanation:
+    该条目带有 `@deprecated` 属性，表示它只是为了兼容而保留。新代码应使用属性中
+    指明的替代项。
+  = help:
+    改为调用替代项：
+      @deprecated("请改用 compute_total")
+      fn total() -> Int { 0 }
+      let x = compute_total()
+1 个警告

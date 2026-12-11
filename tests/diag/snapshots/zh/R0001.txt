@@ -1,0 +1,18 @@
+error[R0001]: 解包了值为 `nil` 的可选类型
+  --> <file>:4:17
+  |
+4 |     println(str(maybe!))
+  |                 ^
+  |
+  = explanation:
+    `!` 运算符作用在一个值为 `nil` 的可选类型上。解包“无值”没有任何结果，因此
+    虚拟机会带着调用栈终止程序。
+  = help:
+    先用 `match` 判断 `nil`，或提供兜底值：
+      let value = match maybe {
+        nil => 0,
+        n => n,
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

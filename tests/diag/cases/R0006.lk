@@ -1,0 +1,4 @@
+// R0006 panic: the program deliberately aborts with a message.
+fn main() -> Void {
+    panic("reached an unreachable state")
+}

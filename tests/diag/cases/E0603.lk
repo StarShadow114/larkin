@@ -1,0 +1,3 @@
+// @project.yml: name: case\ncompiler:\n  target: wasm
+// E0603 config value invalid: `target` accepts only `vm` or `native`.
+fn main() -> Void {}

@@ -1,0 +1,9 @@
+// E2015 unresolved method: `Point` has no method `sum`.
+struct Point {
+    x: Int,
+}
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.sum()))
+}

@@ -1,0 +1,2 @@
+// E2014 duplicate parameter: `a` names two parameters of the same function.
+export fn add(a: Int, a: Int) -> Int { a }

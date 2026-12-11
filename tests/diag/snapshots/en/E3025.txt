@@ -1,0 +1,14 @@
+error[E3025]: Cannot implement a trait for a foreign type `Int`
+  --> <file>:6:16
+  |
+6 | impl Shape for Int {
+  |                ^~~
+  |
+  = explanation:
+    An `impl` block for an existing type must live in the module that declares
+    that type, so that all implementations are visible and cannot conflict.
+  = help:
+    Move the `impl` block into the module that declares the type, or introduce
+    a local newtype struct that wraps it.
+
+aborting due to 1 error(s)

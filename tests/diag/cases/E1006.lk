@@ -1,0 +1,4 @@
+// E1006 expected identifier: the trait method is missing its name.
+trait T {
+    fn (x: Int) -> Int
+}

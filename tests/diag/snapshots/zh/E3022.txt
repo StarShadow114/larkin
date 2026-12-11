@@ -1,0 +1,15 @@
+error[E3022]: 无效的类型转换
+  --> <file>:3:14
+  |
+3 |     let _n = "42" as Int
+  |              ^~~~~~~~~~~
+  |
+  = explanation:
+    转换运算符只支持数值与字符之间的转换：`Int`↔`Float`、`Int`↔`Char`，以及
+    同类型转换。`Str` 与 `Int` 等无关类型之间不允许转换。
+  = help:
+    文本转换请使用函数，`as` 只用于数值类型：
+      let n = 3
+      let f = n as Float
+
+因 1 个错误而中止

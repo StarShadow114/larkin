@@ -1,0 +1,5 @@
+// E3018 unwrap of a non-optional: `x` is a plain `Int`.
+fn main() -> Void {
+    let x = 1
+    println(str(x!))
+}

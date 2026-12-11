@@ -1,0 +1,2 @@
+// E1012 invalid generic parameter list: `T` is declared twice.
+export fn f[T, T](value: T) -> T { value }

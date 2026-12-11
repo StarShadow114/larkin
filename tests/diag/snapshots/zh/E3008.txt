@@ -1,0 +1,15 @@
+error[E3008]: 类型 `Int` 的值不能索引
+  --> <file>:4:17
+  |
+4 |     println(str(n[0]))
+  |                 ^~~~
+  |
+  = explanation:
+    索引只对数组、`Str` 和元组定义。对 `Int` 或结构体等其他类型使用索引是错误
+    的。
+  = help:
+    只对可索引的值使用索引：
+      let items = [1, 2, 3]
+      let first = items[0]
+
+因 1 个错误而中止

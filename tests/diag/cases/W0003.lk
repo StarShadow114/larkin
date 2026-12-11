@@ -1,0 +1,9 @@
+// W0003 unreachable code: nothing after `return` can run.
+fn f() -> Int {
+    return 1
+    println("never")
+}
+
+fn main() -> Void {
+    println(str(f()))
+}

@@ -1,0 +1,4 @@
+// E2006 `break` outside of a loop: there is nothing to exit.
+fn main() -> Void {
+    break
+}

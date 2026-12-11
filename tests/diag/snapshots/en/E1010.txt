@@ -1,0 +1,16 @@
+error[E1010]: Invalid assignment target
+  --> <file>:3:5
+  |
+3 |     1 = 2
+  |     ^
+  |
+  = explanation:
+    Only places that can store a value may appear on the left of `=`: a mutable
+    local, a mutable local's field, an array element or a mutable struct field.
+    Literals, calls and immutable bindings cannot be assigned to.
+  = help:
+    Assign to a mutable binding instead:
+      let mut x = 1
+      x = 2
+
+aborting due to 1 error(s)

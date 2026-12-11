@@ -1,0 +1,4 @@
+// E1003 expected expression: `let` needs an initialiser expression.
+fn main() -> Void {
+    let _x =
+}

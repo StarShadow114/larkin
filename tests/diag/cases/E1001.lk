@@ -1,0 +1,2 @@
+// E1001 expected token: the parameter list is missing its closing `)`.
+export fn add(a: Int, b: Int -> Int { a + b }

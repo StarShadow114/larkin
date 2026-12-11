@@ -1,0 +1,15 @@
+error[E2014]: Duplicate parameter `a`
+  --> <file>:2:23
+  |
+2 | export fn add(a: Int, a: Int) -> Int { a }
+  |                       ^~~~~~
+  |
+  = explanation:
+    Two parameters of the same function share a name, so the body cannot tell
+    them apart and calls become ambiguous.
+  = help:
+    Give each parameter a distinct name:
+      fn distance(x: Int, y: Int) -> Int { x + y }
+  = note: previous definition (<file>:2:15)
+
+aborting due to 1 error(s)

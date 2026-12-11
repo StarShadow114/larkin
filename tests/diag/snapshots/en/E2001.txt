@@ -1,0 +1,17 @@
+error[E2001]: Undefined variable `count`
+  --> <file>:3:17
+  |
+3 |     println(str(count))
+  |                 ^~~~~
+  |
+  = explanation:
+    The name was used in expression position but no local binding, parameter or
+    imported item with that name is in scope. Declarations at the top level of
+    a module are resolved after the whole module is read, so ordering is not the
+    cause.
+  = help:
+    Check the spelling, declare the variable first, or import it:
+      let count = 0
+      println(str(count))
+
+aborting due to 1 error(s)

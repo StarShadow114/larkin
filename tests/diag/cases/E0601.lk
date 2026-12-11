@@ -1,0 +1,3 @@
+// @no-project.yml
+// E0601 project.yml not found: the directory has no project configuration.
+fn main() -> Void {}

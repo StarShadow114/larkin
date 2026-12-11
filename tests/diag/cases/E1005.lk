@@ -1,0 +1,7 @@
+// E1005 expected pattern: a match arm needs a pattern before `=>`.
+fn main() -> Void {
+    let n = 1
+    let _t = match n {
+        => 1,
+    }
+}

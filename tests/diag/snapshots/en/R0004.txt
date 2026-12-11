@@ -1,0 +1,24 @@
+error[R0004]: Stack overflow
+  --> <file>:5:5
+  |
+5 |     down(n + 1)
+  |     ^
+  |
+  = explanation:
+    The call stack exceeded its limit, almost always because of unbounded
+    recursion. The VM reports the call that pushed the stack over the limit.
+  = help:
+    Add a base case, or convert the recursion to a loop with explicit state:
+      fn countdown(n: Int) -> Int {
+        if n == 0 { 0 } else { countdown(n - 1) }
+      }
+
+stack trace:
+  0  main::down at <file>:5:5
+  1  main::down at <file>:5:5
+  2  main::down at <file>:5:5
+  3  main::down at <file>:5:5
+  4  main::down at <file>:5:5
+  5  main::down at <file>:5:5
+  6  main::down at <file>:5:5
+  7  main::main at <file>:9:17

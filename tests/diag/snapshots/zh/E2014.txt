@@ -1,0 +1,14 @@
+error[E2014]: 参数 `a` 重复
+  --> <file>:2:23
+  |
+2 | export fn add(a: Int, a: Int) -> Int { a }
+  |                       ^~~~~~
+  |
+  = explanation:
+    同一个函数的两个参数使用了同一个名字，函数体无法区分它们，调用也会产生歧义。
+  = help:
+    让每个参数都有不同的名字：
+      fn distance(x: Int, y: Int) -> Int { x + y }
+  = note: 先前的定义 (<file>:2:15)
+
+因 1 个错误而中止

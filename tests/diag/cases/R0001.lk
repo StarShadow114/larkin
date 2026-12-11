@@ -1,0 +1,5 @@
+// R0001 unwrapped nil optional: `maybe` holds `nil`.
+fn main() -> Void {
+    let maybe: Int? = nil
+    println(str(maybe!))
+}

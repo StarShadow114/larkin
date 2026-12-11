@@ -1,0 +1,27 @@
+error[E3020]: Trait `main::Shape` cannot be used as a type
+  --> <file>:6:20
+  |
+6 | export fn total(s: Shape) -> Int { s.area() }
+  |                    ^~~~~
+  |
+  = explanation:
+    Larkin uses static dispatch: traits describe a set of methods, but there is
+    no dynamic trait object type. A trait name is not a type annotation.
+  = help:
+    Use the concrete type, or write the function to take the type directly:
+      fn area(s: Square) -> Int { s.side * s.side }
+
+error[E3020]: Trait `main::Shape` cannot be used as a type
+  --> <file>:6:20
+  |
+6 | export fn total(s: Shape) -> Int { s.area() }
+  |                    ^~~~~
+  |
+  = explanation:
+    Larkin uses static dispatch: traits describe a set of methods, but there is
+    no dynamic trait object type. A trait name is not a type annotation.
+  = help:
+    Use the concrete type, or write the function to take the type directly:
+      fn area(s: Square) -> Int { s.side * s.side }
+
+aborting due to 2 error(s)

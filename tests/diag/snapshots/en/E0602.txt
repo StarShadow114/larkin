@@ -1,0 +1,16 @@
+error[E0602]: Config path `incremental.enabled` expects boolean, found string
+  --> <project>/project.yml:3:3
+  |
+3 |   enabled: 'yes'
+  |   ^
+  |
+  = explanation:
+    A `project.yml` field has a different type than the schema allows. For
+    example a boolean field was given a quoted string, or a scalar field was
+    given a mapping.
+  = help:
+    Use the unquoted YAML type the field expects:
+      incremental:
+        enabled: true
+
+aborting due to 1 error(s)

@@ -1,0 +1,3 @@
+// @project.yml: name: case\nincremental:\n  enabled: 'yes'
+// E0602 config type mismatch: `enabled` must be a boolean, not a string.
+fn main() -> Void {}

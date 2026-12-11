@@ -1,0 +1,15 @@
+error[E2011]: Duplicate field `x` in struct literal
+  --> <file>:7:28
+  |
+7 |     let _p = Point { x: 1, x: 2 }
+  |                            ^~~~
+  |
+  = explanation:
+    The same field is initialised twice in one struct literal. The second value
+    would silently override the first, so it is rejected.
+  = help:
+    Keep exactly one initialiser per field:
+      let p = Point { x: 1, y: 2 }
+  = note: previous definition (<file>:7:22)
+
+aborting due to 1 error(s)

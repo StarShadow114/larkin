@@ -1,0 +1,20 @@
+error[E2010]: Missing field `y` in struct literal
+  --> <file>:8:14
+  |
+8 |     let _p = Point { x: 1 }
+  |              ^~~~~~~~~~~~~~
+  |
+  --> <file>:4:5
+  |
+4 |     y: Int,
+  |     ^~~~~~ declared here
+  |
+  = explanation:
+    Every field of a struct must be initialised when the value is created. The
+    struct literal omits at least one field, so the value would be incomplete.
+  = help:
+    Provide the missing field:
+      let p = Point { x: 1, y: 2 }
+  = note: declared here (<file>:4:5)
+
+aborting due to 1 error(s)

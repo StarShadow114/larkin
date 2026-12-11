@@ -1,0 +1,16 @@
+error[R0002]: 索引 3 超出长度 3 的范围
+  --> <file>:4:17
+  |
+4 |     println(str(xs[3]))
+  |                 ^
+  |
+  = explanation:
+    使用的索引没有指向数组、字符串或元组内部。合法索引范围是 `0` 到 `len - 1`。
+  = help:
+    索引前先检查长度：
+      if index >= 0 && index < len(items) {
+        println(str(items[index]))
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

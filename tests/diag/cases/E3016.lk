@@ -1,0 +1,9 @@
+// E3016 wrong number of generic arguments: `Pair` takes two type arguments.
+struct Pair[A, B] {
+    first: A,
+    second: B,
+}
+
+fn main() -> Void {
+    let _p: Pair[Int]? = nil
+}

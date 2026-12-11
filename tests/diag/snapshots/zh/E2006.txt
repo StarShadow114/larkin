@@ -1,0 +1,16 @@
+error[E2006]: `break` 不在循环中
+  --> <file>:3:5
+  |
+3 |     break
+  |     ^~~~~
+  |
+  = explanation:
+    `break` 用于跳出最内层的 `while`、`for` 或 `loop`。它被用在没有任何循环
+    包裹的位置，因此没有可跳出的目标。
+  = help:
+    把 `break` 移进循环，或改为从函数返回：
+      while true {
+        break
+      }
+
+因 1 个错误而中止

@@ -1,0 +1,17 @@
+error[E0002]: Unterminated string literal
+  --> <file>:3:14
+  |
+3 |     let _s = "oops
+  |              ^~~~~
+  |
+  = explanation:
+    A string literal was opened but never closed before the end of the line
+    (or the end of the file). Ordinary strings must finish on the line where
+    they start, because a newline terminates them.
+  = help:
+    Add the closing quote, or use a multi-line string when the text spans lines:
+      let a = "one line"
+      let b = """text that
+      spans two lines"""
+
+aborting due to 1 error(s)

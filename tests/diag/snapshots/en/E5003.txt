@@ -1,0 +1,21 @@
+error[E5003]: Duplicate import of `math`
+  --> <file>:3:1
+  |
+3 | import util::math
+  | ^~~~~~~~~~~~~~~~~
+  |
+  --> <file>:2:1
+  |
+2 | import util::math
+  | ^~~~~~~~~~~~~~~~~ imported here
+  |
+  = explanation:
+    The same module or name is imported more than once in the same file. The
+    second import would bind the same name twice.
+  = help:
+    Keep a single import, using an alias if two different spellings are needed:
+      import util::math as math
+      import util::text as text
+  = note: imported here (<file>:2:1)
+
+aborting due to 1 error(s)

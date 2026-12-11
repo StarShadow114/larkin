@@ -1,0 +1,14 @@
+warning[W0001]: Unused variable `unused`
+  --> <file>:3:5
+  |
+3 |     let unused = 1
+  |     ^~~~~~~~~~~~~~
+  |
+  = explanation:
+    The binding is never read after it is created. It may be a leftover from
+    refactoring, or a value that was meant to be used.
+  = help:
+    Remove the binding, or use it. Prefixing with an underscore silences the
+    warning when the value is intentionally discarded:
+      let _unused = compute()
+1 warning(s)

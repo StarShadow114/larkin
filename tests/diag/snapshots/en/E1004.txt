@@ -1,0 +1,16 @@
+error[E1004]: Expected a type, found `=`
+  --> <file>:3:13
+  |
+3 |     let _n: = 1
+  |             ^
+  |
+  = explanation:
+    A type annotation or a generic type argument was required, but the parser
+    found something that is not a type. Type names start with an uppercase
+    letter or are primitive keywords such as `Int`, `Str` or `Void`.
+  = help:
+    Write a type after the colon, or remove the annotation:
+      let n: Int = 1
+      let items: [Int] = [1, 2, 3]
+
+aborting due to 1 error(s)

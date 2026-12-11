@@ -1,0 +1,4 @@
+// E0003 invalid escape sequence: \q is not a supported escape.
+fn main() -> Void {
+    let _s = "a \q b"
+}

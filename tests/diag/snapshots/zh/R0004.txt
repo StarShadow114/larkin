@@ -1,0 +1,24 @@
+error[R0004]: 调用栈溢出
+  --> <file>:5:5
+  |
+5 |     down(n + 1)
+  |     ^
+  |
+  = explanation:
+    调用栈超过了深度上限，几乎总是由无界递归引起。虚拟机会报告把栈压过上限的那次
+    调用。
+  = help:
+    补上基准情况，或把递归改写为带显式状态的循环：
+      fn countdown(n: Int) -> Int {
+        if n == 0 { 0 } else { countdown(n - 1) }
+      }
+
+stack trace:
+  0  main::down at <file>:5:5
+  1  main::down at <file>:5:5
+  2  main::down at <file>:5:5
+  3  main::down at <file>:5:5
+  4  main::down at <file>:5:5
+  5  main::down at <file>:5:5
+  6  main::down at <file>:5:5
+  7  main::main at <file>:9:17

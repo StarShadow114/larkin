@@ -1,0 +1,16 @@
+error[E0610]: 缓存锁在 1 毫秒后超时（持有者 PID <pid>）
+  --> <project>/project.yml:1:1
+  |
+1 | name: case
+  | ^
+  |
+  = explanation:
+    另一个 Larkin 进程持有增量缓存锁，并且在 `incremental.lock_timeout_ms`
+    到期前没有释放。消息中给出了持有者进程号，便于区分“构建仍在进行”与“锁已过期”。
+  = help:
+    等待另一个构建结束。如果该进程已不存在，下次运行会自动清理锁；慢速机器上可以
+    调大超时时间：
+      incremental:
+        lock_timeout_ms: 20000
+
+因 1 个错误而中止

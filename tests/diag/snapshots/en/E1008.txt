@@ -1,0 +1,29 @@
+error[E1008]: Mismatched closing delimiter: expected `]`, found `)`
+  --> <file>:3:20
+  |
+3 |     let _xs = [1, 2)
+  |                    ^
+  |
+  = explanation:
+    A closing delimiter does not match the innermost open one. For example a
+    `)` closed a `[` or a `}` closed a `(`.
+  = help:
+    Replace the closing delimiter with the one named in the message:
+      let items = [1, 2, 3]
+      let total = (items[0] + items[1]) * 2
+
+error[E1009]: Multiple statements on one line need `;`
+  --> <file>:3:20
+  |
+3 |     let _xs = [1, 2)
+  |                    ^
+  |
+  = explanation:
+    Larkin's semicolons are optional at the end of a line: a newline ends a
+    statement. When two statements share a line they must be separated by `;`,
+    otherwise the parser cannot tell where the first one ends.
+  = help:
+    Insert a semicolon, or put each statement on its own line:
+      let a = 1; let b = 2
+
+aborting due to 2 error(s)

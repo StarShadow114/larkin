@@ -1,0 +1,9 @@
+// E2010 missing struct field: every field must be initialised.
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() -> Void {
+    let _p = Point { x: 1 }
+}

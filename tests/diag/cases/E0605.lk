@@ -1,0 +1,3 @@
+// @project.yml: name: case\noutput: ../build/app
+// E0605 invalid output path: the output must stay inside the project root.
+fn main() -> Void {}

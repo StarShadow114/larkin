@@ -1,0 +1,24 @@
+error[E3011]: Match arms have incompatible types: expected `Str`, found `Int`
+  --> <file>:4:17
+  |
+4 |     let _text = match n {
+  |                 ^~~~~~~~~
+5 |         0 => "zero"
+  | ^~~~~~~~~~~~~~~~~~~
+6 |         _ => 1
+  | ^~~~~~~~~~~~~~
+7 |     }
+  | ^~~~~
+  |
+  = explanation:
+    A `match` expression has a single result type, so every arm body must
+    produce that type. Arms that only perform side effects should end in `()` and
+    the match should be used as a statement.
+  = help:
+    Make all arm bodies agree:
+      let text = match n {
+        0 => "zero",
+        _ => "many",
+      }
+
+aborting due to 1 error(s)

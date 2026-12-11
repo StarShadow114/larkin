@@ -1,0 +1,19 @@
+error[E2009]: 未知的字段 `z`
+  --> <file>:8:17
+  |
+8 |     println(str(p.z))
+  |                 ^~~
+  |
+  = explanation:
+    访问结构体值时使用的字段名没有在结构体中声明。结构体字段在声明处固定，运行
+    时无法追加字段。
+  = help:
+    使用已声明的字段，或把该字段加入结构体：
+      struct Point {
+        x: Int,
+        y: Int,
+      }
+      let p = Point { x: 1, y: 2 }
+      println(str(p.x))
+
+因 1 个错误而中止

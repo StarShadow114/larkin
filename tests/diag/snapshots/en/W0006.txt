@@ -1,0 +1,15 @@
+warning[W0006]: `total` is deprecated
+  --> <file>:6:17
+  |
+6 |     println(str(total()))
+  |                 ^~~~~
+  |
+  = explanation:
+    The item carries a `@deprecated` attribute, which marks it as kept only for
+    compatibility. New code should use the replacement named in the attribute.
+  = help:
+    Call the replacement instead:
+      @deprecated("use compute_total instead")
+      fn total() -> Int { 0 }
+      let x = compute_total()
+1 warning(s)

@@ -1,0 +1,15 @@
+error[E3005]: 参数个数错误：期望 2 个
+  --> <file>:5:17
+  |
+5 |     println(str(add(1)))
+  |                 ^~~~~~
+  |
+  = explanation:
+    调用提供的参数个数与函数声明的参数个数不同。每个参数都必须传入；Larkin 不
+    支持默认参数。
+  = help:
+    严格按声明传入参数：
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+因 1 个错误而中止

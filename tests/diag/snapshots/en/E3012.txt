@@ -1,0 +1,23 @@
+error[E3012]: Non-exhaustive match
+  --> <file>:3:17
+  |
+3 |     let _text = match true {
+  |                 ^~~~~~~~~~~~
+4 |         false => "no"
+  | ^~~~~~~~~~~~~~~~~~~~~
+5 |     }
+  | ^~~~~
+  |
+  = explanation:
+    A `match` must handle every possible value of its subject type. The checker
+    reports a pattern that is not covered, such as a missing `nil` case or a
+    missing `_` fallback.
+  = help:
+    Add the missing pattern, or add a wildcard arm:
+      let text = match n {
+        0 => "zero",
+        1 => "one",
+        _ => "many",
+      }
+
+aborting due to 1 error(s)

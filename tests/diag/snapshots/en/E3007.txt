@@ -1,0 +1,15 @@
+error[E3007]: Value of type `Int` is not callable
+  --> <file>:4:5
+  |
+4 |     x()
+  |     ^
+  |
+  = explanation:
+    A call expression was applied to a value that is not a function. Only
+    functions, methods and values whose type is a function type can be called.
+  = help:
+    Call the function by name, or bind a function-typed value first:
+      fn double(n: Int) -> Int { n * 2 }
+      let result = double(3)
+
+aborting due to 1 error(s)

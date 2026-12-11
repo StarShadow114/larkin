@@ -1,0 +1,5 @@
+// R0002 index out of bounds: valid indices are 0..2 for a length-3 array.
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[3]))
+}

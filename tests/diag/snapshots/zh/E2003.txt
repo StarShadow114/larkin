@@ -1,0 +1,14 @@
+error[E2003]: 未定义的类型 `Point`
+  --> <file>:3:13
+  |
+3 |     let _p: Point = 1
+  |             ^~~~~
+  |
+  = explanation:
+    类型标注或泛型实参指向的类型既没有在当前模块中声明，也没有被导入。内置类型
+    必须严格写成 `Int`、`Float`、`Bool`、`Char`、`Str`、`Void` 和 `Any`。
+  = help:
+    正确拼写内置类型，或导入已声明的类型：
+      let n: Int = 1
+
+因 1 个错误而中止

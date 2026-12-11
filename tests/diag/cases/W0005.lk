@@ -1,0 +1,7 @@
+// W0005 shadowed variable: the second `x` hides the first one.
+fn main() -> Void {
+    let x = 1
+    println(str(x))
+    let x = 2
+    println(str(x))
+}

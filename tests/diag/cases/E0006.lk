@@ -1,0 +1,3 @@
+// E0006 unterminated block comment: the file ends before the closing */.
+/* this block comment never closes
+fn main() -> Void {}

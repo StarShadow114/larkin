@@ -1,0 +1,15 @@
+error[E3017]: `nil` requires an optional type, found `nil`
+  --> <file>:4:17
+  |
+4 |     println(str(nil))
+  |                 ^~~
+  |
+  = explanation:
+    `nil` represents the absent case of an optional type (`T?`). It cannot be
+    stored in a plain type, because then there would be no way to know statically
+    that the value may be absent.
+  = help:
+    Declare the type as optional:
+      let maybe: Int? = nil
+
+aborting due to 1 error(s)

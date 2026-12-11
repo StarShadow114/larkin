@@ -1,0 +1,17 @@
+error[E3016]: 泛型实参个数错误：期望 2 个
+  --> <file>:8:13
+  |
+8 |     let _p: Pair[Int]? = nil
+  |             ^~~~~~~~~
+  |
+  = explanation:
+    泛型类型或泛型函数传入的类型实参个数不对。泛型的参数个数由声明固定。
+  = help:
+    每个类型参数恰好传入一次：
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+      let p: Pair[Int, Str] = Pair { first: 1, second: "one" }
+
+因 1 个错误而中止

@@ -1,0 +1,2 @@
+// E1015 keyword used as an identifier: `match` is reserved.
+export fn match() -> Void {}

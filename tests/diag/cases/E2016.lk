@@ -1,0 +1,3 @@
+// @project.yml: name: case\nentry: src/main.lk
+// E2016 missing `fn main()`: the entry module defines only a helper.
+export fn helper() -> Int { 1 }

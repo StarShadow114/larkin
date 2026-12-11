@@ -1,0 +1,15 @@
+error[E3001]: 类型不匹配：期望 `Int`，实际为 `Str`
+  --> <file>:3:23
+  |
+3 |     let _count: Int = "three"
+  |                       ^~~~~~~
+  |
+  = explanation:
+    表达式产生的类型与上下文要求的类型不同。Larkin 在无关类型之间没有隐式转换，
+    因此值必须与目标类型完全一致。
+  = help:
+    产生期望的类型；在允许的情况下使用显式类型转换：
+      let n: Int = 1
+      let f: Float = n as Float
+
+因 1 个错误而中止

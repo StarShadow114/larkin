@@ -1,0 +1,6 @@
+// E1016 stray `else`: there is no preceding `if`.
+fn main() -> Void {
+    else {
+        println("stray")
+    }
+}

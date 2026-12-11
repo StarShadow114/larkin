@@ -1,0 +1,4 @@
+// Companion module for W0002: exported so the dependency itself is warning-free.
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}

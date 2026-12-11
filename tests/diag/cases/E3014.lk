@@ -1,0 +1,6 @@
+// E3014 reassignment type mismatch: `x` keeps its declared `Int` type.
+fn main() -> Void {
+    let mut x = 1
+    println(str(x))
+    x = "one"
+}

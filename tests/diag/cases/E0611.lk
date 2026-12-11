@@ -1,0 +1,3 @@
+// @project.yml: name: case\nthis line has no colon
+// E0611 YAML syntax error: a mapping entry must be `key: value`.
+fn main() -> Void {}

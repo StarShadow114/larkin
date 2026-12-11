@@ -1,0 +1,5 @@
+// E3008 not indexable: indexing is only defined for arrays, `Str` and tuples.
+fn main() -> Void {
+    let n: Int = 1
+    println(str(n[0]))
+}

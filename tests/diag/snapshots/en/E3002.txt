@@ -1,0 +1,17 @@
+error[E3002]: No implicit numeric conversion: expected `Int`, found `Float`
+  --> <file>:3:14
+  |
+3 |     let _n = 1 + 1.5
+  |              ^~~~~~~
+  |
+  = explanation:
+    `Int`, `Float`, `Char` and `Bool` are distinct types and never convert
+    implicitly. Mixing them in an assignment, argument or arithmetic expression
+    is an error even when the numeric value would fit.
+  = help:
+    Convert explicitly with `as`, and remember that the conversion may truncate:
+      let n = 3
+      let f = n as Float
+      let back = f as Int
+
+aborting due to 1 error(s)

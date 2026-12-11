@@ -1,0 +1,16 @@
+error[E3018]: Cannot unwrap a non-optional value of type `Int`
+  --> <file>:4:17
+  |
+4 |     println(str(x!))
+  |                 ^~
+  |
+  = explanation:
+    The postfix `!` unwraps an optional, failing at runtime when the value is
+    `nil`. Applying it to a value that is not optional is always a mistake.
+  = help:
+    Remove the `!`, or store the value as an optional first:
+      let x: Int? = 1
+      let y = x!
+      let z = 2
+
+aborting due to 1 error(s)

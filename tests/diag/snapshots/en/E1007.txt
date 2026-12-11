@@ -1,0 +1,18 @@
+error[E1007]: Unclosed delimiter `{`
+  --> <file>:2:19
+  |
+2 | fn main() -> Void {
+  |                   ^
+  |
+  = explanation:
+    A `(`, `[` or `{` was opened and the matching closing delimiter never
+    appeared. The parser reports the opening position, which is usually where
+    the missing delimiter belongs.
+  = help:
+    Close the delimiter. Brackets may span several lines, but every opener needs
+    a closer:
+      fn area(w: Int, h: Int) -> Int {
+        w * h
+      }
+
+aborting due to 1 error(s)

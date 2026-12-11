@@ -1,0 +1,10 @@
+// R0004 stack overflow: recursion without a base case.
+// The harness runs this case in-process with a lowered VM call depth so the
+// rendered stack trace stays small; see tests/diag/_runner.py.
+fn down(n: Int) -> Int {
+    down(n + 1)
+}
+
+fn main() -> Void {
+    println(str(down(0)))
+}

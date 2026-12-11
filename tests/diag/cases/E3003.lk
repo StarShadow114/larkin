@@ -1,0 +1,4 @@
+// E3003 unsupported operator: `-` is not defined for `Str`.
+fn main() -> Void {
+    let _n = "a" - "b"
+}

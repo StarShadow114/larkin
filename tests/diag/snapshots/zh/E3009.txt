@@ -1,0 +1,15 @@
+error[E3009]: 索引必须是 `Int`，实际为 `Str`
+  --> <file>:4:21
+  |
+4 |     let _first = xs["0"]
+  |                     ^~~
+  |
+  = explanation:
+    数组和字符串的索引是整数。像 `Float` 这样的其他数值类型即使数值是整数也不被
+    接受。
+  = help:
+    使用 `Int` 索引：
+      let items = [1, 2, 3]
+      let first = items[0]
+
+因 1 个错误而中止

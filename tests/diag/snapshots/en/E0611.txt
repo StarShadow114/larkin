@@ -1,0 +1,20 @@
+error[E0611]: Invalid YAML in <root> at line 2:1: expected `key: value` mapping entry
+  --> <project>/project.yml:2:1
+  |
+2 | this line has no colon
+  | ^
+  |
+  = explanation:
+    `project.yml` could not be parsed by Larkin's built-in YAML subset parser.
+    Common causes are tab indentation, missing colons, duplicate keys, flow
+    collections split across lines, anchors, aliases and tags. Single-line flow
+    collections such as `{a: 1}` or `[1, 2]` are supported; the parser rejects
+    only their multi-line form and the other advanced YAML features.
+  = help:
+    Use spaces for indentation, and keep a flow collection on one line or use
+    block style:
+      dependencies:
+        util:
+          path: ../util
+
+aborting due to 1 error(s)

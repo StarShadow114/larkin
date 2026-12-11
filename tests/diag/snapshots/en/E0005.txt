@@ -1,0 +1,17 @@
+error[E0005]: Malformed numeric literal
+  --> <file>:3:14
+  |
+3 |     let _n = 1__000
+  |              ^~~~~~
+  |
+  = explanation:
+    A numeric literal could not be decoded. Typical causes are misplaced digit
+    separators (`1__000`, a trailing `_`), a base prefix without digits (`0x`)
+    or a malformed exponent.
+  = help:
+    Digit separators must sit between digits:
+      let good = 1_000_000
+      let hex = 0xDEAD_BEEF
+      let bin = 0b1010_0001
+
+aborting due to 1 error(s)

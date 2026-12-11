@@ -1,0 +1,4 @@
+// Companion module for E5002/E5003/W0002: one exported function.
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}

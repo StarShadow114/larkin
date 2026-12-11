@@ -1,0 +1,14 @@
+error[E0605]: Invalid output path `output`
+  --> <project>/project.yml:2:1
+  |
+2 | output: ../build/app
+  | ^
+  |
+  = explanation:
+    The `output` path cannot be used: it may be empty, name an existing
+    directory, or point somewhere the compiler cannot create a file.
+  = help:
+    Give a file path, ideally below the build directory:
+      output: build/my-app
+
+aborting due to 1 error(s)

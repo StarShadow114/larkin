@@ -1,0 +1,15 @@
+error[E3008]: Value of type `Int` cannot be indexed
+  --> <file>:4:17
+  |
+4 |     println(str(n[0]))
+  |                 ^~~~
+  |
+  = explanation:
+    Indexing is defined for arrays, `Str` and tuples only. Indexing another type
+    such as `Int` or a struct is an error.
+  = help:
+    Index only indexable values:
+      let items = [1, 2, 3]
+      let first = items[0]
+
+aborting due to 1 error(s)

@@ -1,0 +1,8 @@
+// E2011 duplicate struct field: `x` is initialised twice.
+struct Point {
+    x: Int,
+}
+
+fn main() -> Void {
+    let _p = Point { x: 1, x: 2 }
+}

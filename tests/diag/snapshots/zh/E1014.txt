@@ -1,0 +1,15 @@
+error[E1014]: 无效的编译器指令 `cfg`
+  --> <file>:2:23
+  |
+2 | #cfg(target: "linux", linux)
+  |                       ^~~~~
+  |
+  = explanation:
+    编译器指令必须写成 `#name(key: value, ...)`，使用具名参数，并放在它控制的
+    声明之前。当前唯一生效的条件是 `#cfg(target: "...")`。
+  = help:
+    使用文档规定的形式：把指令 `#cfg(target: "linux")` 单独写在一行，紧挨着它
+    所控制的声明：
+      fn platform() -> Str { "linux" }
+
+因 1 个错误而中止

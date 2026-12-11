@@ -1,0 +1,18 @@
+error[E0611]: YAML 语法错误：<root> 第 2 行第 1 列：expected `key: value` mapping entry
+  --> <project>/project.yml:2:1
+  |
+2 | this line has no colon
+  | ^
+  |
+  = explanation:
+    `project.yml` 无法被 Larkin 内置的 YAML 子集解析器解析。常见原因是用制表符
+    缩进、缺少冒号、重复键、跨多行的流式集合，以及锚点、别名和标签。单行流式集合
+    （如 `{a: 1}`、`[1, 2]`）是受支持的，解析器只拒绝其跨多行写法以及其他高级
+    YAML 特性。
+  = help:
+    用空格缩进；流式集合保持在一行内，或改用块式写法：
+      dependencies:
+        util:
+          path: ../util
+
+因 1 个错误而中止

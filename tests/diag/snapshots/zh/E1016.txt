@@ -1,0 +1,18 @@
+error[E1016]: `else` 没有对应的 `if`
+  --> <file>:3:5
+  |
+3 |     else {
+  |     ^~~~
+  |
+  = explanation:
+    `else` 块必须紧跟在 `if` 或 `else if` 块之后。解析器在没有任何 `if` 正在
+    进行的位置遇到了 `else`。
+  = help:
+    把 `else` 接到 `if` 上，或者删除它：
+      if ready {
+        start()
+      } else {
+        wait()
+      }
+
+因 1 个错误而中止

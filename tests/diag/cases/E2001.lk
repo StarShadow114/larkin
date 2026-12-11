@@ -1,0 +1,4 @@
+// E2001 undefined variable: `count` is never declared.
+fn main() -> Void {
+    println(str(count))
+}

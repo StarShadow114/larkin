@@ -1,0 +1,14 @@
+warning[W0002]: Unused import `math`
+  --> <file>:2:1
+  |
+2 | import util::math
+  | ^~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    An imported module or name is never referenced in this file. Unused imports
+    slow compilation slightly and suggest the code drifted from the imports.
+  = help:
+    Delete the import, or use the imported name:
+      import util::math
+      let x = math::abs(-1)
+1 warning(s)

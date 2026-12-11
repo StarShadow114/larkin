@@ -1,0 +1,13 @@
+warning[W0004]: Unnecessary `mut` on `total`
+  --> <file>:3:5
+  |
+3 |     let mut total = 0
+  |     ^~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The binding is declared mutable but never assigned after initialisation.
+    Immutability documents intent and lets the compiler catch accidental writes.
+  = help:
+    Drop `mut`:
+      let total = 0
+1 warning(s)

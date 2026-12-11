@@ -1,0 +1,14 @@
+error[E2017]: `self` used outside a method
+  --> <file>:2:28
+  |
+2 | export fn total() -> Int { self.x }
+  |                            ^~~~
+  |
+  = explanation:
+    `self` refers to the receiver of a method and is only bound inside methods
+    declared in `impl` or `trait` blocks. A plain function has no receiver.
+  = help:
+    Use a normal parameter, or move the function into an `impl` block:
+      fn total(p: Point) -> Int { p.x + p.y }
+
+aborting due to 1 error(s)

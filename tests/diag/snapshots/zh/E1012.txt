@@ -1,0 +1,17 @@
+error[E1012]: 无效的泛型参数列表
+  --> <file>:2:16
+  |
+2 | export fn f[T, T](value: T) -> T { value }
+  |                ^
+  |
+  = explanation:
+    泛型参数列表不能为空，其中的名字必须唯一，并且只能是普通的参数名，例如
+    `[T, U]`。重复项或非名字项都会被拒绝。
+  = help:
+    每个类型参数只列一次：
+      struct Pair[A, B] {
+        first: A,
+        second: B,
+      }
+
+因 1 个错误而中止

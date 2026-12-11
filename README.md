@@ -167,6 +167,17 @@ python3 -m unittest discover -s tests/concurrency -t . -v
 python3 benchmarks/bench.py --runs 3     # compile + VM timings
 ```
 
+## Packaging the delivery
+
+```bash
+./tools/package.sh                 # -> /sdcard/Download/DSH-Go/larkin-<version>.zip
+./tools/package.sh /tmp/out        # custom destination
+```
+
+The archive contains the complete repository **including `.git`** (requested
+for delivery) and excludes only build outputs, incremental caches and
+`__pycache__`. Inspect it with `unzip -l larkin-0.1.0.zip | head`.
+
 ## Engineering conventions
 
 * Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`).

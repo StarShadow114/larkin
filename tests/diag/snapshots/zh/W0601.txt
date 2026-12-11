@@ -1,0 +1,14 @@
+warning[W0601]: project.yml 中存在未知字段 `comppiler`
+  --> <project>/project.yml:2:1
+  |
+2 | comppiler:
+  | ^
+  |
+  = explanation:
+    配置里含有 Larkin 不认识的字段。它会被忽略，通常是因为拼写错误，或该字段属于
+    更新版本的编译器。
+  = help:
+    对照 docs/project-config.md 检查拼写：
+      compiler:
+        warnings_as_errors: false
+1 个警告

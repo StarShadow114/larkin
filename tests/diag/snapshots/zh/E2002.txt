@@ -1,0 +1,15 @@
+error[E2002]: 未定义的函数 `greet`
+  --> <file>:3:5
+  |
+3 |     greet()
+  |     ^~~~~
+  |
+  = explanation:
+    调用指向的函数既没有在当前模块中声明，也没有被导入。方法必须通过接收者调用
+    （`value.method()`），不能当作普通函数调用。
+  = help:
+    声明该函数、导入它，或用模块名限定：
+      import util::math
+      let x = math::abs(-3)
+
+因 1 个错误而中止

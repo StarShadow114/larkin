@@ -1,0 +1,20 @@
+error[E2016]: 缺少 `fn main()`
+  --> <project>/src/main.lk:1:48
+  |
+1 | // @project.yml: name: case\nentry: src/main.lk
+  |                                                ^
+2 | // E2016 missing `fn main()`: the entry module defines only a helper.
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 | export fn helper() -> Int { 1 }
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    程序的入口模块必须定义 `fn main() -> Void`。该模块被当作入口点编译，却没有
+    找到 `main` 函数。
+  = help:
+    在入口模块中添加入口函数：
+      fn main() -> Void {
+        println("hello")
+      }
+
+因 1 个错误而中止

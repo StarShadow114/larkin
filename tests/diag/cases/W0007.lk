@@ -1,0 +1,6 @@
+// W0007 unused private function: `helper` is never called.
+fn helper() -> Int { 1 }
+
+fn main() -> Void {
+    println("done")
+}

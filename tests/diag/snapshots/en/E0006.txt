@@ -1,0 +1,18 @@
+error[E0006]: Unterminated block comment
+  --> <file>:2:1
+  |
+2 | /* this block comment never closes
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 | fn main() -> Void {}
+  | ^~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    A block comment was opened with `/*` and the end of the file was reached
+    before the matching `*/`. Block comments nest in Larkin, so every `/*`
+    needs its own `*/`.
+  = help:
+    Close every nested comment:
+      /* outer /* inner */ still a comment */
+      let x = 1
+
+aborting due to 1 error(s)

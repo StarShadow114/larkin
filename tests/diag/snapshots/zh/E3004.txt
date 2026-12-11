@@ -1,0 +1,16 @@
+error[E3004]: 条件必须是 `Bool`，实际为 `Int`
+  --> <file>:3:8
+  |
+3 |     if 1 {
+  |        ^
+  |
+  = explanation:
+    `if`、`while` 以及 match 守卫都会判断一个条件，条件必须是 `Bool`。与某些
+    语言不同，整数或非空字符串不会被当作真值。
+  = help:
+    写出明确的比较：
+      if count > 0 {
+        println("正数")
+      }
+
+因 1 个错误而中止

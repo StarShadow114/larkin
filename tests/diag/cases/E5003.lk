@@ -1,0 +1,7 @@
+// E5003 duplicate import: the same module is imported twice.
+import util::math
+import util::math
+
+fn main() -> Void {
+    println(str(math::abs(-1)))
+}

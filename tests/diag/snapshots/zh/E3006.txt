@@ -1,0 +1,15 @@
+error[E3006]: 参数类型不匹配：期望 `Int`，实际为 `Str`
+  --> <file>:5:24
+  |
+5 |     println(str(add(1, "two")))
+  |                        ^~~~~
+  |
+  = explanation:
+    该位置上的参数类型与对应的形参类型不同。参数按位置匹配，因此除了检查类型，也
+    要检查参数顺序。
+  = help:
+    转换该值，或传入期望的类型：
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+因 1 个错误而中止

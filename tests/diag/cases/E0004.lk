@@ -1,0 +1,4 @@
+// E0004 invalid character literal: a character literal holds exactly one char.
+fn main() -> Void {
+    let _c = 'ab'
+}

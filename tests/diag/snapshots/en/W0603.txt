@@ -1,0 +1,15 @@
+warning[W0603]: Unknown compiler directive `feature`
+  --> <file>:2:1
+  |
+2 | #feature(experimental: true)
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The directive is parsed but has no effect in this compiler. Only
+    `#cfg(target: "...")` is active; other directives are preserved and reported
+    as a warning rather than failing the build.
+  = help:
+    Use the supported directive `#cfg(target: "linux")`, or delete the unknown
+    one, then rebuild:
+      fn platform() -> Str { "linux" }
+1 warning(s)

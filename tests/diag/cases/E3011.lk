@@ -1,0 +1,8 @@
+// E3011 match arms have incompatible types.
+fn main() -> Void {
+    let n = 1
+    let _text = match n {
+        0 => "zero"
+        _ => 1
+    }
+}

@@ -1,0 +1,16 @@
+error[E3006]: Argument type mismatch: expected `Int`, found `Str`
+  --> <file>:5:24
+  |
+5 |     println(str(add(1, "two")))
+  |                        ^~~~~
+  |
+  = explanation:
+    The argument in this position has a different type than the corresponding
+    parameter. Arguments are matched by position, so check the parameter order
+    as well as the type.
+  = help:
+    Convert the value or pass the expected type:
+      fn add(a: Int, b: Int) -> Int { a + b }
+      let sum = add(1, 2)
+
+aborting due to 1 error(s)

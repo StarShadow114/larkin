@@ -1,0 +1,2 @@
+// E2017 `self` used outside a method: a plain function has no receiver.
+export fn total() -> Int { self.x }

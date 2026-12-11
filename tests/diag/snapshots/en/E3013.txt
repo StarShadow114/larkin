@@ -1,0 +1,30 @@
+error[E3013]: Type annotation required
+  --> <file>:2:13
+  |
+2 | export fn f(x) -> Void {}
+  |             ^
+  |
+  = explanation:
+    The checker cannot infer the type of this expression from its context. This
+    happens with generic functions whose type parameters appear only in the
+    return type, and with empty collections.
+  = help:
+    Annotate the binding or the call:
+      fn make[T]() -> T { panic("not built") }
+      let value: Int = make()
+
+warning[W0008]: Unused parameter `x`
+  --> <file>:2:13
+  |
+2 | export fn f(x) -> Void {}
+  |             ^
+  |
+  = explanation:
+    The parameter is declared but never read in the function body. This often
+    signals a forgotten implementation or an outdated signature.
+  = help:
+    Remove the parameter, or rename it with a leading underscore when it is
+    intentionally unused:
+      fn on_event(_event: Int) -> Void {}
+
+aborting due to 1 error(s)  1 warning(s)

@@ -1,0 +1,6 @@
+// E3020 trait used as a type: Larkin has static dispatch and no trait objects.
+trait Shape {
+    fn area(self) -> Int
+}
+
+export fn total(s: Shape) -> Int { s.area() }

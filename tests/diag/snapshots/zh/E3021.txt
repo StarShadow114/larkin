@@ -1,0 +1,15 @@
+error[E3021]: `main::Color` 不是结构体
+  --> <file>:7:14
+  |
+7 |     let _c = Color { value: 1 }
+  |              ^~~~~
+  |
+  = explanation:
+    结构体字面量使用了枚举、原生类型或特质的名字。结构体字面量只对结构体声明
+    存在。
+  = help:
+    使用结构体类型，或通过变体构造枚举：
+      let p = Point { x: 1, y: 2 }
+      let c = Color::Red
+
+因 1 个错误而中止

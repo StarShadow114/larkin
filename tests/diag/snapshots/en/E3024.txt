@@ -1,0 +1,18 @@
+error[E3024]: Pattern type mismatch: expected `Int`, found `Str`
+  --> <file>:5:9
+  |
+5 |         "one" => "a string arm"
+  |         ^~~~~
+  |
+  = explanation:
+    The pattern can never match the subject's type, for example matching a string
+    literal against an `Int`. Such an arm would be dead code.
+  = help:
+    Match the subject's type, or change the subject:
+      let n = 1
+      let text = match n {
+        1 => "one",
+        _ => "other",
+      }
+
+aborting due to 1 error(s)

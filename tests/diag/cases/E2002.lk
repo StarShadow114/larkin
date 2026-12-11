@@ -1,0 +1,4 @@
+// E2002 undefined function: `greet` is neither declared nor imported.
+fn main() -> Void {
+    greet()
+}

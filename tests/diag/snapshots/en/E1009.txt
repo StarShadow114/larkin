@@ -1,0 +1,15 @@
+error[E1009]: Multiple statements on one line need `;`
+  --> <file>:3:16
+  |
+3 |     let _a = 1 let _b = 2
+  |                ^~~
+  |
+  = explanation:
+    Larkin's semicolons are optional at the end of a line: a newline ends a
+    statement. When two statements share a line they must be separated by `;`,
+    otherwise the parser cannot tell where the first one ends.
+  = help:
+    Insert a semicolon, or put each statement on its own line:
+      let a = 1; let b = 2
+
+aborting due to 1 error(s)

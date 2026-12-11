@@ -1,0 +1,34 @@
+error[E1005]: Expected a pattern, found `=>`
+  --> <file>:5:9
+  |
+5 |         => 1,
+  |         ^~
+  |
+  = explanation:
+    A match arm needs a pattern before `=>`. Patterns are `_`, a binding name,
+    a literal, a range such as `1..9`, a variant such as `Some(x)`, a tuple
+    pattern, or `nil`.
+  = help:
+    Add a pattern on the left of `=>`:
+      match n {
+        0 => "zero"
+        1..9 => "digit"
+        _ => "many"
+      }
+
+error[E1001]: Expected `=>`, found integer literal `1`
+  --> <file>:5:12
+  |
+5 |         => 1,
+  |            ^
+  |
+  = explanation:
+    The parser needed a particular token to continue the current construct but
+    found something else. The note on the following line usually points at the
+    construct that is incomplete.
+  = help:
+    Add the missing token or remove the unexpected one. A common example is a
+    missing `)` in a parameter list:
+      fn add(a: Int, b: Int) -> Int { a + b }
+
+aborting due to 2 error(s)

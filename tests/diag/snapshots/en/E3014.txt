@@ -1,0 +1,16 @@
+error[E3014]: Reassignment type mismatch: expected `Int`, found `Str`
+  --> <file>:5:9
+  |
+5 |     x = "one"
+  |         ^~~~~
+  |
+  = explanation:
+    A mutable binding keeps the type it was declared with. Assigning a value of
+    another type would change the variable's type midway through the program,
+    which the checker forbids.
+  = help:
+    Assign a value of the original type, or declare a new binding:
+      let mut x = 1
+      x = 2
+
+aborting due to 1 error(s)

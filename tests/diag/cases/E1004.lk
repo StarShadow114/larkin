@@ -1,0 +1,4 @@
+// E1004 expected type: a type annotation needs a type after the colon.
+fn main() -> Void {
+    let _n: = 1
+}

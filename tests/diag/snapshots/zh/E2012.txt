@@ -1,0 +1,19 @@
+error[E2012]: 未知的枚举变体 `Blue`
+  --> <file>:8:14
+  |
+8 |     let _c = Color::Blue
+  |              ^~~~~~~~~~~
+  |
+  = explanation:
+    该变体不属于正在构造或匹配的枚举。变体名属于其所在的枚举，因此另一个枚举中
+    同名的变体不会被接受。
+  = help:
+    使用已声明的变体；需要明确所属枚举时加上限定：
+      enum Color {
+        Red,
+        Green,
+        Blue,
+      }
+      let c = Color::Red
+
+因 1 个错误而中止

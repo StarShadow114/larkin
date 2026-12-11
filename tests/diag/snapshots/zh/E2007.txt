@@ -1,0 +1,15 @@
+error[E2007]: `continue` 不在循环中
+  --> <file>:3:5
+  |
+3 |     continue
+  |     ^~~~~~~~
+  |
+  = explanation:
+    `continue` 用于跳到最内层循环的下一次迭代。它被用在没有任何循环包裹的位置。
+  = help:
+    把 `continue` 移进循环体：
+      for i in 0..10 {
+        continue
+      }
+
+因 1 个错误而中止

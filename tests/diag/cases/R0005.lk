@@ -1,0 +1,4 @@
+// R0005 assertion failed: `2 + 2 == 5` is false.
+fn main() -> Void {
+    assert(2 + 2 == 5, "arithmetic is broken")
+}

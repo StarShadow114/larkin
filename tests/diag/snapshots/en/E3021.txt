@@ -1,0 +1,15 @@
+error[E3021]: `main::Color` is not a struct
+  --> <file>:7:14
+  |
+7 |     let _c = Color { value: 1 }
+  |              ^~~~~
+  |
+  = explanation:
+    A struct literal was written with the name of an enum, a primitive or a
+    trait. Struct literals only exist for struct declarations.
+  = help:
+    Use a struct type, or construct the enum with a variant:
+      let p = Point { x: 1, y: 2 }
+      let c = Color::Red
+
+aborting due to 1 error(s)

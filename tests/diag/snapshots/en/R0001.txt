@@ -1,0 +1,19 @@
+error[R0001]: Unwrapped `nil` optional
+  --> <file>:4:17
+  |
+4 |     println(str(maybe!))
+  |                 ^
+  |
+  = explanation:
+    The `!` operator was applied to an optional whose value is `nil`. Unwrapping
+    an absent value has no result, so the VM stops the program with a runtime
+    error and a stack trace.
+  = help:
+    Check for `nil` with `match` before unwrapping, or provide a fallback:
+      let value = match maybe {
+        nil => 0,
+        n => n,
+      }
+
+stack trace:
+  0  main::main at <file>:4:17

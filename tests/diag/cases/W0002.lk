@@ -1,0 +1,6 @@
+// W0002 unused import: `util::math` is imported but never referenced.
+import util::math
+
+fn main() -> Void {
+    println("done")
+}

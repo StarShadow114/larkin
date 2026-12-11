@@ -218,6 +218,8 @@ def _run_cli(
         env=_environment(),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=180,
     )
     return completed.stdout, completed.stderr, completed.returncode
@@ -307,6 +309,8 @@ def normalise(text: str, spec: CaseSpec, project_dir: Path) -> str:
     else:
         text = text.replace(str(project_dir / "main.lk"), "<file>")
         text = text.replace(str(project_dir), "<tmp>")
+    # Cache diagnostics name the owning process; PIDs differ between runs.
+    text = re.sub(r"PID +[0-9]+", "PID <pid>", text)
     lines = [line.rstrip() for line in text.split("\n")]
     return "\n".join(lines).strip("\n") + "\n"
 

@@ -1,0 +1,22 @@
+warning[W0005]: Variable `x` shadows an earlier binding
+  --> <file>:5:5
+  |
+5 |     let x = 2
+  |     ^~~~~~~~~
+  |
+  --> <file>:3:5
+  |
+3 |     let x = 1
+  |     ^~~~~~~~~ defined here
+  |
+  = explanation:
+    A new binding reuses a name that is already visible in an enclosing scope.
+    The outer value becomes unreachable for the rest of the block, which is a
+    frequent source of confusion.
+  = help:
+    Use a different name, or assign to the existing binding when that is the
+    intent:
+      let mut count = 1
+      count = count + 1
+  = note: defined here (<file>:3:5)
+1 warning(s)

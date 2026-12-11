@@ -1,0 +1,13 @@
+warning[W0603]: 未知的编译器指令 `feature`
+  --> <file>:2:1
+  |
+2 | #feature(experimental: true)
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    指令能被解析，但在当前编译器中没有任何作用。只有 `#cfg(target: "...")` 是
+    生效的；其他指令会被保留并报告为警告，而不是让构建失败。
+  = help:
+    改用受支持的指令 `#cfg(target: "linux")`，或删除未知指令，然后重新构建：
+      fn platform() -> Str { "linux" }
+1 个警告

@@ -1,0 +1,5 @@
+// E3009 index must be `Int`: a `Str` index is not accepted.
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    let _first = xs["0"]
+}

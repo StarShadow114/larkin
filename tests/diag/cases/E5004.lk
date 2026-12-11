@@ -1,0 +1,6 @@
+// E5004 circular import: `main` imports `util::a` and `util::a` imports `main`.
+import util::a
+
+fn main() -> Void {
+    println(str(a::ping()))
+}

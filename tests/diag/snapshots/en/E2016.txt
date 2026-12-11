@@ -1,0 +1,20 @@
+error[E2016]: Missing `fn main()`
+  --> <project>/src/main.lk:1:48
+  |
+1 | // @project.yml: name: case\nentry: src/main.lk
+  |                                                ^
+2 | // E2016 missing `fn main()`: the entry module defines only a helper.
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+3 | export fn helper() -> Int { 1 }
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The program's entry module must define `fn main() -> Void`. The module was
+    compiled as the entry point but no `main` function was found.
+  = help:
+    Add the entry point to the entry module:
+      fn main() -> Void {
+        println("hello")
+      }
+
+aborting due to 1 error(s)

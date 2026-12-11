@@ -1,0 +1,9 @@
+error[E0601]: 在 `<project>/project.yml` 找不到 `project.yml`
+  = explanation:
+    指定的目录中没有 `project.yml`，Larkin 无法确定要构建的源码树和入口文件。
+    通常只要在项目目录内运行命令即可。
+  = help:
+    用 `larkin new NAME` 创建项目，或把命令指向项目根目录：
+      larkin build path/to/project
+
+因 1 个错误而中止
