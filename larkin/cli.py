@@ -88,8 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     fmt = subparsers.add_parser("fmt", parents=[common],
                                 help="format Larkin source files")
-    fmt.add_argument("path", nargs="?", default=".",
-                     help="file or directory to format")
+    fmt.add_argument("path", nargs="+", default=["."],
+                     help="files or directories to format")
     fmt.add_argument("--check", action="store_true",
                      help="exit 1 if any file would change; do not write")
     fmt.add_argument("--write", action="store_true",
@@ -313,35 +313,41 @@ def _cmd_fmt(args: argparse.Namespace) -> int:
     from . import fmt as fmt_mod
     from . import project as project_mod
 
-    target = _target(args)
+    raw_targets = _arg(args, "path", ["."])
+    if isinstance(raw_targets, str):
+        raw_targets = [raw_targets]
+    targets = [Path(item).expanduser() for item in raw_targets]
     bag = DiagnosticBag()
     from . import project as project_mod
 
-    if target.is_dir():
-        config = _load_config(target, bag)
-    else:
-        root = project_mod.find_project(target.parent)
-        config = (
-            project_mod.load_project(root, bag)
-            if root is not None
-            else project_mod.default_config(target.parent)
-        )
+    missing = [target for target in targets if not target.exists()]
+    if missing:
+        for target in missing:
+            print(f"error: path not found: {target}", file=sys.stderr)
+        return 1
+    dir_targets = [target for target in targets if target.is_dir()]
+    anchor = dir_targets[0] if dir_targets else targets[0].parent
+    root = project_mod.find_project(anchor)
+    config = (
+        project_mod.load_project(root, bag)
+        if root is not None
+        else project_mod.default_config(anchor)
+    )
     i18n = _make_i18n(_arg(args, "lang"), config)
     renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
     options = config.format
-    if target.is_file():
-        files = [target]
-    elif target.is_dir():
-        files = [
-            path
-            for path in sorted(target.rglob("*.lk"))
-            if ".larkin-cache" not in path.parts
-            and "build" not in path.parts
-            and ".git" not in path.parts
-        ]
-    else:
-        print(f"error: path not found: {target}", file=sys.stderr)
-        return 1
+    files: list[Path] = []
+    for target in targets:
+        if target.is_file():
+            files.append(target)
+        else:
+            files.extend(
+                path
+                for path in sorted(target.rglob("*.lk"))
+                if ".larkin-cache" not in path.parts
+                and "build" not in path.parts
+                and ".git" not in path.parts
+            )
     changed: list[Path] = []
     lexical_errors = False
     for path in files:

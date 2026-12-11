@@ -15,6 +15,10 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 * `E4xxx` is **reserved for a future borrow checker and not implemented**; Larkin
   has no borrow checker, and unary `&` / `*` are rejected as unsupported
   (**E3027**).
+* Codes are never removed; a small number are reserved for planned functionality
+  and marked as not reachable in v0.1. Such codes keep their catalog row and are
+  documented honestly instead of showing a trigger that actually produces a
+  different diagnostic.
 
 ## 1. Complete code table
 
@@ -523,7 +527,14 @@ fn main() -> Void {
 
 ### E2008 · `return` outside of a function
 
+**Reserved — not reachable in v0.1.** All functions have bodies and the grammar
+has no module-level statements, so a top-level `return` is rejected by the parser
+as a syntax error (**E1002**/**E1001**) before this semantic check could run. The
+code is kept for a future scripting mode; the correct fix for the sample below is
+to put the statement in a function.
+
 ```larkin
+// NOT a trigger in v0.1: this is a parse error (E1001/E1002), not E2008
 return 1
 ```
 
@@ -593,14 +604,21 @@ fn main() -> Void {
 
 ### E2013 · private item
 
+The item exists in the imported module but is not exported. Both import forms
+report this code: `import { hidden } from util::helpers` and
+`import util::helpers::hidden`.
+
 ```larkin
-// src/util.lk
-fn helper() -> Int { 1 }
+// src/util/helpers.lk
+fn hidden() -> Int { 1 }
+
+// src/main.lk
+import { hidden } from util::helpers
 ```
 
 ```larkin
-// src/util.lk
-export fn helper() -> Int { 1 }
+// src/util/helpers.lk
+export fn hidden() -> Int { 1 }
 ```
 
 ### E2014 · duplicate parameter
@@ -1130,7 +1148,13 @@ src/util/b.lk      import util::model
 
 ### E5005 · invalid module path
 
+**Reserved — not reachable in v0.1.** Import paths are identifier sequences and
+are validated by the parser, so `import ::util` is rejected as a parse error
+(**E1002**), not as E5005. The code is reserved for a future path-based import
+form; module paths written today must be relative `a::b` identifier chains.
+
 ```larkin
+// NOT a trigger in v0.1: this is a parse error (E1002)
 import ::util
 ```
 
@@ -1140,13 +1164,14 @@ import util::math
 
 ### E5006 · ambiguous import
 
-```larkin
-import a::value
-import b::value
+**Reserved — not reachable in v0.1.** Every import is module-qualified, so two
+imports cannot bind the same unqualified name the way the code describes;
+duplicate local import names are reported as **E5003** instead. The code is kept
+for a future unqualified or glob-like import form.
 
-fn main() -> Void {
-    println(str(value))
-}
+```text
+// not reachable in v0.1: imports are module-qualified
+// a duplicated local name is diagnosed as E5003, not E5006
 ```
 
 ```larkin
@@ -1160,17 +1185,20 @@ fn main() -> Void {
 
 ### E5007 · cannot import private item
 
-```larkin
-// src/util.lk
-fn helper() -> Int { 1 }
+**Reserved — not reachable in v0.1; private imports are diagnosed as E2013.** Importing an item that is
+not exported is currently reported as **E2013** (`<name>` is private), for both
+`import { hidden } from util::helpers` and `import util::helpers::hidden`.
+E5007 is kept for a future, more specific diagnostic and is not emitted by the
+v0.1 compiler.
 
-// src/main.lk
-import util::helper
+```larkin
+// reports E2013, not E5007
+import { hidden } from util::helpers
 ```
 
 ```larkin
-// src/util.lk
-export fn helper() -> Int { 1 }
+// src/util/helpers.lk
+export fn hidden() -> Int { 1 }
 ```
 
 ## 7. Configuration and cache errors (E06xx)
@@ -1276,7 +1304,8 @@ fn main() -> Void {
 ### W0002 · unused import
 
 ```larkin
-import util::math
+// src/main.lk
+import { visible } from util::helpers
 
 fn main() -> Void {
     println("done")
@@ -1284,10 +1313,11 @@ fn main() -> Void {
 ```
 
 ```larkin
-import util::math
+// src/main.lk
+import { visible } from util::helpers
 
 fn main() -> Void {
-    println(str(math::abs(-1)))
+    println(str(visible()))
 }
 ```
 

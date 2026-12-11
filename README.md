@@ -136,23 +136,35 @@ ci/                   one-command CI entry point
 project.yml           repository-root Larkin project (examples/hello)
 ```
 
-## Testing
+## Quality gates
 
-One command runs everything (unit, integration, diagnostic snapshots in both
-languages, incremental invalidation, multi-process locking):
+One command runs everything — byte-compilation, message-table coverage,
+bilingual documentation checks, formatter check, unit/integration/diagnostic
+snapshot/incremental/concurrency suites and the example conformance runner:
 
 ```bash
 ./ci/run-tests.sh
 ```
 
+Individual gates (all must pass before a change is merged):
+
+```bash
+python3 -m py_compile larkin/*.py        # compiler byte-compiles
+python3 ci/check-messages.py             # 105 codes present in en + zh
+python3 tools/check-docs.py              # 24 docs, symmetric, links, codes
+./bin/larkin fmt --check .               # formatting is canonical
+python3 tests/run_examples.py            # 10 example projects, byte-exact output
+```
+
 Individual suites:
 
 ```bash
-python3 -m unittest discover -s tests/unit -v
-python3 -m unittest discover -s tests/integration -v
-python3 -m unittest discover -s tests/diag -v
-python3 -m unittest discover -s tests/incremental -v
-python3 -m unittest discover -s tests/concurrency -v
+python3 -m unittest discover -s tests/unit -t . -v
+python3 -m unittest discover -s tests/integration -t . -v
+python3 -m unittest discover -s tests/diag -t . -v
+python3 -m unittest discover -s tests/incremental -t . -v
+python3 -m unittest discover -s tests/concurrency -t . -v
+python3 benchmarks/bench.py --runs 3     # compile + VM timings
 ```
 
 ## Engineering conventions

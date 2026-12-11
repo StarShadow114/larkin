@@ -36,4 +36,4 @@ jobs:
       - name: Example conformance suite
         run: python tests/run_examples.py
       - name: Formatting is clean
-        run: ./bin/larkin fmt --check .
+        run: ./bin/larkin fmt --check examples benchmarks

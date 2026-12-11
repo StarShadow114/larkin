@@ -1,7 +1,7 @@
-/// Benchmark: sum the integers 0..999999 (1e6 iterations).
+/// Benchmark: sum the integers 0..299999 (300,000 iterations).
 fn main() -> Void {
     let mut total = 0
-    for i in 0..1000000 {
+    for i in 0..300000 {
         total = total + i
     }
     println("sum = " + str(total))

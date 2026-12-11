@@ -26,14 +26,14 @@ python3 benchmarks/bench.py --only fib   # one benchmark
   start-up and measures the VM itself.
 
 The **best** of the repetitions is reported. Numbers are machine dependent;
-the table below is a template to fill in on the machine being measured.
+the table below was produced on the reference machine.
 
 ## The programs
 
 | Directory | What it measures | Expected output |
 |---|---|---|
 | `fib/` | Recursive `fib(25)` (242,785 calls) -- call overhead and integer arithmetic | `fib(25) = 75025` |
-| `loop-sum/` | `for i in 0..1_000_000` -- range iteration and accumulator updates | `sum = 499999500000` |
+| `loop-sum/` | `for i in 0..300_000` -- range iteration and accumulator updates | `sum = 44999850000` |
 | `array-push/` | `push`/`len`/index over a 100,000 element array | `len = 100000`, `sum = 4999950000` |
 | `string-build/` | 200 bounded string concatenations, then indexing | `len = 2000`, `first = 97` |
 | `recursion/` | 3,000 nested calls (below the 10,000 frame limit) | `sum_to(3000) = 4501500` |
@@ -41,19 +41,21 @@ the table below is a template to fill in on the machine being measured.
 
 ## Results
 
-Measured with `python3 benchmarks/bench.py --runs 3`. Replace the placeholder
-values with the numbers printed on your machine.
+Measured on 2026-12-11 with `python3 benchmarks/bench.py --runs 2` on the
+reference machine: **Android phone (aarch64) running Ubuntu 24.04 under proot,
+Python 3.12.15, linux**. The environment was otherwise idle; times are the
+minimum of two repetitions and are wall-clock milliseconds.
 
 | Benchmark | Compile (ms) | VM run (ms) | Program output |
 |---|---:|---:|---|
-| `fib` | — | — | `fib(25) = 75025` |
-| `loop-sum` | — | — | `sum = 499999500000` |
-| `array-push` | — | — | `len = 100000; sum = 4999950000` |
-| `string-build` | — | — | `len = 2000; first = 97` |
-| `recursion` | — | — | `sum_to(3000) = 4501500` |
-| `struct-math` | — | — | `total = 10000000000` |
+| `array-push` | 327.0 | 1968.9 | `len = 100000; sum = 4999950000` |
+| `fib` | 330.2 | 2225.5 | `fib(25) = 75025` |
+| `loop-sum` | 293.1 | 2053.5 | `sum = 44999850000` |
+| `recursion` | 338.3 | 31.3 | `sum_to(3000) = 4501500` |
+| `string-build` | 319.7 | 1.5 | `len = 2000; first = 97` |
+| `struct-math` | 308.8 | 1731.4 | `total = 10000000000` |
 
-Environment: `python: —  platform: —`.
+Environment: `python: 3.12.15  platform: linux (Android proot, aarch64)`.
 
 ## Notes
 

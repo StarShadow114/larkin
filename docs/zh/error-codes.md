@@ -12,6 +12,8 @@
   缓存状态。
 * `E4xxx` **为未来的借用检查器保留，当前未实现**；Larkin 没有借用检查器，前缀 `&` / `*`
   会作为不支持的特性以 **E3027** 拒绝。
+* 错误码永远不会被删除；少数错误码是为计划中的功能保留的，并标注为在 v0.1 中无法触发。
+  这类错误码保留在目录表格中，并如实说明，而不是给出一个实际会产生其他诊断的触发片段。
 
 ## 1. 完整错误码表
 
@@ -520,7 +522,12 @@ fn main() -> Void {
 
 ### E2008 · `return` 不在函数中
 
+**已保留——在 v0.1 中无法触发。** 所有函数都有函数体，文法中也没有模块级语句，因此顶层的
+`return` 会在该语义检查运行之前就被解析器当作语法错误（**E1001**/**E1002**）拒绝。该错误码
+为未来的脚本模式而保留；下面示例的正确修法是把语句放进函数中。
+
 ```larkin
+// 在 v0.1 中不是触发片段：这是语法错误（E1001/E1002），不是 E2008
 return 1
 ```
 
@@ -590,14 +597,20 @@ fn main() -> Void {
 
 ### E2013 · 私有条目
 
+该条目存在于被导入的模块中，但没有导出。两种导入写法都会报告此错误码：
+`import { hidden } from util::helpers` 与 `import util::helpers::hidden`。
+
 ```larkin
-// src/util.lk
-fn helper() -> Int { 1 }
+// src/util/helpers.lk
+fn hidden() -> Int { 1 }
+
+// src/main.lk
+import { hidden } from util::helpers
 ```
 
 ```larkin
-// src/util.lk
-export fn helper() -> Int { 1 }
+// src/util/helpers.lk
+export fn hidden() -> Int { 1 }
 ```
 
 ### E2014 · 参数重复
@@ -1127,7 +1140,12 @@ src/util/b.lk      import util::model
 
 ### E5005 · 无效的模块路径
 
+**已保留——在 v0.1 中无法触发。** 导入路径是由标识符组成的序列，并由解析器校验，因此
+`import ::util` 会被当作语法错误（**E1002**）拒绝，而不是 E5005。该错误码为未来的路径式
+导入形式保留；今天书写的模块路径必须是相对标识符链 `a::b`。
+
 ```larkin
+// 在 v0.1 中不是触发片段：这是语法错误（E1002）
 import ::util
 ```
 
@@ -1137,13 +1155,13 @@ import util::math
 
 ### E5006 · 导入有歧义
 
-```larkin
-import a::value
-import b::value
+**已保留——在 v0.1 中无法触发。** 所有导入都带模块限定，因此两个导入不会像该错误码描述的
+那样绑定同一个非限定名；本地导入名重复会报告为 **E5003**。该错误码为未来的非限定导入或类
+glob 导入形式保留。
 
-fn main() -> Void {
-    println(str(value))
-}
+```text
+// 在 v0.1 中无法触发：导入都带模块限定
+// 本地名字重复会诊断为 E5003，而不是 E5006
 ```
 
 ```larkin
@@ -1157,17 +1175,19 @@ fn main() -> Void {
 
 ### E5007 · 导入私有条目
 
-```larkin
-// src/util.lk
-fn helper() -> Int { 1 }
+**已保留——在 v0.1 中无法触发；私有导入目前诊断为 E2013。** 导入未导出的条目当前报告为 **E2013**
+（`<name>` 是私有的），`import { hidden } from util::helpers` 与
+`import util::helpers::hidden` 两种写法都是如此。E5007 为未来更具体的诊断保留，v0.1
+编译器不会产生该错误码。
 
-// src/main.lk
-import util::helper
+```larkin
+// 报告 E2013，而不是 E5007
+import { hidden } from util::helpers
 ```
 
 ```larkin
-// src/util.lk
-export fn helper() -> Int { 1 }
+// src/util/helpers.lk
+export fn hidden() -> Int { 1 }
 ```
 
 ## 7. 配置与缓存错误（E06xx）
@@ -1273,7 +1293,8 @@ fn main() -> Void {
 ### W0002 · 未使用的导入
 
 ```larkin
-import util::math
+// src/main.lk
+import { visible } from util::helpers
 
 fn main() -> Void {
     println("done")
@@ -1281,10 +1302,11 @@ fn main() -> Void {
 ```
 
 ```larkin
-import util::math
+// src/main.lk
+import { visible } from util::helpers
 
 fn main() -> Void {
-    println(str(math::abs(-1)))
+    println(str(visible()))
 }
 ```
 

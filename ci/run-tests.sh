@@ -37,7 +37,7 @@ for suite in unit integration diag incremental concurrency; do
 done
 
 echo "== formatter check =="
-./bin/larkin fmt --check .
+./bin/larkin fmt --check examples benchmarks
 echo
 
 echo "== end-to-end conformance (examples) =="

@@ -1,7 +1,7 @@
 name: loop-sum
 version: 0.1.0
 authors: []
-description: "Range loop summing 1,000,000 integers (1e6 iterations)"
+description: "Range loop summing 300,000 integers (runs under 5 s on the phone VM)"
 lang: en
 entry: src/main.lk
 output: build/loop-sum
