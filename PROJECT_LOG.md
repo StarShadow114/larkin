@@ -56,6 +56,8 @@ is deliberately still missing.
   configured test directory.
 * The formatter preserves `#let` header lines verbatim instead of re-spacing
   compiler metadata.
+* Added `docs/{en,zh}/content.md` index pages so the documentation set is easy
+  to navigate from a single table of contents.
 
 ### Type subcategories
 

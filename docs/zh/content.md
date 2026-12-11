@@ -1,0 +1,52 @@
+# 文档目录
+
+Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下面的链接可以直接跳到需要的页面。
+
+## 1. 从这里开始
+
+| 页面 | 内容 |
+|---|---|
+| [快速开始](getting-started.md) | 安装、第一个程序，五分钟完成 build/run/check |
+| [命令行界面](cli.md) | 所有子命令、参数、退出码与环境变量 |
+| [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）与 `cfg()` |
+| [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
+
+## 2. 学习语言
+
+| 页面 | 内容 |
+|---|---|
+| [语言参考](language-reference.md) | 语法、表达式、模式、内建函数、模块级绑定与 `lazy` |
+| [类型系统](type-system.md) | 类型、可选值、转换、特质、类型子类别（`Int::Signed`、`Foo::Bar`） |
+| [泛型与单态化](generics.md) | 泛型函数、结构体、枚举、特质、泛型 `impl` 块与方法 |
+| [方括号：数组、索引、切片与泛型](brackets.md) | `[ ]` 的三重含义及其消歧规则 |
+| [模块与导入](modules.md) | 五种导入形式、`.`/`::` 等价、目录模块、循环导入、`.lki` 头定义 |
+
+## 3. 构建与调试
+
+| 页面 | 内容 |
+|---|---|
+| [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
+| [错误码参考](error-codes.md) | 全部 118 个错误、警告与运行期码，含触发示例与修复方式 |
+| [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
+
+## 4. 第二阶段快捷入口
+
+* 头定义与保留键 → [project-config.md](project-config.md#11-header-definitions-let)
+* 类型子类别 → [type-system.md](type-system.md#11-type-subcategories)
+* 导入形式与目录模块 → [modules.md](modules.md#9-import-forms-directory-modules-and-headers)
+* 模块级绑定与 `lazy` → [language-reference.md](language-reference.md#12-module-level-bindings-and-lazy)
+
+## 5. 其他资源
+
+* [README](../../README.md) —— 项目概览、快速开始、特性列表。
+* [ARCHITECTURE](../ARCHITECTURE.md) —— 编译器管线、AST 注释、字节码指令集、模块图、错误码目录。
+* [PROJECT_LOG](../../PROJECT_LOG.md) —— 按阶段整理的维护记录。
+* `examples/` —— 15 个可运行示例项目，覆盖各功能域。
+* `tests/` —— 单元、CLI 集成、增量、并发与双语诊断快照测试套件。
+
+## 6. 推荐阅读顺序
+
+* **第一次接触 Larkin：** [快速开始](getting-started.md) → [语言参考](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk)。
+* **有其他语言经验：** [语言参考](language-reference.md) → [类型系统](type-system.md) → [泛型](generics.md)。
+* **集成工具链：** [命令行界面](cli.md) → [项目配置](project-config.md) → [增量构建](incremental-build.md)。
+* **编译器贡献者：** [ARCHITECTURE](../ARCHITECTURE.md) → [诊断](diagnostics.md) → [错误码参考](error-codes.md)。

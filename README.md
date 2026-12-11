@@ -123,6 +123,7 @@ Bilingual and structurally symmetric:
 
 | English | 中文 |
 |---|---|
+| [Documentation contents](docs/en/content.md) | [文档目录](docs/zh/content.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |

@@ -35,6 +35,7 @@ REQUIRED = [
     "diagnostics.md",
     "error-codes.md",
     "cli.md",
+    "content.md",
     "faq.md",
 ]
 PLACEHOLDERS = ("TODO", "TBD", "FIXME", "待补充", "待完善", "XXX")
@@ -181,7 +182,10 @@ def main() -> int:
         for problem in problems:
             print(f"  - {problem}")
         return 1
-    print("documentation check passed (24 files, symmetric, links and codes OK)")
+    total = sum(len(list((DOCS / lang).glob("*.md"))) for lang in LANGS)
+    print(
+        f"documentation check passed ({total} files, symmetric, links and codes OK)"
+    )
     return 0
 
 

@@ -1,0 +1,53 @@
+# Documentation Contents
+
+A map of the Larkin documentation. Every page exists in English and Chinese;
+use the links below to jump straight to the page you need.
+
+## 1. Start here
+
+| Page | What it covers |
+|---|---|
+| [Getting started](getting-started.md) | Installation, the first program, build/run/check in five minutes |
+| [Command-line interface](cli.md) | Every subcommand, flag, exit code and environment variable |
+| [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`) and `cfg()` |
+| [Frequently asked questions](faq.md) | Common errors, design rationale, phase-2 notes and limitations |
+
+## 2. Learn the language
+
+| Page | What it covers |
+|---|---|
+| [Language reference](language-reference.md) | Syntax, expressions, patterns, builtins, module-level bindings and `lazy` |
+| [The type system](type-system.md) | Types, optionals, casts, traits, type subcategories (`Int::Signed`, `Foo::Bar`) |
+| [Generics and monomorphisation](generics.md) | Generic functions, structs, enums, traits, generic `impl` blocks and methods |
+| [Brackets: arrays, indexing, slices and generics](brackets.md) | The `[ ]` triple meaning and its disambiguation rules |
+| [Modules and imports](modules.md) | Five import forms, `.`/`::` equivalence, directory modules, cycles, `.lki` headers |
+
+## 3. Build and debug
+
+| Page | What it covers |
+|---|---|
+| [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
+| [Diagnostic code reference](error-codes.md) | All 118 error, warning and runtime codes, with triggers and fixes |
+| [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
+
+## 4. Phase 2 quick links
+
+* Header definitions and reserved keys → [project-config.md](project-config.md#11-header-definitions-let)
+* Type subcategories → [type-system.md](type-system.md#11-type-subcategories)
+* Import forms and directory modules → [modules.md](modules.md#9-import-forms-directory-modules-and-headers)
+* Module-level bindings and `lazy` → [language-reference.md](language-reference.md#12-module-level-bindings-and-lazy)
+
+## 5. Other resources
+
+* [README](../../README.md) — project overview, quick start, feature list.
+* [ARCHITECTURE](../ARCHITECTURE.md) — compiler pipeline, AST annotations, bytecode ISA, module graph, error-code catalog.
+* [PROJECT_LOG](../../PROJECT_LOG.md) — maintenance record by phase.
+* `examples/` — 15 runnable example projects, one per feature area.
+* `tests/` — unit, CLI integration, incremental, concurrency and bilingual diagnostic snapshot suites.
+
+## 6. Reading order suggestions
+
+* **New to Larkin:** [Getting started](getting-started.md) → [Language reference](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk).
+* **Coming from another language:** [Language reference](language-reference.md) → [Type system](type-system.md) → [Generics](generics.md).
+* **Integrating the toolchain:** [CLI](cli.md) → [Project configuration](project-config.md) → [Incremental builds](incremental-build.md).
+* **Compiler contributors:** [ARCHITECTURE](../ARCHITECTURE.md) → [Diagnostics](diagnostics.md) → [Diagnostic code reference](error-codes.md).
