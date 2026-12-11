@@ -1,0 +1,5 @@
+fn main() -> Void {
+    let plain: Int = 1
+    let signed: Int::Signed = plain
+    println(str(signed))
+}

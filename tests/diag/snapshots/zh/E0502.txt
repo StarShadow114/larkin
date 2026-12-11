@@ -1,0 +1,15 @@
+error[E0502]: 找不到模块 `nope::missing`
+  --> <file>:1:1
+  |
+1 | import nope::missing
+  | ^~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    导入路径无法解析到 `.lk` 文件。模块路径是源码路径，用 `::`（或 `.`）代替
+    `/`，且不写 `.lk` 后缀。目录模块是该目录下的 `mod.lk` 文件。
+  = help:
+    检查拼写与文件位置：
+      import util::math
+    要求在项目根目录下存在 `util/math.lk` 或 `util/math/mod.lk`。
+
+因 1 个错误而中止

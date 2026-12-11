@@ -1,0 +1,16 @@
+error[E0502]: Module `nope::missing` not found
+  --> <file>:1:1
+  |
+1 | import nope::missing
+  | ^~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    An import path does not resolve to a `.lk` file. Module paths are source
+    paths written with `::` (or `.`) instead of `/`, without the `.lk` suffix.
+    A directory module is a `mod.lk` file inside that directory.
+  = help:
+    Check the spelling and the file location:
+      import util::math
+    requires `util/math.lk` or `util/math/mod.lk` below the project root.
+
+aborting due to 1 error(s)

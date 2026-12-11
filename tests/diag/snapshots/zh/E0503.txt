@@ -1,0 +1,27 @@
+error[E0503]: `util::math` 未导出 `helper`
+  --> <file>:1:1
+  |
+1 | import { helper } from util::math
+  | ^~~~~~~~~~~~~~~
+  |
+  = explanation:
+    导入的符号在目标模块中不存在，或存在但未导出。只有标记 `export` 的声明才能被导入。
+  = help:
+    导出该声明，或导入正确的名字：
+      export fn abs(n: Int) -> Int { if n < 0 { -n } else { n } }
+
+error[E2002]: 未定义的函数 `helper`
+  --> <file>:4:17
+  |
+4 |     println(str(helper(1)))
+  |                 ^~~~~~
+  |
+  = explanation:
+    调用指向的函数既没有在当前模块中声明，也没有被导入。方法必须通过接收者调用
+    （`value.method()`），不能当作普通函数调用。
+  = help:
+    声明该函数、导入它，或用模块名限定：
+      import util::math
+      let x = math::abs(-3)
+
+因 2 个错误而中止

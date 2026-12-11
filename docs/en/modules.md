@@ -95,15 +95,15 @@ private to their module: importing or naming them from another module is
 
 | Situation | Code |
 |---|---|
-| module file does not exist | **E5001** module not found |
-| imported name is not exported by the module | **E5002** imported name not found |
-| two imports bind the same name | **E5003** duplicate import |
-| the import graph has a cycle | **E5004** circular import |
+| module file does not exist | **E0502** module not found |
+| imported name is not exported by the module | **E0503** imported name not found |
+| two imports bind the same name | **E0504** duplicate import |
+| the import graph has a cycle | **E0501** circular import |
 | malformed path (`::a`, `a::`, `a..b`, outside root) | **E5005** invalid module path |
 | two imports bind one unqualified name | **E5006** ambiguous import |
 | importing a non-exported item | **E5007** private import |
 
-`E5004` prints the full import chain, for example `main -> util::a -> util::b ->
+`E0501` prints the full import chain, for example `main -> util::a -> util::b ->
 util::a`, plus labels on the imports that close the cycle.
 
 ## 4. Name resolution
@@ -119,7 +119,7 @@ Consequences:
 * A local binding shadows a module-level function of the same name; this is
   normally a mistake and produces warning **W0005**.
 * Two modules may declare the same name; only the *imported* names can collide,
-  and that is what `E5003`/`E5006` report.
+  and that is what `E0504`/`E5006` report.
 * Private items of the current module are as visible as exported ones inside the
   module itself.
 
@@ -130,7 +130,7 @@ Modules must form a DAG. Circular imports are rejected:
 ```text
 src/main.lk          import util::a
 src/util/a.lk        import util::b
-src/util/b.lk        import util::a      // E5004 here
+src/util/b.lk        import util::a      // E0501 here
 ```
 
 Fix a cycle by moving the shared declarations into a third module that both sides
@@ -219,3 +219,33 @@ editing a private helper in `util::math` recompiles `util::math` but leaves
 `util::text` and `main` cached, because their view of `util::math` did not change.
 Editing an `export fn` signature changes the interface hash and invalidates every
 transitive dependent. See [incremental-build.md](incremental-build.md).
+
+
+## 9. Import forms, directory modules and headers
+
+Larkin accepts five import spellings. `::` and `.` are interchangeable in module
+paths, and a directory module is a `mod.lk` file inside that directory:
+
+```larkin
+import util::math                    // bind `math`
+import util::geo as g                // bind `g`
+import { abs, sign } from util::math // bind `abs` and `sign`
+import * from lib::strings           // bind every exported name
+from util::math import abs as abs2   // bind `abs2`
+```
+
+Imports resolve relative to the importing file's directory, then the project
+root (the directory containing `project.yml`), then declared dependency roots.
+`path::to::module` maps to `path/to/module.lk`, or to `path/to/module/mod.lk`
+when the file is missing.
+
+Import errors are **E0501** (cycle, with the full chain), **E0502** (module not
+found), **E0503** (missing or non-exported name) and **E0504** (two imports bind
+the same local name; rename one with `as`).
+
+### Header definitions and `.lki` files
+
+A module may carry a companion `.lki` (Larkin Include) file next to it, and any
+`.lk` file may start with `#let` header definitions. Both are collected before
+lexing and are described in
+[project-config.md](project-config.md#11-header-definitions-let).

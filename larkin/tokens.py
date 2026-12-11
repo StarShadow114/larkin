@@ -32,7 +32,7 @@ KEYWORDS: frozenset[str] = frozenset(
     {
         "fn", "let", "mut", "if", "else", "while", "for", "in", "return",
         "break", "continue", "loop", "struct", "enum", "impl", "trait", "match",
-        "import", "export", "as", "from", "true", "false", "nil",
+        "import", "export", "as", "from", "true", "false", "nil", "lazy",
     }
 )
 

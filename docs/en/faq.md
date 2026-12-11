@@ -218,3 +218,23 @@ consistent.
 | stack trace | 调用栈 | runtime call frames with locations |
 | placeholder | 占位符 | `{name}` substitution inside a message |
 | fallback | 回退 | using English when a translation is missing |
+
+
+## 14. Phase 2 feature notes
+
+* **Headers** are preprocessed before lexing. `.lki` files are companions of a
+  module (same stem); `#let` lines are removed from the source, so they cannot be
+  referenced by program code. `cfg("key")` is folded at compile time and returns
+  `False` for an undefined key.
+* **Lazy functions and imports** are accepted and share the one-shot VM
+  initialization machinery, but the v0.1 backend still compiles bytecode ahead
+  of time. The observable guarantee is: an unused lazy global is never
+  evaluated, and the first read evaluates it exactly once.
+* **Type subcategories** have no runtime representation; they affect assignment,
+  casts, diagnostics and monomorphisation only. Custom subcategories are
+  declared with `impl Foo::Bar { }` in the type's module.
+* **Module resolution** searches the importing file's directory first, then the
+  project root, then dependency roots. A missing `path/module.lk` falls back to
+  `path/module/mod.lk`.
+* Legacy codes **E5001–E5004** (and E2013 for imports) are kept in the catalog
+  but are superseded by **E0501–E0504** in the import pipeline.

@@ -259,3 +259,45 @@ total = total + 1        // 可以
 | E3027 | 不支持的特性 |
 
 每个错误码的示例见 [error-codes.md](error-codes.md)。
+
+
+## 11. 类型子类别
+
+子类别表示“某类型的特化”，不改变运行时表示。内建原始类型带有预定义子类别：
+
+```larkin
+let signed: Int::Signed = 1 as Int::Signed
+let unsigned: Int::Unsigned = 2 as Int::Unsigned
+let finite: Float::Finite = 1.5 as Float::Finite
+let utf8: Str::Utf8 = "text" as Str::Utf8
+```
+
+规则：
+
+* `T::S` 可以赋给 `T`（向上转型，隐式）；`T` **不能**隐式赋给 `T::S`
+  （向下转型需要 `as`，否则是 **E0711**）。
+* 同级子类别（`Int::Signed` 与 `Int::Unsigned`）不能隐式互转；需经 `Int` 中转。
+* 子类别可以嵌套（`Int::Signed::Positive`）。嵌套路径可以向上转型到任意已声明前缀；
+  向下进入更深层级需要显式 `as`。
+* `Int::Signed` 与 `Int` 在运算、比较和调用中完全兼容，结果类型为基类型。子类别不改变
+  内存布局或运行期取值。
+* 子类别参与单态化：`identity[Int::Signed](x)` 与 `identity[Int](x)` 是两个不同实例。
+
+自定义子类别需要在类型所在模块中为该子类别路径写 `impl` 声明：
+
+```larkin
+struct Foo { value: Int }
+
+impl Foo::Bar {
+    fn bar(self) -> Int { self.value + 1 }
+}
+
+fn main() -> Void {
+    let base = Foo { value: 1 }
+    let bar = base as Foo::Bar
+    println(str(bar.value))   // 仍可访问字段与基类型方法
+    println(str(bar.bar()))   // 子类别自己的方法
+}
+```
+
+使用未声明的自定义子类别是 **E0710**；未导出的类型子类别与其他声明一样是私有的。

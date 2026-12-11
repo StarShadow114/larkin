@@ -1,0 +1,5 @@
+#let ~:head_define::tset = <True>
+
+fn main() -> Void {
+    println("done")
+}

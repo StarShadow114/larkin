@@ -2752,12 +2752,12 @@ class CheckerImportTests(unittest.TestCase):
     def test_missing_imported_name(self) -> None:
         mod = module(import_path(["util", "str", "nope"]))
         _, bag = check(mod, self._dependency())
-        self.assertIn("E5002", contents(bag))
+        self.assertIn("E0503", contents(bag))
 
     def test_missing_module(self) -> None:
         mod = module(import_path(["nope", "mod", "item"]))
         _, bag = check(mod)
-        self.assertIn("E5001", contents(bag))
+        self.assertIn("E0502", contents(bag))
 
     def test_duplicate_import_name(self) -> None:
         mod = module(
@@ -2765,7 +2765,7 @@ class CheckerImportTests(unittest.TestCase):
             import_names(["util", "str"], [("upper", None)]),
         )
         _, bag = check(mod, self._dependency())
-        self.assertIn("E5003", contents(bag))
+        self.assertIn("E0504", contents(bag))
 
     def test_private_cross_module_item(self) -> None:
         dependency = typesys.Interface(
@@ -2773,8 +2773,8 @@ class CheckerImportTests(unittest.TestCase):
         )
         mod = module(import_names(["util", "str"], [("secret", None)]))
         _, bag = check(mod, {"util::str": dependency})
-        self.assertIn("E2013", contents(bag))
-        diagnostic = next(d for d in bag.diagnostics if d.code == "E2013")
+        self.assertIn("E0503", contents(bag))
+        diagnostic = next(d for d in bag.diagnostics if d.code == "E0503")
         self.assertEqual(diagnostic.args.get("name"), "secret")
 
     def test_unexported_module_items_recorded_as_private(self) -> None:

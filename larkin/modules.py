@@ -23,7 +23,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import ast
+from . import ast, header
 from .diag import DiagnosticBag
 from .span import Span
 
@@ -49,6 +49,18 @@ class LoadedProject:
     order: list[str] = field(default_factory=list)
     src_root: Path = Path(".")
     dep_roots: dict[str, Path] = field(default_factory=dict)
+    contexts: dict[str, header.CompileContext] = field(default_factory=dict)
+
+    def merged_context(
+        self, bag: DiagnosticBag | None = None
+    ) -> header.CompileContext:
+        """Merge the header context of every module (dependencies first)."""
+        merged = header.CompileContext()
+        for module in self.order:
+            context = self.contexts.get(module)
+            if context is not None:
+                merged.merge(context, bag)
+        return merged
 
     @property
     def entry(self) -> ast.Module:
@@ -165,6 +177,7 @@ class _Discoverer:
         self.config = config
         self.bag = bag
         self.src_root = Path(config.entry).parent
+        self.project_root = Path(getattr(config, "root", self.src_root))
         self.extra_roots = [
             Path(root) for root in getattr(config, "extra_source_roots", [])
         ]
@@ -173,6 +186,7 @@ class _Discoverer:
         self.modules: dict[str, ast.Module] = {}
         self.paths: dict[str, Path] = {}
         self.deps: dict[str, list[str]] = {}
+        self.contexts: dict[str, header.CompileContext] = {}
 
     # -- file lookup ---------------------------------------------------
     def find_module_file(
@@ -195,6 +209,8 @@ class _Discoverer:
         if importer_root is not None:
             roots.append(importer_root)
         roots.append(self.src_root)
+        if self.project_root not in roots:
+            roots.append(self.project_root)
         roots.extend(self.extra_roots)
         for root in roots:
             candidate = self._candidate(root, segments)
@@ -207,8 +223,14 @@ class _Discoverer:
         candidate = root
         for part in segments:
             candidate = candidate / part
-        candidate = candidate.with_suffix(".lk")
-        return candidate if candidate.is_file() else None
+        file_candidate = candidate.with_suffix(".lk")
+        if file_candidate.is_file():
+            return file_candidate
+        # Directory modules: `path/to/mod.lk`.
+        directory_candidate = candidate / "mod.lk"
+        if directory_candidate.is_file():
+            return directory_candidate
+        return None
 
     def _resolve_import_targets(
         self, decl: ast.ImportDecl, importer_root: Path
@@ -257,9 +279,12 @@ class _Discoverer:
     def load(self, path: Path, module_path: str, root: Path | None = None) -> ast.Module:
         if module_path in self.modules:
             return self.modules[module_path]
-        from .parser import parse_file
+        from .parser import parse_source
 
-        module = parse_file(path, module_path, self.bag)
+        cleaned, context = header.preprocess_file(path, self.bag)
+        module = parse_source(cleaned, str(path), module_path, self.bag)
+        module.header_context = context
+        self.contexts[module_path] = context
         self.modules[module_path] = module
         self.paths[module_path] = path
         self.module_roots[module_path] = (
@@ -290,10 +315,9 @@ class _Discoverer:
                         else "an existing module file"
                     )
                     self.bag.add(
-                        "E5001",
+                        "E0502",
                         decl.span,
                         module=joined,
-                        expected=expected,
                     )
                     continue
                 for target in targets:
@@ -319,6 +343,7 @@ class _Discoverer:
             order=order,
             src_root=self.src_root,
             dep_roots=self.dep_roots,
+            contexts=self.contexts,
         )
 
     def _topological_order(self, entry_module: str) -> list[str]:
@@ -339,7 +364,7 @@ class _Discoverer:
                 decl = self._find_import_to(stack[-1] if stack else module, module)
                 span = decl.span if decl else _dep_span(self.config)
                 chain = " -> ".join(cycle)
-                self.bag.add("E5004", span, module=chain, cycle=chain)
+                self.bag.add("E0501", span, chain=chain)
                 return
             state[module] = 1
             stack.append(module)

@@ -1,0 +1,16 @@
+error[E0711]: 不能把 `Int` 隐式转换为 `Int::Signed`
+  --> <file>:3:31
+  |
+3 |     let signed: Int::Signed = plain
+  |                               ^~~~~
+  |
+  = explanation:
+    类型子类别可以用在需要其基类型的位置（向上转型），但反方向不能隐式转换；两个同级
+    子类别之间也不能隐式互转。
+  = help:
+    检查取值后再显式转换：
+      let signed: Int = 1 as Int::Signed   // 向上转型：可以隐式
+      let plain: Int = 1
+      let signed2 = plain as Int::Signed   // 向下转型：需要 `as`
+
+因 1 个错误而中止

@@ -1,0 +1,14 @@
+error[E0701]: Malformed header definition
+  --> <file>:1:1
+  |
+1 | #let broken
+  | ^~~~~~~~~~~
+  |
+  = explanation:
+    A `#let` header line could not be parsed: expected `=` between the key and its value. Header definitions use
+    the form `#let [name :] key = <value>`, where the value is a compile-time
+    literal in angle brackets.
+  = help:
+    Use one of the documented forms:
+
+aborting due to 1 error(s)

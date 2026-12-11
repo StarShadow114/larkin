@@ -1,6 +1,0 @@
-// E2013 private item: `util::helper` exists but is not exported.
-import util::helper
-
-fn main() -> Void {
-    println("done")
-}

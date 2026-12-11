@@ -1,0 +1,7 @@
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}
+
+export fn twice(n: Int) -> Int {
+    n * 2
+}

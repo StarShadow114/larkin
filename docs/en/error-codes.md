@@ -31,6 +31,17 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E0005 | error | malformed numeric literal | 数字字面量格式错误 |
 | E0006 | error | unterminated block comment | 块注释未闭合 |
 | E0007 | error | integer literal out of range | 整数字面量超出范围 |
+| E0201 | error | no entry function (test file) | 测试文件没有入口函数 |
+| E0501 | error | circular import | 循环导入 |
+| E0502 | error | module not found | 找不到模块 |
+| E0503 | error | imported name is not exported | 导入的名字未导出 |
+| E0504 | error | conflicting import name | 导入的名字冲突 |
+| E0701 | error | malformed header definition | 头定义语法错误 |
+| E0702 | error | invalid header value | 头定义的值类型错误 |
+| E0710 | error | undeclared type subcategory | 未声明的类型子类别 |
+| E0711 | error | illegal implicit subcategory conversion | 子类别非法隐式转换 |
+| E0801 | error | lazy initialization cycle | 惰性初始化循环依赖 |
+| E0802 | error | unsupported `lazy` target | `lazy` 修饰了不支持的目标 |
 | E0008 | error | invalid unicode escape | 无效的 Unicode 转义 |
 | E0009 | error | non-ASCII identifier | 标识符包含非 ASCII 字符 |
 | E1001 | error | expected token | 期望某个标记 |
@@ -61,7 +72,7 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E2010 | error | missing struct field | 结构体字面量缺少字段 |
 | E2011 | error | duplicate struct field | 结构体字段重复 |
 | E2012 | error | unknown enum variant | 未知的枚举变体 |
-| E2013 | error | private item | 私有条目 |
+| E2013 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
 | E2014 | error | duplicate parameter | 参数重复 |
 | E2015 | error | unresolved method | 无法解析方法 |
 | E2016 | error | missing `main` | 缺少 `main` |
@@ -93,10 +104,10 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E3025 | error | impl for foreign type | 为外部类型实现特质 |
 | E3026 | error | missing return value | 缺少返回值 |
 | E3027 | error | unsupported feature | 不支持的特性 |
-| E5001 | error | module not found | 找不到模块 |
-| E5002 | error | imported name not found | 导入的名字不存在 |
-| E5003 | error | duplicate import | 重复导入 |
-| E5004 | error | circular import | 循环导入 |
+| E5001 | error | reserved (I/O failure only) | 保留（仅用于读取失败） |
+| E5002 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
+| E5003 | error | reserved (superseded by E0504) | 保留（由 E0504 取代） |
+| E5004 | error | reserved (superseded by E0501) | 保留（由 E0501 取代） |
 | E5005 | error | invalid module path | 无效的模块路径 |
 | E5006 | error | ambiguous import | 导入有歧义 |
 | E5007 | error | private import | 导入私有条目 |
@@ -1628,5 +1639,152 @@ dynamic type error: expected Int, got Str
 # printed stack trace — the type checker should have prevented this
 ```
 
+## 10. Phase 2 diagnostics (headers, subcategories, imports, lazy)
 
+### E0201 · no entry function (test file)
 
+```larkin
+#let ~:head_define::test = <True>
+
+fn helper() -> Void {
+}
+```
+
+```text
+# run the tests instead of running the file as a program
+./bin/larkin test path/to/file.lk
+```
+
+### E0501 · circular import
+
+`main.lk` imports `a`, `a` imports `b`, and `b` imports `a`:
+
+```larkin
+import a
+```
+
+```larkin
+# move the declarations both modules need into a third module
+import shared
+```
+
+### E0502 · module not found
+
+```larkin
+import nope::missing
+```
+
+```larkin
+# create the file the path points at
+import util::math
+```
+
+### E0503 · import is not exported
+
+```larkin
+import { helper } from util::math
+```
+
+```larkin
+# export the declaration in util/math.lk
+export fn helper(n: Int) -> Int { n + 1 }
+```
+
+### E0504 · conflicting import name
+
+```larkin
+import { abs } from util::math
+import { abs } from util::float
+```
+
+```larkin
+import { abs } from util::math
+import { abs as float_abs } from util::float
+```
+
+### E0701 · malformed header definition
+
+```larkin
+#let broken
+```
+
+```larkin
+#let ~:head_define::test = <True>
+```
+
+### E0702 · invalid header value
+
+```larkin
+#let ~:head_define::test = <1>
+```
+
+```larkin
+#let ~:head_define::test = <True>
+```
+
+### E0710 · undeclared type subcategory
+
+```larkin
+let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+```
+
+```larkin
+struct Foo { value: Int }
+impl Foo::Bar { }
+let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+```
+
+### E0711 · illegal implicit subcategory conversion
+
+```larkin
+let plain: Int = 1
+let signed: Int::Signed = plain
+```
+
+```larkin
+let plain: Int = 1
+let signed: Int::Signed = plain as Int::Signed
+```
+
+### E0801 · lazy initialization cycle
+
+```larkin
+lazy let a = b
+lazy let b = a
+```
+
+```larkin
+lazy let a = 1
+lazy let b = a
+```
+
+### E0802 · unsupported `lazy` target
+
+```larkin
+lazy struct Foo { value: Int }
+```
+
+```larkin
+lazy let table = compute_table()
+```
+
+### W0701 · duplicate header definition
+
+```larkin
+#let ~:head_define::test = <False>
+#let ~:head_define::test = <True>
+```
+
+```larkin
+#let ~:head_define::test = <True>
+```
+
+### W0702 · unrecognized header key
+
+```larkin
+#let ~:head_define::tset = <True>
+```
+
+```larkin
+#let ~:head_define::test = <True>
+```

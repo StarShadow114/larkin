@@ -148,6 +148,25 @@ class FnDecl(Decl):
 
 
 @dataclass
+class GlobalDecl(Decl):
+    """A module-level ``let``/``mut`` binding (optionally ``lazy``).
+
+    Globals are initialized once, before the entry function runs.  A ``lazy``
+    global is initialized on first read instead, exactly once.
+    """
+
+    name: str
+    mutable: bool
+    type: TypeExpr | None
+    init: Expr | None
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    lazy: bool
+    span: Span
+
+
+@dataclass
 class FieldDecl(Node):
     name: str
     type: TypeExpr

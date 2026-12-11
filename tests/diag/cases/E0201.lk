@@ -1,0 +1,5 @@
+// @mode: run
+#let ~:head_define::test = <True>
+
+fn helper() -> Void {
+}

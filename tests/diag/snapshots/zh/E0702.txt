@@ -1,0 +1,14 @@
+error[E0702]: 头定义 `head_define::test` 的值无效
+  --> <file>:1:1
+  |
+1 | #let ~:head_define::test = <1>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    保留键 `head_define::test` 需要 Bool 类型的值，实际得到 Int。头定义值有类型：
+    `head_define::test`、`head_define::no_std` 需要 Bool；
+    `head_define::entry`、`head_define::lang` 需要 Str。
+  = help:
+    改用正确的字面量：
+
+因 1 个错误而中止

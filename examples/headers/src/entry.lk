@@ -1,0 +1,10 @@
+#let ~:head_define::entry = <"start">
+#let config::mode = <"debug">
+
+fn start() -> Void {
+    if cfg("config::mode") == "debug" {
+        println("started in debug mode")
+    } else {
+        println("started")
+    }
+}

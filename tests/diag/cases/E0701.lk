@@ -1,0 +1,5 @@
+#let broken
+
+fn main() -> Void {
+    println("done")
+}

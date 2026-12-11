@@ -283,3 +283,51 @@ binding.
 | E3027 | unsupported feature |
 
 See [error-codes.md](error-codes.md) for a snippet for every code.
+
+
+## 11. Type subcategories
+
+A subcategory names a specialization of a type without changing its runtime
+representation. Built-in subcategories exist for the primitives:
+
+```larkin
+let signed: Int::Signed = 1 as Int::Signed
+let unsigned: Int::Unsigned = 2 as Int::Unsigned
+let finite: Float::Finite = 1.5 as Float::Finite
+let utf8: Str::Utf8 = "text" as Str::Utf8
+```
+
+Rules:
+
+* `T::S` is assignable to `T` (upcast, implicit); `T` is **not** implicitly
+  assignable to `T::S` (downcast needs `as`, otherwise **E0711**).
+* Two sibling subcategories (`Int::Signed` and `Int::Unsigned`) are not
+  implicitly interchangeable; convert through `Int`.
+* Subcategories may nest (`Int::Signed::Positive`). Nested paths upcast to any
+  declared prefix; a deeper downcast is an explicit `as`.
+* `Int::Signed` and `Int` are interchangeable in arithmetic, comparisons and
+  calls: the operation yields the base type. Subcategories never change memory
+  layout or runtime values.
+* Subcategories participate in monomorphisation: `identity[Int::Signed](x)` and
+  `identity[Int](x)` are two distinct instantiations.
+
+Custom subcategories are declared by an `impl` block for the subcategory path
+in the type's own module:
+
+```larkin
+struct Foo { value: Int }
+
+impl Foo::Bar {
+    fn bar(self) -> Int { self.value + 1 }
+}
+
+fn main() -> Void {
+    let base = Foo { value: 1 }
+    let bar = base as Foo::Bar
+    println(str(bar.value))   // fields and base methods still work
+    println(str(bar.bar()))   // methods of the subcategory
+}
+```
+
+Using a custom subcategory without its `impl` declaration is **E0710**;
+non-exported type subcategories are private like other declarations.

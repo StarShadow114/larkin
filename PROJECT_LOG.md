@@ -1,0 +1,123 @@
+# Project log
+
+Maintenance record for the Larkin compiler, runtime and toolchain. New work is
+appended as phases; every phase lists what changed, how it was verified and what
+is deliberately still missing.
+
+## Phase 1 — language core, toolchain, incremental build, bilingual diagnostics
+
+* Complete pipeline: lexer → parser → checker → bytecode → linker → stack VM,
+  plus `build` / `run` / `check` / `fmt` / `test` / `new` / `dump-tokens` /
+  `dump-ast`.
+* Type system: primitives, arrays, tuples, function values, structs, enums,
+  traits/`impl`, optionals (`T?`/`nil`/postfix `!`), casts, generics with
+  monomorphisation, no implicit numeric conversions.
+* Incremental compilation: per-module cache keys over source and transitive
+  interface hashes, manifest, object/dependency records, PID/timestamp lock with
+  stale-lock recovery, tolerance to corrupted cache entries.
+* Diagnostics: 105 codes with English/Chinese message tables, coloured source
+  excerpts, caret ranges, related-location hints, runtime stack traces.
+* Documentation: 12 English + 12 Chinese pages with structural symmetry,
+  code-block tags, links and complete error-code coverage.
+* Tests: unit, CLI/integration, incremental, concurrency, bilingual diagnostic
+  snapshots, 10 example projects, benchmarks on the target phone.
+* Delivered repository: https://github.com/StarShadow114/larkin
+
+## Phase 1.5 — language extensions requested after review
+
+* Generic `impl` blocks (`impl Box[T]`), generic methods (`fn map[U]`), explicit
+  method type arguments (`value.map[Str](f)`), generic trait impls.
+* Negative integer literals and negative range patterns (`-9..-1`).
+* Contravariant function parameters; `compiler.debug_info: false` now zeroes the
+  bytecode line table; `larkin test` honours `warnings_as_errors`.
+* Message tables are discovered after a pip-style install
+  (`share/larkin/messages`).
+* New example `examples/generic-methods`; 11 integration tests.
+
+## Phase 2 — header definitions, multi-file development, subcategories, lazy
+
+### Header definitions (`.lk` headers and `.lki`)
+
+* New `larkin/header.py`: a linear preprocessor that scans the header zone
+  (comments/attributes allowed before it), parses `#let [name :] key = <value>`,
+  evaluates angle-bracketed compile-time literals and removes the lines **before
+  lexing**, so program code can never reference them.
+* Companion `.lki` files are merged first; later `.lk` definitions override with
+  `W0701`. Unknown `head_define::*` keys warn (`W0702`); malformed syntax is
+  `E0701`; wrong reserved-value types are `E0702`.
+* Reserved keys: `head_define::test`, `head_define::entry`, `head_define::no_std`,
+  `head_define::lang`. Custom keys are queried with the compile-time builtin
+  `cfg("key")`, which is folded to a constant (unknown keys are `False`).
+* `head_define::test = <True>` no longer crashes `larkin run` with an internal
+  error: it reports `E0201` and points at `larkin test`. `head_define::entry`
+  selects the entry function, and `head_define::lang` overrides diagnostic
+  language (CLI `--lang` still wins).
+* `larkin test` accepts an explicit `.lk` file or directory in addition to the
+  configured test directory.
+* The formatter preserves `#let` header lines verbatim instead of re-spacing
+  compiler metadata.
+
+### Type subcategories
+
+* `typesys.SubType` (`Int::Signed`, `Float::Finite`, `Str::Utf8`, nested paths and
+  custom `Foo::Bar`), with JSON round-tripping, generic substitution and
+  monomorphisation-aware type identity.
+* Assignment rules: implicit upcast to the base type and to prefixes; downcast or
+  sibling conversion needs `as` (`E0711` for implicit attempts). Custom
+  subcategories must be declared with `impl Foo::Bar` (`E0710` otherwise);
+  subtype methods/fields work through the base layout.
+* Arithmetic/comparison/call compatibility between a subcategory and its base.
+
+### Multi-file development
+
+* Five import forms: `import a::b`, `import a::b as c`,
+  `import { x, y as z } from a::b`, `import * from a::b`,
+  `from a::b import x, y`; `::` and `.` are interchangeable in module paths.
+* Resolution: importing module root → project root → dependency roots, with
+  `path/module.lk` preferred and directory modules `path/module/mod.lk` as
+  fallback.
+* Import diagnostics migrated to `E0501` (cycle with full chain), `E0502`
+  (module not found), `E0503` (missing or non-exported name), `E0504`
+  (conflicting local name). Legacy `E5001–E5004` remain documented as reserved.
+
+### Lazy initialization
+
+* Module-level `let`/`mut` globals (source-order initialization before the entry
+  function) with read/write codegen into a bundle-wide globals table.
+* `lazy fn`, `lazy let`, `lazy mut`, `lazy import`, `lazy from ... import`
+  syntax; `E0802` for unsupported targets.
+* VM one-shot state machine (Uninit / Initializing / Ready) with per-cell lock,
+  concurrent first-access waiting, failure reset and `E0801` dependency-cycle
+  reporting. Unused lazy globals are never evaluated; first read evaluates once.
+* The v0.1 backend is ahead-of-time, so “lazy function bodies / module loading”
+  share the observable one-shot initialization semantics while bytecode is
+  compiled up front (documented in the FAQ).
+
+### Verification (phase 2)
+
+Commands and results:
+
+```text
+./bin/larkin run examples/tests/language_test.lk
+  -> error[E0201] … use `larkin test` instead   (no traceback)
+./bin/larkin test examples/tests/language_test.lk
+  -> 7/7 tests passed
+./bin/larkin run examples/headers/src/entry.lk
+  -> started in debug mode                      (entry override + cfg)
+./bin/larkin check examples/subcategories/src/main.lk
+  -> check passed: 1 module(s)
+./bin/larkin run examples/multifile/src/main.lk
+  -> 3 5 4 10                                   (five import forms)
+./bin/larkin run examples/lazy/src/main.lk
+  -> main computing 41 41                       (side effect exactly once)
+./ci/run-tests.sh
+  -> unit 448, integration 93, diag 9 groups (118-code snapshots),
+     incremental 13, concurrency 5, 15/15 examples, exit 0
+```
+
+### Deliberately still missing
+
+Pointers/references and a borrow checker (E4xxx reserved), lambdas/closures,
+dynamic traits (`dyn Trait`), trait bounds/`where`, program argv, multi-line flow
+YAML, machine-code native backend (`native` is a self-contained zipapp), and
+true run-time lazy compilation of function bodies/imports (see FAQ §14).

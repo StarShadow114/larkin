@@ -1,0 +1,20 @@
+error[E0801]: Lazy initialization cycle: main::a -> main::b -> main::a
+  --> <file>:3:14
+  |
+3 | lazy let b = a
+  |              ^
+  |
+  = explanation:
+    Two or more `lazy` entities depend on each other, so evaluating either one
+    requires the other to be initialized first. The chain lists the dependency
+    cycle that was detected.
+  = help:
+    Remove one edge of the cycle, or make one binding non-lazy and initialize it
+    first:
+      lazy let a = b
+      lazy let b = a      // error: a -> b -> a
+      // fix: lazy let a = 1
+      //      lazy let b = a
+
+stack trace:
+  0  main::__lazy_b at <file>:3:14

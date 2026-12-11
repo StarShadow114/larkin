@@ -1,0 +1,16 @@
+error[E0802]: `lazy` 不能修饰 `struct`
+  --> <file>:1:6
+  |
+1 | lazy struct Foo {
+  |      ^~~~~~
+  |
+  = explanation:
+    `lazy` 只能修饰函数、变量（`let`/`mut`）和导入。`struct`、`enum`、`trait`、
+    `impl`、模块等声明在编译期完成，不能惰性化。
+  = help:
+    把 `lazy` 放到受支持的声明上，例如：
+      lazy fn expensive() -> Int { ... }
+      lazy let table = compute_table()
+      lazy import heavy::module
+
+因 1 个错误而中止

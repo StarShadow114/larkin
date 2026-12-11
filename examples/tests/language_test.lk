@@ -1,3 +1,5 @@
+#let ~:head_define::test = <True>
+
 /// Conformance tests for the language core, run by `larkin test`.
 @test
 fn arithmetic_works() -> Void {

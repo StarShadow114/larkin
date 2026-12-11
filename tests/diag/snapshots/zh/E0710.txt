@@ -1,0 +1,35 @@
+error[E0710]: 未声明的类型子类别 `Foo::Bar`
+  --> <file>:6:15
+  |
+6 |     let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+  |               ^~~~~~~~
+  |
+  = explanation:
+    使用了 `Foo::Bar` 这样的子类别却没有声明。内建子类别
+    （`Int::Signed`、`Int::Unsigned`、`Float::Finite`、`Float::Infinite`、
+    `Str::Utf8`、`Str::Raw`）始终可用；自定义子类别需要在类型所在模块中显式
+    `impl` 声明。
+  = help:
+    先声明子类别再使用：
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+error[E0710]: 未声明的类型子类别 `Foo::Bar`
+  --> <file>:6:46
+  |
+6 |     let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+  |                                              ^~~~~~~~
+  |
+  = explanation:
+    使用了 `Foo::Bar` 这样的子类别却没有声明。内建子类别
+    （`Int::Signed`、`Int::Unsigned`、`Float::Finite`、`Float::Infinite`、
+    `Str::Utf8`、`Str::Raw`）始终可用；自定义子类别需要在类型所在模块中显式
+    `impl` 声明。
+  = help:
+    先声明子类别再使用：
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+因 2 个错误而中止

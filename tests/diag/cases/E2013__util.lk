@@ -1,2 +1,0 @@
-// Companion module for E2013: `helper` is deliberately NOT exported.
-fn helper() -> Int { 1 }

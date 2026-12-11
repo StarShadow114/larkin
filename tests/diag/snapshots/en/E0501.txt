@@ -1,0 +1,19 @@
+error[E0501]: Circular import: a -> b -> a
+  --> <tmp>/b.lk:1:1
+  |
+1 | import a
+  | ^~~~~~~~
+  |
+  = explanation:
+    Modules import each other in a cycle. A module cannot be compiled until the
+    modules it imports have been compiled, so a cycle leaves no valid order.
+    The chain shows every module on the cycle from the first repeated module to
+    the import that closes it.
+  = help:
+    Break the cycle by moving the shared declarations into a third module that
+    both sides import, or by removing one of the imports:
+      // a.lk:  import shared
+      // b.lk:  import shared
+      // shared.lk: (no import of a or b)
+
+aborting due to 1 error(s)

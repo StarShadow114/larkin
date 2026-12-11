@@ -1,0 +1,14 @@
+warning[W0702]: Unrecognized header key `head_define::tset`
+  --> <file>:1:1
+  |
+1 | #let ~:head_define::tset = <True>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The key starts with the reserved `head_define::` namespace but is not one of
+    the keys this compiler recognizes. The definition is kept in the compile
+    context, but nothing reads it; this is usually a typo.
+  = help:
+    Use a reserved key (`test`, `entry`, `no_std`, `lang`) or a custom
+    namespace:
+1 warning(s)

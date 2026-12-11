@@ -1,0 +1,33 @@
+error[E0201]: No entry function; this file is marked as a test, use `larkin test` instead
+  --> <file>:2:1
+  |
+2 | #let ~:head_define::test = <True>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The entry module has no entry function. The file header marks it as a test
+    file (`head_define::test = <True>`), so it is not meant to be executed as a
+    program. `larkin run` expects `fn main` (or the function named by
+    `head_define::entry`).
+  = help:
+    Run the file's @test functions instead:
+      ./bin/larkin test path/to/file.lk
+    Or add an entry function:
+      fn main() -> Void { println("run me") }
+
+warning[W0007]: Unused private function `helper`
+  --> <file>:4:1
+  |
+4 | fn helper() -> Void {
+  | ^~~~~~~~~~~~~~~~~~~~~
+5 | }
+  | ^
+  |
+  = explanation:
+    A non-exported function is never called anywhere in the project. It is dead
+    code unless it is meant to be part of the module's public surface.
+  = help:
+    Delete the function, or mark it `export` if other modules should use it:
+      export fn helper() -> Int { 1 }
+
+aborting due to 1 error(s)  1 warning(s)

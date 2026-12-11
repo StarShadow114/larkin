@@ -190,3 +190,47 @@ entry: src/main.lk
 | W0601 | warning | 未知字段，被忽略。 |
 
 它们与其他诊断的渲染方式相同，见 [diagnostics.md](diagnostics.md)。
+
+
+## 11. 头定义（`#let`）
+
+头定义是给编译器看的输入，不是运行时数据。它可以出现在任意 `.lk` 文件开头（第一个
+声明之前；注释、属性以及其他 `#let` 行可以出现在它前面），也可以放在模块同名的
+`.lki` 文件中：
+
+```text
+main.lk
+main.lki
+```
+
+```larkin
+#let ~:head_define::test = <True>
+#let head_define::entry = <"start">
+#let config::mode = <"debug">
+```
+
+值必须是尖括号包裹的编译期字面量：`<True>`、`<False>`、`<整数>`、`<浮点数>`、
+`<"字符串">`。`~` 绑定表示“不绑定符号”，冒号后的键仍会进入编译上下文。命名形式
+（`#let config::mode = <"debug">`）直接用路径作为键。保留键如下：
+
+| 键 | 类型 | 含义 |
+|---|---|---|
+| `head_define::test` | Bool | 该文件是测试文件，可以没有 `main` |
+| `head_define::entry` | Str | 入口函数名（默认 `main`） |
+| `head_define::no_std` | Bool | 不链接标准库 |
+| `head_define::lang` | Str | 覆盖诊断语言（`en` / `zh`） |
+
+自定义键可通过编译期内建查询：
+
+```larkin
+fn main() -> Void {
+    if cfg("config::mode") == "debug" {
+        println("debug")
+    }
+}
+```
+
+`cfg` 的参数必须是字符串字面量，结果会被折叠为常量；未定义的键返回 `False`。
+重复的键产生 **W0701**（后者覆盖前者），未知的 `head_define::*` 键产生 **W0702**，
+语法错误是 **E0701**，值类型错误是 **E0702**。求值后 `#let` 行会在语法分析前被移除，
+因此程序代码无法引用它们。

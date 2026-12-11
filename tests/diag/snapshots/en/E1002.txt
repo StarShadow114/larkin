@@ -1,8 +1,8 @@
-error[E1002]: Unexpected `let`
+error[E1002]: Unexpected identifier `println`
   --> <file>:2:1
   |
-2 | let x = 1
-  | ^~~
+2 | println("not a declaration")
+  | ^~~~~~~
   |
   = explanation:
     The token is well-formed but cannot appear in this position. This usually

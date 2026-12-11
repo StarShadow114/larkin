@@ -1,8 +1,8 @@
-error[E1002]: 意外的 `let`
+error[E1002]: 意外的 identifier `println`
   --> <file>:2:1
   |
-2 | let x = 1
-  | ^~~
+2 | println("not a declaration")
+  | ^~~~~~~
   |
   = explanation:
     这个标记本身合法，但不能出现在当前位置。通常说明它前面的表达式或声明已经

@@ -1,0 +1,7 @@
+lazy struct Foo {
+    value: Int,
+}
+
+fn main() -> Void {
+    println("done")
+}

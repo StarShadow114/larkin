@@ -1,0 +1,12 @@
+warning[W0702]: 未识别的头定义键 `head_define::tset`
+  --> <file>:1:1
+  |
+1 | #let ~:head_define::tset = <True>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    键以保留命名空间 `head_define::` 开头，但不是编译器识别的键。该定义仍会进入编译上下文，
+    但没有任何阶段读取它，通常意味着拼写错误。
+  = help:
+    使用保留键（`test`、`entry`、`no_std`、`lang`）或自定义命名空间：
+1 个警告

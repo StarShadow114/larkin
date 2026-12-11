@@ -1,0 +1,13 @@
+import util::math
+
+import util::geo as geo
+
+import { abs as abs2 } from util::math
+from util::math import twice
+
+fn main() -> Void {
+    println(str(math::abs(-3)))
+    println(str(geo::distance(2, 7)))
+    println(str(abs2(-4)))
+    println(str(twice(5)))
+}

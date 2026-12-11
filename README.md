@@ -8,9 +8,10 @@ virtual machine.
 This repository contains the complete toolchain, written from scratch for this
 project — no existing Larkin/Ember code was used.
 
-> **Status:** the language, compiler, runtime, incremental build system, formatter,
-> diagnostics, documentation and test suites in this repository are the
-> reference implementation. Features that are intentionally not implemented are
+> **Status:** the language, compiler, runtime, incremental build system,
+> formatter, diagnostics, header preprocessor, type subcategories, multi-file
+> imports, lazy initialization, documentation and test suites in this repository
+> are the reference implementation. Features that are intentionally not implemented are
 > listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
 > [docs/zh/faq.md](docs/zh/faq.md).
 
@@ -87,6 +88,21 @@ stated honestly in the docs rather than pretending to be an LLVM backend.
   (`T?`, `nil`, postfix `!`), explicit casts (`as`) and **no implicit numeric
   conversion**. Generics are monomorphised; `impl` blocks and methods may
   declare their own type parameters (`impl Box[T]` blocks and methods such as `map[U]`).
+* **Header definitions**: `#let` compile-time keys in `.lk` headers and companion
+  `.lki` files, with reserved keys (`test`, `entry`, `no_std`, `lang`), custom
+  `cfg("key")` queries and dedicated E07xx/W07xx diagnostics. A test file marked
+  with `head_define::test` no longer crashes `larkin run` (E0201 instead) and is
+  picked up by `larkin test`.
+* **Type subcategories**: `Int::Signed`, `Int::Unsigned`, `Float::Finite`,
+  `Float::Infinite`, `Str::Utf8`, `Str::Raw`, nested and custom
+  (`impl Foo::Bar`) subcategories with implicit upcasts, explicit downcasts and
+  monomorphisation-aware identity.
+* **Multi-file development**: five import forms, `::`/`.` path equivalence,
+  directory modules (`mod.lk`), project-root resolution and E0501–E0504 import
+  diagnostics with the full cycle chain.
+* **Lazy initialization**: `lazy fn` / `let` / `mut` / `import`, module-level
+  `let`/`mut` globals, and a VM one-shot state machine with thread-safe
+  first-access semantics and E0801 cycle detection.
 * **Everything is an expression**: blocks, `if`, `match`, loops have values;
   the last expression of a function is its result.
 * **Pattern matching**: literals, inclusive ranges, bindings, guards, wildcard,

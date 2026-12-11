@@ -800,3 +800,39 @@ report **E3027**:
 * modules declared inside functions (a file *is* a module).
 
 See [faq.md](faq.md) for the reasoning behind these limits.
+
+
+## 12. Module-level bindings and `lazy`
+
+A module may declare top-level `let` and `mut` bindings. They are initialized
+once, before the entry function runs, in source order; functions can read them
+regardless of where the function appears:
+
+```larkin
+let greeting = "hi"
+mut counter = 0
+
+fn bump() -> Void {
+    counter += 1
+}
+```
+
+`lazy` can decorate `fn`, `let`, `mut`, `import` and `from ... import`:
+
+```larkin
+lazy let table = compute_table()   // evaluated on first read, exactly once
+lazy mut cache = 0
+lazy import heavy::module
+```
+
+Lazy initialization uses a one-shot state machine (Uninit / Initializing /
+Ready). Concurrent first accesses execute the initializer once; other threads
+wait, and a failure resets the state so the next access retries. If two lazy
+bindings depend on each other, the first access reports **E0801** with the
+dependency chain instead of recursing forever. Applying `lazy` to an unsupported
+declaration (struct, enum, trait, impl) is **E0802**.
+
+The v0.1 VM compiles bytecode ahead of time: "lazy function bodies" and "lazy
+module loading" therefore reuse the same one-shot initialization machinery for
+the observable effects (global initialization and side effects), while the code
+itself is still compiled up front.

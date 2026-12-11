@@ -55,14 +55,13 @@ A case that needs extra modules ships **companion files** named
   `VM.max_call_depth = 8` so the rendered stack trace stays small and the
   snapshot stays reviewable. Every other runtime case is driven through
   `larkin run`.
-* **E5004** (circular import): cycle detection reports E5004 on the import that
-  closes the cycle, but the checker then visits the first module of the cycle
-  before its dependency interface exists and also reports E5001 at the same
-  span; E5001 sorts first. `StructureTests.FIRST_LINE_EXCEPTIONS` documents this.
+* **E0501** (circular import): the chain is reported once, on the import that
+  closes the cycle (`a -> b -> a`), with no trailing cascade diagnostics.
 * **E0601** has no `project.yml`, so the renderer has no source excerpt (no
   `-->`/caret). `StructureTests.SOURCE_LESS_CODES` documents this.
-* **E1002** is triggered by a top-level statement (`let x = 1`): the parser
-  rejects non-declaration tokens at module level with E1002.
+* **E1002** is triggered by a top-level expression statement
+  (`println("x")`): module-level `let`/`mut` are now legal, so the case uses a
+  call expression at module scope.
 * **E1013** / **E1014** use the smallest malformed prefix that the parser
   reports directly: an attribute immediately followed by the `import` keyword
   (`@import util::math`; E1013, and the malformed attribute is discarded while
@@ -83,16 +82,15 @@ A case that needs extra modules ships **companion files** named
 * **W0611 / W0612 / E0610 / W0610** are cache diagnostics and therefore need
   `build` mode plus `@setup`; `E0611`, `E0602`–`E0605` and `W0601` use project
   mode with an inline `project.yml`.
-* The checker currently passes `cycle=...` to E5004 while the message title uses
-  the `{module}` placeholder, so the rendered E5004 title contains the literal
-  `{module}`. The incremental cache passes `key=...` to W0611 while the message
-  title uses `{path}`, so W0611 renders a literal `{path}`. Both are real
-  compiler output (reported to the Lead), not harness artefacts.
+* **E0201** case files carry a `head_define::test = <True>` header and use
+  `@mode: run`: the preprocessor removes the `#let` line before parsing, so the
+  excerpt still shows the original header line.
+* **E0801** (lazy cycle) is a runtime diagnostic, so it uses `@mode: run`.
 
 ## Coverage
 
-The catalogue in `messages/en.yml` contains 105 codes. 101 have a case here; the
-remaining four are listed in `UNREACHABLE` inside
+The catalogue in `messages/en.yml` contains 118 codes. 109 have a case here; the
+remaining nine are listed in `UNREACHABLE` inside
 `tests/diag/test_diagnostics.py` with a reason and are documented as
 reserved/not reachable in `docs/{en,zh}/error-codes.md`:
 
@@ -159,7 +157,17 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 | E2010 | error | Missing field `{field}` in struct literal | 结构体字面量缺少字段 `{field}` | `Point { x: 1 }` without `y` |
 | E2011 | error | Duplicate field `{field}` in struct literal | 结构体字面量中字段 `{field}` 重复 | `Point { x: 1, x: 2 }` |
 | E2012 | error | Unknown enum variant `{name}` | 未知的枚举变体 `{name}` | `Color::Blue` |
-| E2013 | error | `{name}` is private | `{name}` 是私有的 | `import util::helper`, companion not exported |
+| E0201 | error | No entry function (test file) | 测试文件没有入口函数 | `head_define::test` file with `@test` only |
+| E0501 | error | Circular import: `{chain}` | 循环导入：`{chain}` | `main` -> `a` -> `b` -> `a` |
+| E0502 | error | Module `{module}` not found | 找不到模块 `{module}` | `import nope::missing` |
+| E0503 | error | `{name}` is not exported by `{module}` | `{module}` 未导出 `{name}` | `import { helper } from util::math` |
+| E0504 | error | Conflicting import name `{name}` | 导入名冲突：`{name}` | two imports binding `abs` |
+| E0701 | error | Malformed header definition | 头定义语法错误 | `#let broken` |
+| E0702 | error | Invalid value for header definition `{path}` | 头定义 `{path}` 的值无效 | `#let ~:head_define::test = <1>` |
+| E0710 | error | Undeclared type subcategory `{name}` | 未声明的类型子类别 `{name}` | `Foo::Bar` without `impl Foo::Bar` |
+| E0711 | error | Cannot implicitly convert `{found}` to `{expected}` | 不能把 `{found}` 隐式转换为 `{expected}` | `let signed: Int::Signed = plain` |
+| E0801 | error | Lazy initialization cycle: `{chain}` | 惰性初始化循环依赖：`{chain}` | `lazy let a = b; lazy let b = a` |
+| E0802 | error | `lazy` cannot modify `{target}` | `lazy` 不能修饰 `{target}` | `lazy struct Foo` |
 | E2014 | error | Duplicate parameter `{name}` | 参数 `{name}` 重复 | `fn add(a: Int, a: Int)` |
 | E2015 | error | Unresolved method `{name}` | 无法解析方法 `{name}` | `p.sum()` without `impl` |
 | E2016 | error | Missing `fn main()` | 缺少 `fn main()` | project mode, entry has only `export fn helper` |
@@ -201,10 +209,8 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 
 | Code | Sev | English | 中文 | Trigger |
 |---|---|---|---|---|
-| E5001 | error | Module `{module}` not found | 找不到模块 `{module}` | `import util::nosuch` |
-| E5002 | error | `{name}` is not exported by the imported module | 被导入的模块没有导出 `{name}` | `import { helper } from util::math` |
-| E5003 | error | Duplicate import of `{name}` | 重复导入 `{name}` | `import util::math` twice |
-| E5004 | error | Circular import involving `{module}` | 循环导入，涉及 `{module}` | `main` ↔ `util::a` |
+| W0701 | warning | Duplicate header definition `{path}` | 头定义重复：`{path}` | two identical `#let` keys |
+| W0702 | warning | Unrecognized header key `{path}` | 未识别的头定义键 `{path}` | `head_define::tset` |
 | E5005 | error | Invalid module path `{path}` | 无效的模块路径 `{path}` | (unreachable in v0.1, no case) |
 | E5006 | error | Ambiguous import `{name}` | 导入的 `{name}` 有歧义 | (unreachable in v0.1, no case) |
 | E5007 | error | Cannot import private item `{name}` | 不能导入私有条目 `{name}` | (unreachable in v0.1, no case) |

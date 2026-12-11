@@ -1,0 +1,6 @@
+import { abs } from util::math
+import { abs } from util::float
+
+fn main() -> Void {
+    println(str(abs(1)))
+}

@@ -22,6 +22,7 @@ at 64 bits (two's complement); ``Int`` division by zero raises ``R0003`` while
 from __future__ import annotations
 
 import math
+import threading
 import sys
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
@@ -55,6 +56,9 @@ from .bytecode import (
     OP_JUMP,
     OP_JUMP_IF_FALSE,
     OP_JUMP_IF_NOT_NIL,
+    OP_GLOBAL_GET,
+    OP_GLOBAL_SET,
+    OP_LAZY_GET,
     OP_JUMP_IF_TRUE,
     OP_LE,
     OP_LOAD_LOCAL,
@@ -542,6 +546,8 @@ def _shift(op: str, left: Any, right: Any) -> int:
 
 
 def _cast(kind: int, value: Any) -> Any:
+    if kind == 6:  # subcategory <-> base (no runtime representation change)
+        return value
     if kind == 0:  # int -> float
         if type(value) is int:
             return float(value)
@@ -674,6 +680,23 @@ class _Frame:
         self.last_ip = 0
 
 
+class _LazyCell:
+    """One-shot lazy initialization cell (Uninit / Initializing / Ready)."""
+
+    __slots__ = ("lock", "event", "state", "value", "owner")
+
+    UNINIT = 0
+    INITIALIZING = 1
+    READY = 2
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.event = threading.Event()
+        self.state = _LazyCell.UNINIT
+        self.value: Any = NIL
+        self.owner: int | None = None
+
+
 class VM:
     """Execute a Larkin program bundle.
 
@@ -698,7 +721,23 @@ class VM:
         self.bundle = bundle
         entry = bundle.get("entry") if isinstance(bundle, Mapping) else None
         self.entry = entry if isinstance(entry, str) else ""
+        entry_function = (
+            bundle.get("entry_function") if isinstance(bundle, Mapping) else None
+        )
+        self.entry_function = (
+            entry_function if isinstance(entry_function, str) and entry_function
+            else "main"
+        )
         self.functions: dict[str, Function] = validate_bundle(bundle)
+        raw_globals = bundle.get("globals") if isinstance(bundle, Mapping) else None
+        self._global_meta: list[dict[str, Any]] = [
+            dict(entry) for entry in (raw_globals or []) if isinstance(entry, Mapping)
+        ]
+        self.globals: dict[str, Any] = {}
+        self._lazy_cells: dict[str, _LazyCell] = {}
+        self._globals_ready = False
+        self._init_lock = threading.Lock()
+        self._tls = threading.local()
         self.max_call_depth = self.MAX_CALL_DEPTH
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
@@ -719,13 +758,14 @@ class VM:
         return self._stderr
 
     def run(self) -> int:
-        """Run ``<entry>::main``; returns ``0`` on normal termination."""
-        name = f"{self.entry}::main"
+        """Run the bundle's entry function; returns ``0`` on success."""
+        name = f"{self.entry}::{self.entry_function}"
         function = self.functions.get(name)
         if function is None:
             raise BytecodeError(
                 f"program entry function {name!r} is missing from the bundle"
             )
+        self._ensure_globals()
         self._execute(function, [])
         return 0
 
@@ -739,7 +779,81 @@ class VM:
                 f"function {name!r} takes {function.params} argument(s), "
                 f"got {len(args)}"
             )
+        self._ensure_globals()
         return self._execute(function, list(args))
+
+    # -- globals / lazy initialization ---------------------------------
+    def _ensure_globals(self) -> None:
+        """Evaluate every non-lazy module-level global exactly once."""
+        if self._globals_ready:
+            return
+        with self._init_lock:
+            if self._globals_ready:
+                return
+            for entry in self._global_meta:
+                if entry.get("lazy"):
+                    continue
+                name = entry.get("name")
+                thunk = entry.get("thunk")
+                if not isinstance(name, str) or not isinstance(thunk, str):
+                    continue
+                function = self.functions.get(thunk)
+                if function is None:
+                    raise BytecodeError(
+                        f"global {name!r} has no init function {thunk!r}"
+                    )
+                self.globals[name] = self._execute(function, [])
+            self._globals_ready = True
+
+    def _lazy_stack(self) -> list[str]:
+        stack = getattr(self._tls, "lazy_stack", None)
+        if stack is None:
+            stack = []
+            self._tls.lazy_stack = stack
+        return stack
+
+    def _lazy_get(self, name: str, thunk: str) -> Any:
+        """First access wins; concurrent first accesses run the thunk once."""
+        cell = self._lazy_cells.get(name)
+        if cell is None:
+            cell = self._lazy_cells[name] = _LazyCell()
+        while True:
+            with cell.lock:
+                if cell.state == _LazyCell.READY:
+                    return cell.value
+                if cell.state == _LazyCell.UNINIT:
+                    cell.state = _LazyCell.INITIALIZING
+                    cell.owner = threading.get_ident()
+                    break
+                if cell.owner == threading.get_ident():
+                    chain = " -> ".join(self._lazy_stack() + [name])
+                    raise LarkinRuntimeError("E0801", {"chain": chain})
+                event = cell.event
+            event.wait()
+        stack = self._lazy_stack()
+        stack.append(name)
+        try:
+            function = self.functions.get(thunk)
+            if function is None:
+                raise BytecodeError(
+                    f"lazy global {name!r} has no thunk function {thunk!r}"
+                )
+            value = self._execute(function, [])
+        except BaseException:
+            with cell.lock:
+                cell.state = _LazyCell.UNINIT
+                cell.owner = None
+                cell.event = threading.Event()
+            raise
+        finally:
+            if stack and stack[-1] == name:
+                stack.pop()
+        with cell.lock:
+            cell.value = value
+            cell.state = _LazyCell.READY
+            cell.owner = None
+            cell.event.set()
+        return value
 
     # -- execution -----------------------------------------------------
     def _make_frame(self, function: Function, args: list[Any]) -> _Frame:
@@ -968,6 +1082,13 @@ class VM:
                     if not 0 <= index_value < len(obj.fields):
                         raise _bounds_error(index_value, len(obj.fields))
                     obj.fields[index_value] = value
+                elif op == OP_GLOBAL_GET:
+                    stack.append(self.globals.get(instruction[1], NIL))
+                elif op == OP_GLOBAL_SET:
+                    value = self._pop(frame)
+                    self.globals[instruction[1]] = value
+                elif op == OP_LAZY_GET:
+                    stack.append(self._lazy_get(instruction[1], instruction[2]))
                 elif op == OP_MAKE_ENUM:
                     payload = self._pop_n(frame, instruction[3])
                     stack.append(EnumVal(instruction[1], instruction[2], payload))

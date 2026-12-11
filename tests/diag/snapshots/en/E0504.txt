@@ -1,0 +1,22 @@
+error[E0504]: Conflicting import name `abs`
+  --> <file>:2:1
+  |
+2 | import { abs } from util::float
+  | ^~~~~~~~~~~~
+  |
+  --> <file>:1:1
+  |
+1 | import { abs } from util::math
+  | ^~~~~~~~~~~~ imported here
+  |
+  = explanation:
+    Two imports bind the same local name. The compiler cannot tell which symbol
+    a later reference means, so the import must be renamed.
+  = help:
+    Rename one binding with `as`:
+      import { abs } from util::math
+      import { abs as float_abs } from util::float
+      // or: import util::math as math
+  = note: imported here (<file>:1:1)
+
+aborting due to 1 error(s)

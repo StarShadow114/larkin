@@ -205,3 +205,51 @@ Everything else falls back to a default. This is the smallest configuration
 
 All of them are rendered like any other diagnostic; see
 [diagnostics.md](diagnostics.md).
+
+
+## 11. Header definitions (`#let`)
+
+Header definitions are compiler input, not runtime data. They may appear at the
+top of any `.lk` file (before the first declaration; comments, attributes and
+other `#let` lines may precede them) or in a companion `.lki` file next to the
+module:
+
+```text
+main.lk
+main.lki
+```
+
+```larkin
+#let ~:head_define::test = <True>
+#let head_define::entry = <"start">
+#let config::mode = <"debug">
+```
+
+Values are angle-bracketed compile-time literals: `<True>`, `<False>`,
+`<integer>`, `<float>` and `<"string">`. The `~` binder means "do not bind a
+symbol"; the key after `:` still enters the compile context. A named form
+(`#let config::mode = <"debug">`) uses the path itself as the key. Reserved keys
+are:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `head_define::test` | Bool | the file is a test file and may omit `main` |
+| `head_define::entry` | Str | entry function name (default `main`) |
+| `head_define::no_std` | Bool | do not link the standard library |
+| `head_define::lang` | Str | diagnostic language override (`en` / `zh`) |
+
+Custom keys can be queried with the compile-time builtin:
+
+```larkin
+fn main() -> Void {
+    if cfg("config::mode") == "debug" {
+        println("debug")
+    }
+}
+```
+
+`cfg` requires a string literal, is folded to a constant, and returns `False`
+for a key that was never defined. Duplicate keys produce **W0701** (later wins),
+unknown `head_define::*` keys produce **W0702**, malformed syntax is **E0701**
+and a wrong value type is **E0702**. After evaluation the `#let` lines are
+removed before parsing, so they can never be referenced from program code.

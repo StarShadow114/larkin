@@ -59,6 +59,28 @@ UNREACHABLE: dict[str, str] = {
         "the checker's `fn_ctx is None` branch never runs.  Reserved for a "
         "future module-level statement form."
     ),
+    "E2013": (
+        "private item: importing a declaration that is not exported now reports "
+        "E0503 (`not exported by module`) at the import site, so E2013 is no "
+        "longer emitted by v0.1. Reserved."
+    ),
+    "E5001": (
+        "module not found: import resolution reports E0502 (`module not found`) "
+        "in v0.1. E5001 remains only for unreadable source files (OS errors), "
+        "which the CLI test harness cannot trigger deterministically. Reserved."
+    ),
+    "E5002": (
+        "imported name not found: superseded by E0503, which covers both a "
+        "missing symbol and a private one. Reserved."
+    ),
+    "E5003": (
+        "duplicate import: superseded by E0504 (`conflicting import name`). "
+        "Reserved."
+    ),
+    "E5004": (
+        "circular import: import cycles now report E0501 with the full chain. "
+        "Reserved."
+    ),
     "E5005": (
         "invalid module path: module discovery reports malformed import paths "
         "as parser E1006 (empty/missing segments) or E5001 (path that does not "
@@ -80,13 +102,7 @@ UNREACHABLE: dict[str, str] = {
 #: Codes for which the target diagnostic is not the first rendered block.
 #: Each entry must explain why: a prerequisite diagnostic from an earlier
 #: compiler phase can legitimately sort before the target one.
-FIRST_LINE_EXCEPTIONS: dict[str, str] = {
-    "E5004": (
-        "cycle detection reports E5004 on the import that closes the cycle, but "
-        "the first module the checker then visits still misses that import's "
-        "interface and reports E5001 at the same span; E5001 sorts first."
-    ),
-}
+FIRST_LINE_EXCEPTIONS: dict[str, str] = {}
 
 #: Codes whose span has no readable source (no excerpt, no ``-->``/caret).
 SOURCE_LESS_CODES: dict[str, str] = {

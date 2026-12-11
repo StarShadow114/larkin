@@ -1,0 +1,17 @@
+error[E0711]: Cannot implicitly convert `Int` to `Int::Signed`
+  --> <file>:3:31
+  |
+3 |     let signed: Int::Signed = plain
+  |                               ^~~~~
+  |
+  = explanation:
+    A type subcategory can be used where its base type is expected (upcast),
+    but the opposite direction is not implicit. Converting between two sibling
+    subcategories is not implicit either.
+  = help:
+    Use an explicit cast after checking the value:
+      let signed: Int = 1 as Int::Signed   // upcast: implicit is fine
+      let plain: Int = 1
+      let signed2 = plain as Int::Signed   // downcast: requires `as`
+
+aborting due to 1 error(s)

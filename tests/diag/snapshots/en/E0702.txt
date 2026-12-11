@@ -1,0 +1,14 @@
+error[E0702]: Invalid value for header definition `head_define::test`
+  --> <file>:1:1
+  |
+1 | #let ~:head_define::test = <1>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The reserved header key `head_define::test` expects a Bool value but received
+    Int. Header values are typed: `head_define::test`, `head_define::no_std`
+    require Bool; `head_define::entry`, `head_define::lang` require Str.
+  = help:
+    Use the right literal form:
+
+aborting due to 1 error(s)

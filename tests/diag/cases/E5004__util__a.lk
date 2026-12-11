@@ -1,4 +1,0 @@
-// Companion module for E5004: closes the import cycle back to `main`.
-import main
-
-export fn ping() -> Int { 1 }

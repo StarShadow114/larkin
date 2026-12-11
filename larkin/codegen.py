@@ -66,6 +66,7 @@ _CAST_CODES = {
     "char_int": 3,
     "int_int": 4,
     "float_float": 5,
+    "subtype": 6,
 }
 
 _PLATFORM_TARGET = (
@@ -297,6 +298,12 @@ class _FunctionCompiler:
     def _gen_FloatLit(self, node: ast.FloatLit) -> None:
         self.push_const(float(node.value), "float")
 
+    def compile_cfg_constant(self, node: ast.Call) -> None:
+        """Emit the compile-time value of a ``cfg("key")`` call."""
+        kind = getattr(node, "cfg_kind", "bool")
+        value = getattr(node, "cfg_value", False)
+        self.push_const(value, kind)
+
     def _gen_BoolLit(self, node: ast.BoolLit) -> None:
         self.push_const(bool(node.value), "bool")
 
@@ -314,6 +321,20 @@ class _FunctionCompiler:
         kind = getattr(node, "binding_kind", "local")
         if kind == "local":
             self.emit(bytecode.OP_LOAD_LOCAL, self.lookup(node.name), span=node.span)
+            return
+        if kind == "global":
+            name = getattr(node, "global_name", node.name)
+            meta = self.owner.global_meta.get(name)
+            if meta is not None and meta["lazy"]:
+                self.emit(
+                    bytecode.OP_LAZY_GET, name, meta["thunk"],
+                    pops=0, pushes=1, span=node.span,
+                )
+            else:
+                self.emit(
+                    bytecode.OP_GLOBAL_GET, name,
+                    pops=0, pushes=1, span=node.span,
+                )
             return
         target = getattr(node, "fn_name", None) or node.name
         if kind == "builtin" and not target.startswith("builtin::"):
@@ -392,6 +413,9 @@ class _FunctionCompiler:
             return
         if kind == "builtin":
             name = getattr(node, "target_name", None) or "?"
+            if name == "cfg":
+                self.compile_cfg_constant(node)
+                return
             if not name.startswith("builtin::"):
                 name = "builtin::" + name
             for arg in node.args:
@@ -565,6 +589,20 @@ class _FunctionCompiler:
         # Evaluate the lvalue components exactly once, then compute
         # old <op> value and store the result.
         if isinstance(target, ast.Var):
+            if getattr(target, "binding_kind", "local") == "global":
+                global_name = getattr(target, "global_name", target.name)
+                self.emit(
+                    bytecode.OP_GLOBAL_GET, global_name,
+                    pops=0, pushes=1, span=node.span,
+                )
+                self.compile_expr(node.value)
+                self.emit(opcode, pops=2, pushes=1, span=node.span)
+                self.emit(bytecode.OP_DUP, span=node.span)
+                self.emit(
+                    bytecode.OP_GLOBAL_SET, global_name,
+                    pops=1, pushes=0, span=node.span,
+                )
+                return
             slot = self.lookup(target.name)
             self.emit(bytecode.OP_LOAD_LOCAL, slot, span=node.span)
             self.compile_expr(node.value)
@@ -629,10 +667,17 @@ class _FunctionCompiler:
         if isinstance(target, ast.Var):
             self.compile_expr(value)
             self.emit(bytecode.OP_DUP, span=span)
-            self.emit(
-                bytecode.OP_STORE_LOCAL, self.lookup(target.name),
-                pops=1, pushes=0, span=span,
-            )
+            if getattr(target, "binding_kind", "local") == "global":
+                self.emit(
+                    bytecode.OP_GLOBAL_SET,
+                    getattr(target, "global_name", target.name),
+                    pops=1, pushes=0, span=span,
+                )
+            else:
+                self.emit(
+                    bytecode.OP_STORE_LOCAL, self.lookup(target.name),
+                    pops=1, pushes=0, span=span,
+                )
             return
         temp = self.new_temp()
         if isinstance(target, ast.Index):
@@ -967,7 +1012,10 @@ class ModuleCompiler:
         self.functions: list[Any] = []
         self.structs: dict[str, list[str]] = {}
         self.enums: dict[str, dict[str, Any]] = {}
+        self.global_meta: dict[str, dict[str, Any]] = {}
+        self.global_order: list[str] = []
         self._collect_layouts()
+        self._collect_globals()
 
     # -- layouts -------------------------------------------------------
     def _collect_layouts(self) -> None:
@@ -999,6 +1047,44 @@ class ModuleCompiler:
             for name, sig in getattr(iface, "enums", {}).items():
                 qualified = name if "::" in name else _qualify(module_name, name)
                 self.enums.setdefault(qualified, _enum_layout(sig))
+
+    def _collect_globals(self) -> None:
+        for decl in self.module.decls:
+            if not isinstance(decl, ast.GlobalDecl) or not cfg_active(decl):
+                continue
+            qualified = _qualify(self.module_path, decl.name)
+            prefix = "__lazy_" if decl.lazy else "__init_"
+            thunk = f"{self.module_path}::{prefix}{decl.name}"
+            self.global_meta[qualified] = {
+                "name": qualified,
+                "mutable": bool(decl.mutable),
+                "lazy": bool(decl.lazy),
+                "thunk": thunk,
+            }
+            self.global_order.append(qualified)
+
+    def _compile_global_thunk(self, decl: ast.GlobalDecl) -> None:
+        if decl.init is None:
+            return
+        qualified = _qualify(self.module_path, decl.name)
+        thunk = self.global_meta[qualified]["thunk"]
+        body = ast.Block([decl.init], decl.span)
+        ret_type = getattr(decl, "global_type", None)
+        synthetic = ast.FnDecl(
+            name=thunk.split("::")[-1],
+            type_params=[],
+            params=[],
+            ret=None,
+            body=body,
+            attrs=[],
+            doc=None,
+            exported=False,
+            span=decl.span,
+        )
+        synthetic.ret_type = ret_type
+        compiler = _FunctionCompiler(self, synthetic, thunk)
+        function = compiler.compile()
+        self.functions.append(function)
 
     # -- helpers -------------------------------------------------------
     def make_function(self, **kwargs: Any) -> Any:
@@ -1044,6 +1130,8 @@ class ModuleCompiler:
                         name,
                         method_type=getattr(decl, "type_name", None),
                     )
+            elif isinstance(decl, ast.GlobalDecl):
+                self._compile_global_thunk(decl)
         unit_factory = getattr(bytecode, "UnitObject", None)
         if unit_factory is None:  # pragma: no cover - API guard
             raise CodegenError("bytecode.UnitObject is missing")
@@ -1060,6 +1148,7 @@ class ModuleCompiler:
                 enums=self.enums,
                 deps=self.deps,
                 interface_json=interface_json,
+                globals=self.global_meta.values(),
             )
         except TypeError:  # pragma: no cover - older/alternative signature
             return bytecode.UnitObject(
@@ -1132,7 +1221,12 @@ def compile_module(
     return compiler.compile()
 
 
-def link(units: list[Any], entry: str, bag: Any = None) -> dict[str, Any]:
+def link(
+    units: list[Any],
+    entry: str,
+    bag: Any = None,
+    entry_function: str = "main",
+) -> dict[str, Any]:
     """Combine units, clone generic instantiations and produce the bundle.
 
     Every call to a monomorphised function ``module::fn$Int`` whose template
@@ -1183,7 +1277,7 @@ def link(units: list[Any], entry: str, bag: Any = None) -> dict[str, Any]:
                 unit.functions.append(clone)
             changed = True
 
-    bundle = bytecode.program_bundle(units, entry)
+    bundle = bytecode.program_bundle(units, entry, entry_function)
     validate = getattr(bytecode, "validate_bundle", None)
     if validate is not None:
         validate(bundle)

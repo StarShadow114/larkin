@@ -1,0 +1,6 @@
+// E0501 circular import: main -> a -> b -> a.
+import a
+
+fn main() -> Void {
+    println(str(a::value()))
+}

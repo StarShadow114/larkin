@@ -1,0 +1,35 @@
+error[E0710]: Undeclared type subcategory `Foo::Bar`
+  --> <file>:6:15
+  |
+6 |     let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+  |               ^~~~~~~~
+  |
+  = explanation:
+    A subtype such as `Foo::Bar` was used but never declared. Built-in
+    subcategories (`Int::Signed`, `Int::Unsigned`, `Float::Finite`,
+    `Float::Infinite`, `Str::Utf8`, `Str::Raw`) are always available; custom
+    subcategories need an explicit `impl` declaration in the type's module.
+  = help:
+    Declare the subcategory before using it:
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+error[E0710]: Undeclared type subcategory `Foo::Bar`
+  --> <file>:6:46
+  |
+6 |     let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+  |                                              ^~~~~~~~
+  |
+  = explanation:
+    A subtype such as `Foo::Bar` was used but never declared. Built-in
+    subcategories (`Int::Signed`, `Int::Unsigned`, `Float::Finite`,
+    `Float::Infinite`, `Str::Utf8`, `Str::Raw`) are always available; custom
+    subcategories need an explicit `impl` declaration in the type's module.
+  = help:
+    Declare the subcategory before using it:
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+aborting due to 2 error(s)

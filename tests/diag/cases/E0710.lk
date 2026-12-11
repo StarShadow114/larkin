@@ -1,0 +1,8 @@
+struct Foo {
+    value: Int,
+}
+
+fn main() -> Void {
+    let item: Foo::Bar = Foo { value: 1 } as Foo::Bar
+    println(str(item.value))
+}

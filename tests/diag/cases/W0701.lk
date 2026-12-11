@@ -1,0 +1,6 @@
+#let ~:head_define::test = <False>
+#let ~:head_define::test = <True>
+
+fn main() -> Void {
+    println("done")
+}

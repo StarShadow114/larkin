@@ -1,0 +1,18 @@
+error[E0801]: 惰性初始化循环依赖：main::a -> main::b -> main::a
+  --> <file>:3:14
+  |
+3 | lazy let b = a
+  |              ^
+  |
+  = explanation:
+    两个或多个 `lazy` 实体互相依赖，求值任何一个都需要对方先完成初始化。链中列出检测到的
+    依赖环。
+  = help:
+    删除环上的一条依赖，或让其中一个绑定非惰性并先初始化：
+      lazy let a = b
+      lazy let b = a      // 错误：a -> b -> a
+      // 修复：lazy let a = 1
+      //       lazy let b = a
+
+stack trace:
+  0  main::__lazy_b at <file>:3:14

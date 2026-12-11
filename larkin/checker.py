@@ -28,6 +28,9 @@ from . import ast, typesys
 from .diag import DiagnosticBag, Label
 from .span import Span
 from .typesys import (
+    base_type,
+    is_primitive,
+    SubType,
     ANY,
     BOOL,
     CHAR,
@@ -135,6 +138,7 @@ _BUILTIN_NAMES = frozenset(
         "str",
         "int",
         "float",
+        "cfg",
     }
 )
 
@@ -149,6 +153,7 @@ _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "str": (1, 1),
     "int": (1, 1),
     "float": (1, 1),
+    "cfg": (1, 1),
 }
 
 _BUILTIN_RETS: dict[str, Type] = {
@@ -162,6 +167,7 @@ _BUILTIN_RETS: dict[str, Type] = {
     "str": STR,
     "int": INT,
     "float": FLOAT,
+    "cfg": BOOL,
 }
 
 _LABEL_PREVIOUS = "previous_definition"
@@ -221,6 +227,7 @@ class _ImplInfo:
     trait_name: str | None
     methods: dict[str, ast.FnDecl]
     type_params: tuple[str, ...] = ()
+    sub_path: tuple[str, ...] = ()
 
     @property
     def is_trait_impl(self) -> bool:
@@ -277,6 +284,12 @@ class Checker:
         self.enums: dict[str, ast.EnumDecl] = {}
         self.traits: dict[str, ast.TraitDecl] = {}
         self.impls: list[_ImplInfo] = []
+        self.globals: dict[str, ast.GlobalDecl] = {}
+        self.global_types: dict[str, Type] = {}
+        self.declared_subcategories: set[tuple[str, tuple[str, ...]]] = set()
+        self.subcategory_uses: list[
+            tuple[tuple[str, tuple[str, ...]], str, Span]
+        ] = []
         self.imports: dict[str, _Import] = {}
         self.used_imports: set[str] = set()
         self.active_decls: list[ast.Decl] = []
@@ -310,6 +323,7 @@ class Checker:
         self._collect()
         self._resolve_signatures()
         self._check_bodies()
+        self._validate_subcategories()
         self._emit_unused_imports()
         self._emit_unused_functions()
         self._interface = self._build_interface()
@@ -344,7 +358,9 @@ class Checker:
                 continue
             self.active_decls.append(decl)
             self._validate_attrs(decl)
-            if isinstance(decl, ast.ImportDecl):
+            if isinstance(decl, ast.GlobalDecl):
+                self._collect_global(decl)
+            elif isinstance(decl, ast.ImportDecl):
                 self._collect_import(decl)
             elif isinstance(decl, ast.FnDecl):
                 self._declare_function(decl)
@@ -430,19 +446,33 @@ class Checker:
                     return False
         return True
 
+    def _collect_global(self, decl: ast.GlobalDecl) -> None:
+        previous = self.globals.get(decl.name)
+        if previous is not None:
+            self.bag.add(
+                "E2001",
+                decl.span,
+                name=decl.name,
+                labels=[Label(previous.span, _LABEL_DEFINED)],
+            )
+            return
+        self.globals[decl.name] = decl
+
     # ------------------------------------------------------------------
     # Imports
     # ------------------------------------------------------------------
     def _collect_import(self, decl: ast.ImportDecl) -> None:
         if decl.kind == "path":
             self._collect_import_path(decl)
-        elif decl.kind == "names":
+        elif decl.kind in ("names", "from"):
             self._collect_import_names(decl)
+        elif decl.kind == "all":
+            self._collect_import_all(decl)
 
     def _collect_import_path(self, decl: ast.ImportDecl) -> None:
         segments = [str(segment) for segment in (decl.path or [])]
         if not segments:
-            self.bag.add("E5001", decl.span, module="")
+            self.bag.add("E0502", decl.span, module="")
             return
         full = "::".join(segments)
         if full in self.dep_interfaces:
@@ -458,13 +488,13 @@ class Checker:
             )
             return
         if len(segments) < 2:
-            self.bag.add("E5001", decl.span, module=full)
+            self.bag.add("E0502", decl.span, module=full)
             return
         parent = "::".join(segments[:-1])
         member = segments[-1]
         interface = self.dep_interfaces.get(parent)
         if interface is None:
-            self.bag.add("E5001", decl.span, module=parent)
+            self.bag.add("E0502", decl.span, module=parent)
             return
         imported = self._member_of(interface, member, decl.span)
         if imported is None:
@@ -474,11 +504,31 @@ class Checker:
         imported.span = decl.span
         self._bind_import(bind_name, imported)
 
+    def _collect_import_all(self, decl: ast.ImportDecl) -> None:
+        module_path = "::".join(str(segment) for segment in (decl.path or []))
+        interface = self.dep_interfaces.get(module_path)
+        if interface is None:
+            self.bag.add("E0502", decl.span, module=module_path)
+            return
+        exported: list[str] = []
+        exported.extend(interface.functions)
+        exported.extend(interface.structs)
+        exported.extend(interface.enums)
+        exported.extend(interface.traits)
+        for name in dict.fromkeys(exported):
+            imported = self._member_of(interface, name, decl.span)
+            if imported is None:
+                continue
+            self._bind_import(name, imported)
+            # A wildcard import is considered used by the import itself; do
+            # not flood the user with unused-import warnings.
+            self.used_imports.add(name)
+
     def _collect_import_names(self, decl: ast.ImportDecl) -> None:
         module_path = "::".join(str(segment) for segment in (decl.path or []))
         interface = self.dep_interfaces.get(module_path)
         if interface is None:
-            self.bag.add("E5001", decl.span, module=module_path)
+            self.bag.add("E0502", decl.span, module=module_path)
             return
         for entry in decl.names or []:
             imported = self._member_of(interface, entry.name, entry.span)
@@ -534,10 +584,12 @@ class Checker:
                 type_params=sig.type_params,
                 original=name,
             )
-        if self._interface_is_private(interface, name):
-            self.bag.add("E2013", span, name=name)
-        else:
-            self.bag.add("E5002", span, name=name, module=interface.module)
+        self.bag.add(
+            "E0503",
+            span,
+            name=name,
+            module=interface.module,
+        )
         return None
 
     @staticmethod
@@ -561,7 +613,7 @@ class Checker:
         previous = self.imports.get(name)
         if previous is not None:
             self.bag.add(
-                "E5003",
+                "E0504",
                 imported.span,
                 name=name,
                 labels=[Label(previous.span, "imported_here")],
@@ -884,17 +936,36 @@ class Checker:
                     found=type_to_str(resolved_trait),
                 )
         target = self._resolve_type(decl.type, impl_params)
-        if not isinstance(target, NamedType):
+        sub_path: tuple[str, ...] = ()
+        base_target: NamedType | None = None
+        if isinstance(target, SubType) and isinstance(target.base, NamedType):
+            base_target = target.base
+            sub_path = target.path
+            self.declared_subcategories.add((base_target.name, sub_path))
+        elif isinstance(target, NamedType):
+            base_target = target
+        if base_target is None:
             if not isinstance(target, ErrorType):
                 self.bag.add("E3025", decl.type.span, name=type_to_str(target))
-            target = NamedType("", ())
+            base_target = NamedType("", ())
             decl.type_name = ""
         else:
-            decl.type_name = target.name
-            if not self._is_local_type(target.name):
-                self.bag.add("E3025", decl.type.span, name=target.name)
+            decl.type_name = base_target.name
+            if not self._is_local_type(base_target.name):
+                self.bag.add("E3025", decl.type.span, name=base_target.name)
         decl.trait_name = trait_type.name if trait_type is not None else None
-        owner_short = short_name(target.name) if target.name else ""
+        owner_short = short_name(base_target.name) if base_target.name else ""
+        if sub_path:
+            owner_short = owner_short + "::" + "::".join(sub_path)
+        receiver_type: Type = (
+            SubType(NamedType(base_target.name, base_target.args), sub_path)
+            if sub_path
+            else (
+                NamedType(base_target.name, base_target.args)
+                if base_target.name
+                else ErrorType()
+            )
+        )
         methods: dict[str, ast.FnDecl] = {}
         method_spans: dict[str, Span] = {}
         for method in decl.methods:
@@ -911,7 +982,7 @@ class Checker:
                 method_spans[method.name] = method.span
             self._sign_method(
                 method,
-                target if target.name else ErrorType(),
+                receiver_type,
                 decl.trait_name,
                 owner_short,
                 extra_type_params=impl_params,
@@ -920,11 +991,12 @@ class Checker:
                 methods[method.name] = method
         info = _ImplInfo(
             decl=decl,
-            type_name=target.name,
-            type_args=target.args,
+            type_name=base_target.name,
+            type_args=base_target.args,
             trait_name=decl.trait_name,
             methods=methods,
             type_params=tuple(impl_params),
+            sub_path=sub_path,
         )
         self.impls.append(info)
         if trait_type is not None:
@@ -1001,6 +1073,49 @@ class Checker:
     # ------------------------------------------------------------------
     # Type expression resolution
     # ------------------------------------------------------------------
+    _BUILTIN_SUBCATEGORIES: dict[str, frozenset[str]] = {
+        "Int": frozenset({"Signed", "Unsigned"}),
+        "Float": frozenset({"Finite", "Infinite"}),
+        "Str": frozenset({"Utf8", "Raw"}),
+    }
+
+    def _resolve_subcategory(
+        self, texpr: ast.TypeName, report: bool
+    ) -> Type | None:
+        """Resolve ``Base::Sub`` into a :class:`SubType` when applicable."""
+        parts = list(texpr.qualifier) + [texpr.name]
+        if not texpr.qualifier or not parts[-1]:
+            return None
+        head = parts[0]
+        if head in _PRIMITIVES and len(parts) > 1:
+            allowed = self._BUILTIN_SUBCATEGORIES.get(head)
+            if allowed is not None and parts[1] not in allowed:
+                if report:
+                    self.bag.add(
+                        "E0710",
+                        texpr.span,
+                        name="::".join(parts),
+                    )
+                return ErrorType()
+            return SubType(_PRIMITIVES[head], tuple(parts[1:]))
+        # Custom subcategory: find the longest prefix that names a type.
+        for split in range(len(parts) - 1, 0, -1):
+            base_name = parts[split - 1]
+            base_qualifier = parts[: split - 1]
+            reference = self._lookup_type_ref(base_name, base_qualifier)
+            if reference is None:
+                continue
+            path = tuple(parts[split:])
+            key = (reference.qualified, path)
+            self.subcategory_uses.append((key, "::".join(parts), texpr.span))
+            return SubType(NamedType(reference.qualified), path)
+        return None
+
+    def _validate_subcategories(self) -> None:
+        for key, spelling, span in self.subcategory_uses:
+            if key not in self.declared_subcategories:
+                self.bag.add("E0710", span, name=spelling)
+
     def _resolve_type(
         self,
         texpr: ast.TypeExpr | None,
@@ -1017,6 +1132,14 @@ class Checker:
                 self._resolve_type(arg, tps, allow_trait=allow_trait, report=report)
                 for arg in (texpr.args or [])
             )
+            if texpr.qualifier and not texpr.name in tps:
+                subcategory = self._resolve_subcategory(texpr, report)
+                if subcategory is not None:
+                    if args and report:
+                        self.bag.add(
+                            "E3016", texpr.span, n=0, found=len(args)
+                        )
+                    return subcategory
             if not texpr.qualifier and texpr.name in tps:
                 if args:
                     if report:
@@ -1344,12 +1467,28 @@ class Checker:
         )
 
     def _find_method(self, receiver: Type, name: str) -> _MethodRef | None:
+        sub_path: tuple[str, ...] = ()
+        if isinstance(receiver, SubType):
+            sub_path = receiver.path
+            receiver = receiver.base
         if not isinstance(receiver, NamedType):
             return None
         base = receiver.name
+        if sub_path:
+            for impl in self.impls:
+                if impl.type_name != base or impl.sub_path != sub_path:
+                    continue
+                decl = impl.methods.get(name)
+                if decl is not None:
+                    signature = self._specialize_method_sig(
+                        self._fn_sig(decl), impl.type_params, receiver
+                    )
+                    return _MethodRef(signature, decl.qualified_name, decl)
         # local inherent impls
         for impl in self.impls:
             if impl.is_trait_impl or impl.type_name != base:
+                continue
+            if impl.sub_path:
                 continue
             decl = impl.methods.get(name)
             if decl is not None:
@@ -1396,7 +1535,14 @@ class Checker:
     # Pass 3: bodies
     # ------------------------------------------------------------------
     def _check_bodies(self) -> None:
+        # Global initializers are checked first so functions can use them
+        # regardless of declaration order.
         for decl in self.active_decls:
+            if isinstance(decl, ast.GlobalDecl):
+                self._check_global(decl)
+        for decl in self.active_decls:
+            if isinstance(decl, ast.GlobalDecl):
+                continue
             if isinstance(decl, ast.FnDecl):
                 self._check_function(decl, None, None)
             elif isinstance(decl, ast.ImplDecl):
@@ -1410,9 +1556,16 @@ class Checker:
                 )
                 if info is not None:
                     target = (
-                        NamedType(info.type_name, info.type_args)
-                        if info.type_name
-                        else ErrorType()
+                        SubType(
+                            NamedType(info.type_name, info.type_args),
+                            info.sub_path,
+                        )
+                        if info.sub_path
+                        else (
+                            NamedType(info.type_name, info.type_args)
+                            if info.type_name
+                            else ErrorType()
+                        )
                     )
                 impl_params: dict[str, TypeVar] = {}
                 if info is not None:
@@ -1438,6 +1591,33 @@ class Checker:
                             receiver,
                             qualify(self.module_path, decl.name),
                         )
+
+    def _check_global(self, decl: ast.GlobalDecl) -> None:
+        if decl.type is not None:
+            annotation = self._resolve_type(decl.type, {})
+            self.global_types[decl.name] = annotation
+        else:
+            annotation = None
+        if decl.init is None:
+            if annotation is None:
+                self.bag.add("E3013", decl.span)
+                self.global_types[decl.name] = ErrorType()
+                return
+            self.global_types.setdefault(decl.name, annotation)
+            return
+        init_type = self._check_expr(decl.init)
+        if annotation is not None and not isinstance(init_type, ErrorType):
+            self._assignable_or_subcategory_error(
+                annotation, init_type, decl.init.span
+            )
+            self.global_types[decl.name] = annotation
+        else:
+            self.global_types[decl.name] = (
+                ErrorType()
+                if isinstance(init_type, (ErrorType,)) or init_type == VOID
+                else init_type
+            )
+        decl.global_type = self.global_types[decl.name]
 
     def _check_function(
         self,
@@ -1532,7 +1712,9 @@ class Checker:
         for name, decl in self.functions.items():
             if getattr(decl, "exported", False):
                 continue
-            if name == "main" or self._has_attr(decl, "test"):
+            if name in ("main", getattr(self, "entry_function", None)):
+                continue
+            if self._has_attr(decl, "test"):
                 continue
             qualified = getattr(decl, "qualified_name", qualify(self.module_path, name))
             if qualified in self.used_functions:
@@ -1629,13 +1811,11 @@ class Checker:
             init_type = self._check_expr(stmt.init, expected=annotation)
         declared = annotation
         if annotation is not None:
-            if not is_assignable(annotation, init_type):
-                self.bag.add(
-                    "E3001",
-                    (stmt.init.span if stmt.init is not None else stmt.span),
-                    expected=type_to_str(annotation),
-                    found=type_to_str(init_type),
-                )
+            self._assignable_or_subcategory_error(
+                annotation,
+                init_type,
+                (stmt.init.span if stmt.init is not None else stmt.span),
+            )
         else:
             declared = init_type if init_type is not None else ErrorType()
         if declared is None:
@@ -1652,13 +1832,9 @@ class Checker:
         target_type = self._check_lvalue(node.target)
         value_type = self._check_expr(node.value, expected=target_type)
         if node.op == "=":
-            if not is_assignable(target_type, value_type):
-                self.bag.add(
-                    "E3014",
-                    node.value.span,
-                    expected=type_to_str(target_type),
-                    found=type_to_str(value_type),
-                )
+            self._assignable_or_subcategory_error(
+                target_type, value_type, node.value.span, code="E3014"
+            )
         else:
             binary_op = node.op[:-1] if node.op.endswith("=") else node.op
             result = self._binary_result(
@@ -1677,6 +1853,15 @@ class Checker:
 
     def _check_lvalue(self, target: ast.Expr) -> Type:
         if isinstance(target, ast.Var):
+            global_decl = self.globals.get(target.name)
+            if global_decl is not None:
+                target.binding_kind = "global"
+                target.global_name = qualify(self.module_path, target.name)
+                if not global_decl.mutable:
+                    self.bag.add("E2005", target.span, name=target.name)
+                return self._annotate(
+                    target, self.global_types.get(target.name, ErrorType())
+                )
             local = self._find_local(target.name)
             if local is None:
                 self.bag.add("E2001", target.span, name=target.name)
@@ -1702,6 +1887,13 @@ class Checker:
         while isinstance(root, (ast.Index, ast.FieldAccess)):
             root = root.obj
         if isinstance(root, ast.Var):
+            global_decl = self.globals.get(root.name)
+            if global_decl is not None:
+                root.binding_kind = "global"
+                root.global_name = qualify(self.module_path, root.name)
+                if not global_decl.mutable:
+                    self.bag.add("E2005", expr.span, name=root.name)
+                return
             local = self._find_local(root.name)
             if local is not None:
                 local.mutated = True
@@ -1841,6 +2033,12 @@ class Checker:
             local.used = True
             node.binding_kind = "local"
             return self._annotate(node, local.type)
+        if node.name in self.globals:
+            node.binding_kind = "global"
+            node.global_name = qualify(self.module_path, node.name)
+            return self._annotate(
+                node, self.global_types.get(node.name, ErrorType())
+            )
         if node.name == "self":
             self.bag.add("E2017", node.span)
             return self._annotate(node, ErrorType())
@@ -1994,6 +2192,8 @@ class Checker:
             return FnType((STR,), VOID)
         if name == "assert":
             return FnType((BOOL, STR), VOID)
+        if name == "cfg":
+            return FnType((STR,), BOOL)
         if name == "int":
             return FnType((ANY,), INT)
         if name == "float":
@@ -2031,13 +2231,9 @@ class Checker:
         else:
             for argument, parameter in zip(node.args, callee_type.params):
                 actual = self._check_expr(argument, expected=parameter)
-                if not is_assignable(parameter, actual):
-                    self.bag.add(
-                        "E3006",
-                        argument.span,
-                        expected=type_to_str(parameter),
-                        found=type_to_str(actual),
-                    )
+                self._assignable_or_subcategory_error(
+                    parameter, actual, argument.span, code="E3006"
+                )
         node.call_kind = "fn"
         node.target_name = ""
         node.mono_args = []
@@ -2139,13 +2335,9 @@ class Checker:
         else:
             for argument, parameter in zip(node.args, fn_type.params):
                 actual = self._check_expr(argument, expected=parameter)
-                if not is_assignable(parameter, actual):
-                    self.bag.add(
-                        "E3006",
-                        argument.span,
-                        expected=type_to_str(parameter),
-                        found=type_to_str(actual),
-                    )
+                self._assignable_or_subcategory_error(
+                    parameter, actual, argument.span, code="E3006"
+                )
         node.call_kind = "fn"
         node.target_name = ""
         node.mono_args = []
@@ -2238,13 +2430,9 @@ class Checker:
             unify(parameter, actual, mapping)
         for index, (parameter, actual) in enumerate(zip(params, actual_types)):
             expected_type = substitute(parameter, mapping)
-            if not is_assignable(expected_type, actual):
-                self.bag.add(
-                    "E3006",
-                    node.args[index].span,
-                    expected=type_to_str(expected_type),
-                    found=type_to_str(actual),
-                )
+            self._assignable_or_subcategory_error(
+                expected_type, actual, node.args[index].span, code="E3006"
+            )
         return True
 
     def _finalize_mono(
@@ -2463,7 +2651,56 @@ class Checker:
         node.receiver_type = receiver_type
         return self._annotate(node, substitute(signature.ret, mapping))
 
+    def _check_cfg_call(self, node: ast.Call) -> Type:
+        """Type-check the compile-time ``cfg("key")`` builtin.
+
+        The key must be a string literal. Missing keys evaluate to ``False`` so
+        that optional configuration can be tested without declaring it.
+        """
+        if len(node.args) != 1:
+            self.bag.add("E3005", node.span, n=1, found=len(node.args))
+            result: Type = BOOL
+        else:
+            argument = self._check_expr(node.args[0])
+            if isinstance(node.args[0], ast.StrLit):
+                key = str(node.args[0].value)
+                entry = (
+                    self.compile_context.get(key)
+                    if self.compile_context is not None
+                    else None
+                )
+                if entry is None:
+                    node.cfg_value = False
+                    node.cfg_kind = "bool"
+                    result = BOOL
+                else:
+                    node.cfg_value = entry.value
+                    node.cfg_kind = entry.kind
+                    result = {
+                        "bool": BOOL,
+                        "str": STR,
+                        "int": INT,
+                        "float": FLOAT,
+                    }[entry.kind]
+            else:
+                self.bag.add(
+                    "E3006",
+                    node.args[0].span,
+                    expected="Str literal",
+                    found=type_to_str(argument),
+                )
+                result = BOOL
+        node.call_kind = "builtin"
+        node.target_name = "cfg"
+        node.mono_args = []
+        node.mono_key = "cfg"
+        node.is_method_call = False
+        node.receiver_type = None
+        return self._annotate(node, result)
+
     def _builtin_call(self, node: ast.Call, name: str) -> Type:
+        if name == "cfg":
+            return self._check_cfg_call(node)
         minimum, maximum = _BUILTIN_ARITY[name]
         if not (minimum <= len(node.args) <= maximum):
             self.bag.add(
@@ -2674,13 +2911,9 @@ class Checker:
                 continue
             expected_type = substitute(field_type, mapping)
             actual = self._type_of(field_init.value)
-            if not is_assignable(expected_type, actual):
-                self.bag.add(
-                    "E3001",
-                    field_init.value.span,
-                    expected=type_to_str(expected_type),
-                    found=type_to_str(actual),
-                )
+            self._assignable_or_subcategory_error(
+                expected_type, actual, field_init.value.span
+            )
         mono_args: list[Type] = []
         for name in type_params:
             if name in mapping:
@@ -2700,6 +2933,8 @@ class Checker:
         object_type = self._check_expr(node.obj)
         if isinstance(object_type, ErrorType):
             return self._annotate(node, ErrorType())
+        if isinstance(object_type, SubType):
+            object_type = object_type.base
         if isinstance(object_type, NamedType):
             struct_sig = self._struct_sig(object_type)
             if struct_sig is not None:
@@ -2864,7 +3099,11 @@ class Checker:
                 )
             return BOOL
         if op in ("==", "!="):
-            if is_numeric(left) and is_numeric(right) and left != right:
+            if (
+                is_numeric(left)
+                and is_numeric(right)
+                and base_type(left) != base_type(right)
+            ):
                 self.bag.add(
                     "E3002",
                     span,
@@ -2885,7 +3124,7 @@ class Checker:
         if op in ("<", "<=", ">", ">="):
             if is_numeric(left) or is_numeric(right):
                 if is_numeric(left) and is_numeric(right):
-                    if left != right:
+                    if base_type(left) != base_type(right):
                         self.bag.add(
                             "E3002",
                             span,
@@ -2899,7 +3138,10 @@ class Checker:
                     )
                 )
                 return BOOL
-            if left == right and left in (CHAR, STR):
+            if (
+                base_type(left) == base_type(right)
+                and base_type(left) in (CHAR, STR)
+            ):
                 return BOOL
             self.bag.add(
                 "E3003",
@@ -2909,13 +3151,17 @@ class Checker:
             )
             return BOOL
         if op in ("+", "-", "*", "/", "%", "**"):
-            if left == INT and right == INT:
+            if is_primitive(left, "Int") and is_primitive(right, "Int"):
                 return INT
-            if left == FLOAT and right == FLOAT:
+            if is_primitive(left, "Float") and is_primitive(right, "Float"):
                 return FLOAT
-            if op == "+" and left == STR and right == STR:
+            if op == "+" and is_primitive(left, "Str") and is_primitive(right, "Str"):
                 return STR
-            if is_numeric(left) and is_numeric(right) and left != right:
+            if (
+                is_numeric(left)
+                and is_numeric(right)
+                and base_type(left) != base_type(right)
+            ):
                 self.bag.add(
                     "E3002",
                     span,
@@ -2931,7 +3177,7 @@ class Checker:
             )
             return ErrorType()
         if op in ("&", "|", "^", "<<", ">>"):
-            if left == INT and right == INT:
+            if is_primitive(left, "Int") and is_primitive(right, "Int"):
                 return INT
             self.bag.add(
                 "E3003",
@@ -2941,7 +3187,7 @@ class Checker:
             )
             return ErrorType()
         if op == "..":
-            if left == INT and right == INT:
+            if is_primitive(left, "Int") and is_primitive(right, "Int"):
                 return RangeType()
             self.bag.add(
                 "E3003", span, op="..", type=f"{type_to_str(left)}, {type_to_str(right)}"
@@ -2949,6 +3195,28 @@ class Checker:
             return ErrorType()
         self.bag.add("E3027", span, feature=f"operator `{op}`")
         return ErrorType()
+
+    def _assignable_or_subcategory_error(
+        self, expected: Type, actual: Type, span: Span, code: str = "E3001"
+    ) -> bool:
+        """True when assignable; emits E0711 for subcategory conversions."""
+        if is_assignable(expected, actual):
+            return True
+        if isinstance(expected, SubType) or isinstance(actual, SubType):
+            self.bag.add(
+                "E0711",
+                span,
+                found=type_to_str(actual),
+                expected=type_to_str(expected),
+            )
+            return False
+        self.bag.add(
+            code,
+            span,
+            expected=type_to_str(expected),
+            found=type_to_str(actual),
+        )
+        return False
 
     def _check_cast(self, node: ast.Cast) -> Type:
         target = self._resolve_type(node.target, self.type_params)
@@ -2958,20 +3226,40 @@ class Checker:
         if isinstance(source, ErrorType) or isinstance(target, ErrorType):
             return self._annotate(node, target)
         kind: str | None = None
-        if source == INT:
-            if target == FLOAT:
+        source_base = base_type(source)
+        target_base = base_type(target)
+        if source_base == target_base and (
+            isinstance(source, SubType) or isinstance(target, SubType)
+        ):
+            source_path = source.path if isinstance(source, SubType) else ()
+            target_path = target.path if isinstance(target, SubType) else ()
+            nested = (
+                target_path[: len(source_path)] == source_path
+                or source_path[: len(target_path)] == target_path
+            )
+            if not nested:
+                self.bag.add(
+                    "E3022",
+                    node.span,
+                    from_type=type_to_str(source),
+                    to_type=type_to_str(target),
+                )
+                return self._annotate(node, target)
+            kind = "subtype"
+        elif source_base == INT:
+            if target_base == FLOAT:
                 kind = "int_float"
-            elif target == CHAR:
+            elif target_base == CHAR:
                 kind = "int_char"
-            elif target == INT:
+            elif target_base == INT:
                 kind = "int_int"
-        elif source == FLOAT:
-            if target == INT:
+        elif source_base == FLOAT:
+            if target_base == INT:
                 kind = "float_int"
-            elif target == FLOAT:
+            elif target_base == FLOAT:
                 kind = "float_float"
-        elif source == CHAR:
-            if target == INT:
+        elif source_base == CHAR:
+            if target_base == INT:
                 kind = "char_int"
         if kind is None:
             self.bag.add(
@@ -3501,6 +3789,15 @@ def check_module(
     module: ast.Module,
     dep_interfaces: dict[str, Interface] | None,
     bag: DiagnosticBag,
+    entry_function: str | None = None,
+    compile_context: Any = None,
 ) -> Interface:
-    """Check one module and return its exported interface."""
-    return Checker(module, dep_interfaces, bag).check()
+    """Check one module and return its exported interface.
+
+    ``entry_function`` names the module's entry point (from
+    ``head_define::entry``); it is never reported as unused.
+    """
+    checker = Checker(module, dep_interfaces, bag)
+    checker.entry_function = entry_function
+    checker.compile_context = compile_context
+    return checker.check()

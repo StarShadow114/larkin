@@ -1,0 +1,13 @@
+error[E0701]: 头定义语法错误
+  --> <file>:1:1
+  |
+1 | #let broken
+  | ^~~~~~~~~~~
+  |
+  = explanation:
+    `#let` 头定义行无法解析：expected `=` between the key and its value。头定义的格式是
+    `#let [名字 :] 键 = <值>`，值必须是尖括号包裹的编译期字面量。
+  = help:
+    使用文档中的形式之一：
+
+因 1 个错误而中止

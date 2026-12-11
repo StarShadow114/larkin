@@ -64,16 +64,21 @@ def _with_entry(config: Any, entry: Path) -> Any:
         return new_config
 
 
-def main_function(module: ast.Module) -> ast.FnDecl | None:
-    """Return the active ``fn main`` of a module, if any."""
+def entry_function(module: ast.Module, name: str = "main") -> ast.FnDecl | None:
+    """Return the active function ``name`` of a module, if any."""
     for decl in module.decls:
         if (
             isinstance(decl, ast.FnDecl)
-            and decl.name == "main"
+            and decl.name == name
             and codegen.cfg_active(decl)
         ):
             return decl
     return None
+
+
+def main_function(module: ast.Module) -> ast.FnDecl | None:
+    """Return the active ``fn main`` of a module, if any."""
+    return entry_function(module, "main")
 
 
 def build_project(
@@ -108,6 +113,10 @@ def build_project(
 
     stream = verbose_stream if verbose_stream is not None else sys.stderr
     loaded = modules.discover(config, bag)
+    context = loaded.merged_context(bag)
+    loaded.context = context
+    loaded.entry_function = context.entry_name
+    loaded.is_test = context.is_test
     result = BuildResult(ok=False, loaded=loaded, config=config)
     statuses: list[UnitStatus] = []
     if bag.has_errors:
@@ -180,14 +189,29 @@ def _build_units(
     units: dict[str, Any] = {}
     interfaces: dict[str, Any] = {}
 
+    entry_function_name = getattr(loaded, "entry_function", "main") or "main"
     if require_main:
-        entry_main = main_function(loaded.entry)
+        entry_main = entry_function(loaded.entry, entry_function_name)
         if entry_main is None:
-            bag.add(
-                "E2016",
-                loaded.entry.span,
-                module=loaded.entry_module,
-            )
+            if getattr(loaded, "is_test", False):
+                # A test file marked by head_define::test has no entry point.
+                test_define = getattr(loaded, "context", None)
+                test_define = (
+                    test_define.get("head_define::test")
+                    if test_define is not None
+                    else None
+                )
+                span = (
+                    test_define.span if test_define is not None
+                    else loaded.entry.span
+                )
+                bag.add("E0201", span)
+            else:
+                bag.add(
+                    "E2016",
+                    loaded.entry.span,
+                    module=loaded.entry_module,
+                )
         elif len(entry_main.params) > 0:
             bag.add(
                 "E2016",
@@ -246,7 +270,17 @@ def _build_units(
             status.reason = "cache disabled"
 
         # -- miss: type-check -----------------------------------------
-        interface = check_module(module, interfaces, bag)
+        interface = check_module(
+            module,
+            interfaces,
+            bag,
+            entry_function=(
+                getattr(loaded, "entry_function", "main")
+                if module_path == loaded.entry_module
+                else None
+            ),
+            compile_context=getattr(loaded, "context", None),
+        )
         new_errors = [
             d for d in bag.diagnostics[index_before:]
             if d.effective_severity == "error"
@@ -308,6 +342,7 @@ def _build_units(
             [units[name] for name in loaded.order if name in units],
             loaded.entry_module,
             bag,
+            entry_function=getattr(loaded, "entry_function", "main"),
         )
     except Exception as exc:  # noqa: BLE001 - surfaced as internal error upstream
         raise codegen.CodegenError(str(exc)) from exc
@@ -485,8 +520,24 @@ def package_program(
 # ---------------------------------------------------------------------------
 
 
-def discover_tests(config: Any) -> list[Path]:
-    """Return test files matching ``test.dir`` / ``test.pattern``."""
+def discover_tests(
+    config: Any, targets: list[Path] | None = None
+) -> list[Path]:
+    """Return the test files to run.
+
+    Without ``targets`` the configured ``test.dir`` / ``test.pattern`` is used.
+    With ``targets`` each entry may be a ``.lk`` file or a directory; files are
+    taken verbatim and directories are scanned with the configured pattern.
+    """
+    if targets:
+        files: list[Path] = []
+        for target in targets:
+            path = Path(target)
+            if path.is_file():
+                files.append(path)
+            elif path.is_dir():
+                files.extend(sorted(path.rglob(config.test.pattern)))
+        return sorted(dict.fromkeys(files))
     directory = Path(config.test.dir)
     if not directory.is_absolute():
         directory = Path(config.root) / directory
@@ -495,7 +546,13 @@ def discover_tests(config: Any) -> list[Path]:
     return sorted(directory.glob(config.test.pattern))
 
 
-def run_tests(config: Any, bag: DiagnosticBag, i18n: Any, verbose: bool = False) -> int:
+def run_tests(
+    config: Any,
+    bag: DiagnosticBag,
+    i18n: Any,
+    verbose: bool = False,
+    targets: list[Path] | None = None,
+) -> int:
     """Compile and run every ``@test`` function in the configured test files."""
     from .diag import Renderer
     from .vm import VM, LarkinRuntimeError
@@ -503,12 +560,15 @@ def run_tests(config: Any, bag: DiagnosticBag, i18n: Any, verbose: bool = False)
     from . import __version__
 
     renderer = Renderer(i18n)
-    files = discover_tests(config)
+    files = discover_tests(config, targets)
     if not files:
-        print(
-            f"no test files matched {config.test.dir}/{config.test.pattern}",
-            file=sys.stderr,
-        )
+        if targets:
+            print("no test files matched the given targets", file=sys.stderr)
+        else:
+            print(
+                f"no test files matched {config.test.dir}/{config.test.pattern}",
+                file=sys.stderr,
+            )
         return 1
     failures = 0
     total = 0

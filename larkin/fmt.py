@@ -487,15 +487,54 @@ def format_source(
     """
     options = options if options is not None else FormatOptions()
     normalized = source.replace("\r\n", "\n").replace("\r", "\n")
+    # Header definitions (`#let ... = <...>`) are compiler metadata, not
+    # ordinary syntax: keep their exact spelling instead of re-spacing them.
+    protected, header_like = _protect_header_lines(normalized)
     local_bag = DiagnosticBag()
-    tokens = tokenize(normalized, file, local_bag)
+    tokens = tokenize(protected, file, local_bag)
     if bag is not None:
         bag.extend(local_bag)
     if local_bag.has_errors:
         return FormatResult(source, False)
-    events = _build_events(normalized, tokens)
-    text = _render(events, normalized, options)
+    events = _build_events(protected, tokens)
+    text = _render(events, protected, options)
+    if header_like:
+        text = _restore_header_lines(text, header_like)
     return FormatResult(text, text != source)
+
+
+_HEADER_SENTINEL = "// larkin:header:"
+
+
+def _protect_header_lines(source: str) -> tuple[str, dict[str, str]]:
+    """Replace ``#let`` header lines with comments so the formatter keeps them."""
+    try:
+        from .header import _header_zone_end
+    except Exception:  # pragma: no cover - defensive
+        return source, {}
+    lines = source.split("\n")
+    end = _header_zone_end(source)
+    originals: dict[str, str] = {}
+    for index in range(end):
+        stripped = lines[index].strip()
+        if not stripped.startswith("#let"):
+            continue
+        sentinel = f"{_HEADER_SENTINEL}{index}"
+        originals[sentinel] = lines[index]
+        lines[index] = sentinel
+    if not originals:
+        return source, {}
+    return "\n".join(lines), originals
+
+
+def _restore_header_lines(text: str, originals: dict[str, str]) -> str:
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        original = originals.get(stripped)
+        if original is not None:
+            lines[index] = original
+    return "\n".join(lines)
 
 
 def format_file(

@@ -1,0 +1,17 @@
+error[E0802]: `lazy` cannot modify `struct`
+  --> <file>:1:6
+  |
+1 | lazy struct Foo {
+  |      ^~~~~~
+  |
+  = explanation:
+    The `lazy` modifier applies to functions, variables (`let`/`mut`) and
+    imports. Declarations such as `struct`, `enum`, `trait`, `impl` or `module`
+    are compiled ahead of time and cannot be made lazy.
+  = help:
+    Move `lazy` to a supported declaration, for example:
+      lazy fn expensive() -> Int { ... }
+      lazy let table = compute_table()
+      lazy import heavy::module
+
+aborting due to 1 error(s)

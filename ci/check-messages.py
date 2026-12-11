@@ -36,8 +36,13 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
     "E": [
         (1, 9),        # lexical
         (1001, 1016),  # syntax
+        (201, 201),    # entry point (phase 2)
         (2001, 2017),  # name resolution
         (3001, 3027),  # type checking
+        (501, 504),    # module/import resolution (phase 2)
+        (701, 702),    # header definitions (phase 2)
+        (710, 711),    # type subcategories (phase 2)
+        (801, 802),    # lazy initialization (phase 2)
         (5001, 5007),  # modules
         (601, 605),    # project.yml
         (610, 611),    # incremental cache / build
@@ -46,6 +51,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (1, 8),        # warnings
         (601, 603),    # project.yml warnings
         (610, 612),    # cache warnings
+        (701, 702),    # header definition warnings (phase 2)
     ],
     "R": [
         (1, 8),        # runtime

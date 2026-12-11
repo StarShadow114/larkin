@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import locale
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -85,16 +86,29 @@ class _SafeDict(dict):
         return "{" + key + "}"
 
 
+_PLACEHOLDER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
 def format_message(template: str, args: dict[str, Any] | None = None) -> str:
-    """Format ``template`` with ``args``, leaving unknown placeholders intact."""
+    """Substitute known ``{placeholders}`` and leave everything else intact.
+
+    Diagnostic bodies embed code examples that legitimately contain braces
+    (``if x { ... }``), so Python's ``format`` machinery is deliberately not
+    used: only placeholders that name an argument are replaced, and unknown
+    names or stray braces are preserved verbatim.
+    """
     if not template:
         return ""
     if not args:
         return template
-    try:
-        return template.format_map(_SafeDict(args))
-    except (ValueError, IndexError):  # malformed template: never crash the compiler
-        return template
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in args:
+            return str(args[name])
+        return match.group(0)
+
+    return _PLACEHOLDER_RE.sub(replace, template)
 
 
 def _normalise_lang(raw: str | None) -> str | None:

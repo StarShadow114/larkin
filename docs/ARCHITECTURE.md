@@ -43,6 +43,7 @@ tests/…  examples/…  benchmarks/…  ci/…
 ```
 source files
   -> modules.discover(entry)          # import graph, cycle detection, topo order
+  -> header.preprocess_file          # #let headers + companion .lki, BEFORE lexing
   -> lexer.tokenize -> parser.parse   # per file (fresh parse is cached too)
   -> incremental.plan                  # cache key per unit
   -> checker.check(module, dep interfaces)   # writes semantic annotations
@@ -103,13 +104,16 @@ TupleType(items: tuple)
 FnType(params: tuple, ret)
 NamedType(name, args: tuple)   # qualified name, e.g. "util::Pair"
 OptionalType(inner)
+SubType(base, path)            # Int::Signed, Foo::Bar (no runtime representation)
 TypeVar(name)                  # generic parameter inside generic bodies
 ErrorType()                    # poison type, suppresses cascades
 RangeType()                    # internal, only valid as `for` iterable
 ```
 
 `type_to_str`: `Int`, `[Int]`, `(Int, Str)`, `fn(Int) -> Bool`, `Pair[Int, Str]`,
-`Int?`, `T`. No implicit numeric conversions (`Int`/`Float` mismatch is E3002).
+`Int?`, `T`, `Int::Signed`. `SubType` upcasts implicitly to its base and to any
+declared prefix of its path; downcasts require `as` (E0711 for implicit
+attempts). No implicit numeric conversions (`Int`/`Float` mismatch is E3002).
 `Any` accepts every value for building builtins (`print`), but operations on
 `Any` other than passing/printing are E3003.
 
@@ -126,6 +130,9 @@ in the incremental cache and hashed for dependency invalidation (§8).
     is_method: bool = False
     receiver_type: Type | None = None
     trait_name: str | None = None
+@dataclass class GlobalDecl:
+    name: str; mutable: bool; type: TypeExpr | None; init: Expr | None
+    lazy: bool; span: Span
 @dataclass class Interface:
     module: str
     functions: dict[str, FnSig]      # exported only
@@ -182,12 +189,15 @@ Constants: `{"t":"int"|"float"|"str"|"char"|"bool"|"nil","v":...}`.
 |32..34|NEG NOT BITNOT|unary|
 |35..40|EQ NE LT LE GT GE|Int/Float/Char/Bool/Str/arrays/structs/enums by value; nil==nil true|
 |41..45|BITAND BITOR BITXOR SHL SHR|Int only; SHL/SHR mask shift count to 0..63|
-|46|CAST k|k: 0 int→float, 1 float→int (trunc), 2 int→char, 3 char→int, 4 int→int, 5 float→float|
+|46|CAST k|k: 0 int→float, 1 float→int (trunc), 2 int→char, 3 char→int, 4 int→int, 5 float→float, 6 subcategory↔base (identity)|
 |47|UNWRAP|nil → R0001; else identity|
 |48|ITER_NEW|[array/Str/Range] → iterator|
 |49|ITER_NEXT t|[iter] → if exhausted: pop, jump t; else push elem (stack [iter, elem])|
 |50|MAKE_RANGE|[start, end] → Range (Ints)|
 |51|JUMP_IF_NOT_NIL t|peek top; if nil jump (without pop? no: pop) — used by `nil` patterns|
+|52|GLOBAL_GET name|push module global `name` (NIL if uninitialized)|
+|53|GLOBAL_SET name|pop → module global `name`|
+|54|LAZY_GET name, thunk|one-shot lazy init: execute `thunk` on first access, cache result; E0801 on a dependency cycle|
 
 Note: every function returns exactly one value (Void functions return the nil
 sentinel); `RETURN` always pops one value.  Void calls leave `nil` on the stack
@@ -196,19 +206,38 @@ and codegen emits `POP` in statement position.
 Builtins (`CALL "builtin::x"`): `print` (1 arg, no newline), `println`,
 `eprintln`, `len` (Str/array → Int), `push` (mut array + elem → Void, returns
 nil), `panic` (Str → runtime R0006), `assert` (Bool + optional Str → R0005),
-`str` (any → Str), `int` (Float/Char/Int → Int), `float` (Int/Float → Float).
+`str` (any → Str), `int` (Float/Char/Int → Int), `float` (Int/Float → Float),
+`cfg` (Str literal → compile-time constant; folded away by codegen).
 Codegen pops results in statement position.
+
+Module-level `let`/`mut` bindings live in a bundle-wide globals table
+(`bundle["globals"]` = `[{name, mutable, lazy, thunk}]`). Non-lazy globals are
+evaluated in module order before the entry function; lazy globals are evaluated
+by `LAZY_GET` on first read. `UnitObject` carries the per-module metadata and
+each global has a synthesized thunk function (`module::__init_<name>` /
+`module::__lazy_<name>`).
 
 ## 6. Modules & imports (`modules.py`)
 
-* Module path = path relative to the entry file's directory.
-* `import a::b::item` — if `a/b/item.lk` exists → import module bound as `item`
-  (qualified use `item::f()`); else treat `item` as an exported item of module
-  `a::b`. Aliases: `import ... as alias`.
-* `import { x, y as z } from a::b` — names must be exported by `a::b`.
-* Private (non-`export`) items are invisible across modules (E2013/E5007).
-* Cycles: E5004 with the full import chain.
-* The entry module must define `fn main() -> Void` (E2016 if missing).
+* Module path = file path relative to the project source root (entry file
+  directory first, then project root for imports), without `.lk`, `/` → `::`.
+* Import forms: `import a::b`, `import a::b as alias`,
+  `import { x, y as z } from a::b`, `import * from a::b`,
+  `from a::b import x, y`. `::` and `.` are interchangeable in module paths.
+* Resolution order for `path::to::module`: importing module's root, project
+  root, dependency roots. `path/to/module.lk` wins; otherwise the directory
+  module `path/to/module/mod.lk`.
+* Private (non-`export`) items are invisible across modules (**E0503**).
+* Cycles: **E0501** with the full import chain; missing module **E0502**;
+  missing/unexported name **E0503**; conflicting local import names **E0504**.
+* Header definitions (`#let`, companion `.lki`) are collected by
+  `header.preprocess_file` before lexing; the merged `CompileContext` supplies
+  `head_define::test`, `head_define::entry`, `head_define::no_std`,
+  `head_define::lang` and arbitrary `cfg("key")` values.
+* A file marked with `head_define::test = <True>` may omit `main`; `larkin run`
+  then reports **E0201** instead of crashing, and `larkin test` runs its
+  `@test` functions. For runnable modules the entry function defaults to
+  `main` and can be renamed with `head_define::entry`.
 
 ## 7. project.yml (`project.py`)
 
@@ -280,7 +309,8 @@ immutable binding · E2006 break outside loop · E2007 continue outside loop ·
 E2008 return outside function · E2009 unknown field · E2010 missing struct
 field · E2011 duplicate struct field · E2012 unknown enum variant ·
 E2013 private item · E2014 duplicate parameter · E2015 unresolved method ·
-E2016 missing `main` · E2017 `self` outside method.
+E2016 missing `main` · E2017 `self` outside method.  *Phase 2*: E0201 no entry
+function in a test file.
 
 **Types E3xxx**: E3001 type mismatch · E3002 no implicit numeric conversion ·
 E3003 unsupported operator · E3004 condition must be Bool · E3005 wrong
@@ -293,15 +323,22 @@ E3018 unwrap of non-optional · E3019 trait method not implemented ·
 E3020 trait used as type · E3021 not a struct · E3022 invalid cast ·
 E3023 empty array needs annotation · E3024 pattern type mismatch ·
 E3025 impl for foreign type · E3026 missing return value · E3027 unsupported
-feature.
+feature.  *Phase 2*: E0710 undeclared type subcategory · E0711 illegal implicit
+subcategory conversion.
 
-**Modules E5xxx**: E5001 module not found · E5002 imported name not found ·
-E5003 duplicate import · E5004 circular import · E5005 invalid module path ·
-E5006 ambiguous import · E5007 private import.
+**Modules E5xxx**: E5005 invalid module path · E5006 ambiguous import ·
+E5007 private import (all reserved in v0.1).  *Phase 2*: E0501 circular import ·
+E0502 module not found · E0503 imported name missing/not exported · E0504
+conflicting import name.  Legacy E5001 (I/O failure only), E5002–E5004 are
+superseded by E0502–E0504 and no longer emitted.
 
 **Config/build E6xxx**: E0601 project.yml not found · E0602 config type
 mismatch · E0603 config value invalid · E0604 entry file missing · E0605
 output path invalid · E0610 lock timeout · E0611 YAML syntax error.
+
+**Headers/lazy (phase 2)**: E0701 malformed header · E0702 header value type
+mismatch · E0801 lazy initialization cycle · E0802 unsupported `lazy` target ·
+W0701 duplicate header key · W0702 unrecognized `head_define::*` key.
 
 **Warnings W0xxx**: W0001 unused variable · W0002 unused import · W0003
 unreachable code · W0004 unnecessary `mut` · W0005 shadowed variable ·

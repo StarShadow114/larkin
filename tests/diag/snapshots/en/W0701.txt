@@ -1,0 +1,13 @@
+warning[W0701]: Duplicate header definition `head_define::test`
+  --> <file>:2:1
+  |
+2 | #let ~:head_define::test = <True>
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The same compile-time key was defined more than once. The later definition
+    wins; the warning points at the override so that accidental copies are
+    visible.
+  = help:
+    Keep a single definition per key, or use different namespaces:
+1 warning(s)

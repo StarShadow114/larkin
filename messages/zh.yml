@@ -1072,6 +1072,145 @@ R0008:
   help: |
     先清理增量缓存并重新构建。如果错误仍然出现，请连同打印出的调用栈一起上报。
 
+E0201:
+  title: "没有入口函数；该文件被标记为测试，请改用 `larkin test`"
+  explain: |
+    入口模块没有入口函数。文件头把该文件标记为测试文件
+    （`head_define::test = <True>`），因此它不应作为程序运行。`larkin run`
+    需要 `fn main`（或 `head_define::entry` 指定的函数）。
+  help: |
+    改为运行文件里的 @test 函数：
+      ./bin/larkin test path/to/file.lk
+    或者添加入口函数：
+      fn main() -> Void { println("run me") }
+
+E0501:
+  title: "循环导入：{chain}"
+  explain: |
+    模块之间互相导入形成环。一个模块必须等它导入的模块编译完成才能编译，因此环中不存在
+    合法顺序。链中从最先重复的模块开始，列出环上的每个模块以及闭合此环的导入。
+  help: |
+    把共享声明移到第三个模块，供双方导入；或删除其中一个导入：
+      // a.lk:  import shared
+      // b.lk:  import shared
+      // shared.lk: （不导入 a 或 b）
+
+E0502:
+  title: "找不到模块 `{module}`"
+  explain: |
+    导入路径无法解析到 `.lk` 文件。模块路径是源码路径，用 `::`（或 `.`）代替
+    `/`，且不写 `.lk` 后缀。目录模块是该目录下的 `mod.lk` 文件。
+  help: |
+    检查拼写与文件位置：
+      import util::math
+    要求在项目根目录下存在 `util/math.lk` 或 `util/math/mod.lk`。
+
+E0503:
+  title: "`{module}` 未导出 `{name}`"
+  explain: |
+    导入的符号在目标模块中不存在，或存在但未导出。只有标记 `export` 的声明才能被导入。
+  help: |
+    导出该声明，或导入正确的名字：
+      export fn abs(n: Int) -> Int { if n < 0 { -n } else { n } }
+
+E0504:
+  title: "导入名冲突：`{name}`"
+  explain: |
+    两个导入绑定了同一个本地名字，后面引用该名字时编译器无法判断指向哪个符号，因此必须
+    重命名其中一个导入。
+  help: |
+    用 `as` 重命名一个绑定：
+      import { abs } from util::math
+      import { abs as float_abs } from util::float
+      // 或：import util::math as math
+
+E0701:
+  title: "头定义语法错误"
+  explain: |
+    `#let` 头定义行无法解析：{detail}。头定义的格式是
+    `#let [名字 :] 键 = <值>`，值必须是尖括号包裹的编译期字面量。
+  help: |
+    使用文档中的形式之一：
+      #let ~:head_define::test = <True>
+      #let head_define::entry = <"start">
+      #let config::mode = <"debug">
+
+E0702:
+  title: "头定义 `{path}` 的值无效"
+  explain: |
+    保留键 `{path}` 需要 {expected} 类型的值，实际得到 {found}。头定义值有类型：
+    `head_define::test`、`head_define::no_std` 需要 Bool；
+    `head_define::entry`、`head_define::lang` 需要 Str。
+  help: |
+    改用正确的字面量：
+      #let ~:head_define::test = <True>
+      #let ~:head_define::entry = <"start">
+
+E0710:
+  title: "未声明的类型子类别 `{name}`"
+  explain: |
+    使用了 `Foo::Bar` 这样的子类别却没有声明。内建子类别
+    （`Int::Signed`、`Int::Unsigned`、`Float::Finite`、`Float::Infinite`、
+    `Str::Utf8`、`Str::Raw`）始终可用；自定义子类别需要在类型所在模块中显式
+    `impl` 声明。
+  help: |
+    先声明子类别再使用：
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+E0711:
+  title: "不能把 `{found}` 隐式转换为 `{expected}`"
+  explain: |
+    类型子类别可以用在需要其基类型的位置（向上转型），但反方向不能隐式转换；两个同级
+    子类别之间也不能隐式互转。
+  help: |
+    检查取值后再显式转换：
+      let signed: Int = 1 as Int::Signed   // 向上转型：可以隐式
+      let plain: Int = 1
+      let signed2 = plain as Int::Signed   // 向下转型：需要 `as`
+
+E0801:
+  title: "惰性初始化循环依赖：{chain}"
+  explain: |
+    两个或多个 `lazy` 实体互相依赖，求值任何一个都需要对方先完成初始化。链中列出检测到的
+    依赖环。
+  help: |
+    删除环上的一条依赖，或让其中一个绑定非惰性并先初始化：
+      lazy let a = b
+      lazy let b = a      // 错误：a -> b -> a
+      // 修复：lazy let a = 1
+      //       lazy let b = a
+
+E0802:
+  title: "`lazy` 不能修饰 `{target}`"
+  explain: |
+    `lazy` 只能修饰函数、变量（`let`/`mut`）和导入。`struct`、`enum`、`trait`、
+    `impl`、模块等声明在编译期完成，不能惰性化。
+  help: |
+    把 `lazy` 放到受支持的声明上，例如：
+      lazy fn expensive() -> Int { ... }
+      lazy let table = compute_table()
+      lazy import heavy::module
+
+W0701:
+  title: "头定义重复：`{path}`"
+  explain: |
+    同一个编译期键被定义了多次。后一个定义覆盖前一个；警告指向覆盖处，便于发现意外的重复。
+  help: |
+    每个键只保留一个定义，或使用不同命名空间：
+      #let ~:head_define::test = <True>
+      #let config::mode = <"debug">
+
+W0702:
+  title: "未识别的头定义键 `{path}`"
+  explain: |
+    键以保留命名空间 `head_define::` 开头，但不是编译器识别的键。该定义仍会进入编译上下文，
+    但没有任何阶段读取它，通常意味着拼写错误。
+  help: |
+    使用保留键（`test`、`entry`、`no_std`、`lang`）或自定义命名空间：
+      #let ~:config::mode = <"debug">
+
 labels:
   defined_here: "此处定义"
   declared_here: "此处声明"

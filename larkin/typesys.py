@@ -32,6 +32,9 @@ __all__ = [
     "OptionalType",
     "TypeVar",
     "RangeType",
+    "SubType",
+    "base_type",
+    "is_primitive",
     "ErrorType",
     "NilType",
     "NIL",
@@ -124,6 +127,32 @@ class NamedType(Type):
 
 
 @dataclass(frozen=True, slots=True)
+class SubType(Type):
+    """A type subcategory such as ``Int::Signed`` or ``Foo::Bar``.
+
+    Subcategories carry no runtime representation: a value of a subcategory is
+    stored and manipulated exactly like a value of its base type.  They mainly
+    affect assignability, casts, diagnostics and generic monomorphisation.
+    """
+
+    base: Type
+    path: tuple[str, ...]
+
+
+def base_type(t: Type) -> Type:
+    """Strip nested subcategories and return the underlying base type."""
+    while isinstance(t, SubType):
+        t = t.base
+    return t
+
+
+def is_primitive(t: Type, name: str) -> bool:
+    """True when ``t`` is the builtin ``name`` or a subcategory of it."""
+    base = base_type(t)
+    return isinstance(base, PrimType) and base.name == name
+
+
+@dataclass(frozen=True, slots=True)
 class OptionalType(Type):
     """An optional value ``inner?`` (``nil`` is representable)."""
 
@@ -181,6 +210,8 @@ def type_to_str(t: Type) -> str:
     """Render ``t`` in source-like Larkin syntax (used in diagnostics)."""
     if isinstance(t, PrimType):
         return t.name
+    if isinstance(t, SubType):
+        return type_to_str(t.base) + "::" + "::".join(t.path)
     if isinstance(t, ArrayType):
         return "[" + type_to_str(t.elem) + "]"
     if isinstance(t, TupleType):
@@ -357,8 +388,8 @@ def type_from_json(obj: Any) -> Type:
 
 
 def is_numeric(t: Type) -> bool:
-    """True for ``Int`` and ``Float`` (the only numeric primitive types)."""
-    return t == INT or t == FLOAT
+    """True for ``Int`` and ``Float`` and their subcategories."""
+    return base_type(t) in (INT, FLOAT)
 
 
 def is_assignable(dst: Type, src: Type) -> bool:
@@ -381,6 +412,20 @@ def is_assignable(dst: Type, src: Type) -> bool:
         return isinstance(dst, OptionalType) or dst == ANY
     if dst == ANY:
         return True
+    if isinstance(src, SubType):
+        # Upcast: a subcategory is usable wherever its base type is expected;
+        # nested subcategories upcast to any declared prefix.
+        if isinstance(dst, SubType):
+            if base_type(dst) != base_type(src):
+                return False
+            return (
+                len(dst.path) <= len(src.path)
+                and src.path[: len(dst.path)] == dst.path
+            )
+        return is_assignable(dst, src.base)
+    if isinstance(dst, SubType):
+        # Downcast requires an explicit `as` conversion.
+        return False
     if isinstance(dst, OptionalType):
         if isinstance(src, OptionalType):
             return is_assignable(dst.inner, src.inner)
@@ -427,6 +472,8 @@ def contains_type_var(t: Type) -> bool:
         return any(contains_type_var(p) for p in t.params) or contains_type_var(t.ret)
     if isinstance(t, NamedType):
         return any(contains_type_var(arg) for arg in t.args)
+    if isinstance(t, SubType):
+        return contains_type_var(t.base)
     if isinstance(t, OptionalType):
         return contains_type_var(t.inner)
     return False
@@ -458,6 +505,8 @@ def substitute(t: Type, mapping: Mapping[str, Type]) -> Type:
         return NamedType(
             t.name, tuple(substitute(arg, mapping) for arg in t.args)
         )
+    if isinstance(t, SubType):
+        return SubType(substitute(t.base, mapping), t.path)
     if isinstance(t, OptionalType):
         return OptionalType(substitute(t.inner, mapping))
     return t
@@ -504,6 +553,10 @@ def unify(pattern: Type, actual: Type, mapping: dict[str, Type]) -> bool:
         # A generic body may call another generic function with its own type
         # parameters; the concrete binding happens later during cloning.
         return True
+    if isinstance(pattern, SubType) and isinstance(actual, SubType):
+        if pattern.path != actual.path:
+            return False
+        return unify(pattern.base, actual.base, mapping)
     if isinstance(pattern, ArrayType) and isinstance(actual, ArrayType):
         return unify(pattern.elem, actual.elem, mapping)
     if isinstance(pattern, OptionalType) and isinstance(actual, OptionalType):

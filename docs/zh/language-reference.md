@@ -756,3 +756,34 @@ match 规则：
 * 在函数内部声明模块（一个文件就是一个模块）。
 
 这些限制的原因见 [faq.md](faq.md)。
+
+
+## 12. 模块级绑定与 `lazy`
+
+模块可以声明顶层 `let` 与 `mut` 绑定。它们在入口函数运行之前按源码顺序初始化一次；
+函数无论出现在哪里都可以读取它们：
+
+```larkin
+let greeting = "hi"
+mut counter = 0
+
+fn bump() -> Void {
+    counter += 1
+}
+```
+
+`lazy` 可以修饰 `fn`、`let`、`mut`、`import` 与 `from ... import`：
+
+```larkin
+lazy let table = compute_table()   // 首次读取时求值，恰好一次
+lazy mut cache = 0
+lazy import heavy::module
+```
+
+惰性初始化使用一次性状态机（Uninit / Initializing / Ready）。并发的首次访问只会执行
+一次初始化，其他线程等待；初始化失败会把状态重置为 Uninit，下次访问重试。若两个惰性
+绑定互相依赖，首次访问会报 **E0801** 并打印依赖链，而不是无限递归。`lazy` 修饰不支持的
+声明（struct、enum、trait、impl）是 **E0802**。
+
+v0.1 的 VM 采用提前编译：因此“惰性函数体”和“惰性模块加载”的**可观察语义**（全局初始化
+与副作用）复用同一套一次性初始化机制，但代码本身仍在编译期生成。

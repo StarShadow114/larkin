@@ -1,2 +1,2 @@
 // E1002 unexpected token: a statement is not a top-level declaration.
-let x = 1
+println("not a declaration")

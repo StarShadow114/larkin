@@ -1,0 +1,12 @@
+fn compute_table() -> Int {
+    println("computing")
+    41
+}
+
+lazy let table = compute_table()
+
+fn main() -> Void {
+    println("main")
+    println(str(table))
+    println(str(table))
+}

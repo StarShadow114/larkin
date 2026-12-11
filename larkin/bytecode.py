@@ -90,6 +90,9 @@ OP_ITER_NEW = 48
 OP_ITER_NEXT = 49
 OP_MAKE_RANGE = 50
 OP_JUMP_IF_NOT_NIL = 51
+OP_GLOBAL_GET = 52
+OP_GLOBAL_SET = 53
+OP_LAZY_GET = 54
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -144,6 +147,9 @@ OPCODE_NAMES: dict[int, str] = {
     OP_ITER_NEXT: "ITER_NEXT",
     OP_MAKE_RANGE: "MAKE_RANGE",
     OP_JUMP_IF_NOT_NIL: "JUMP_IF_NOT_NIL",
+    OP_GLOBAL_GET: "GLOBAL_GET",
+    OP_GLOBAL_SET: "GLOBAL_SET",
+    OP_LAZY_GET: "LAZY_GET",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -210,6 +216,9 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_ITER_NEXT: ("target",),
     OP_MAKE_RANGE: (),
     OP_JUMP_IF_NOT_NIL: ("target",),
+    OP_GLOBAL_GET: ("call",),
+    OP_GLOBAL_SET: ("call",),
+    OP_LAZY_GET: ("call", "call"),
 }
 
 CAST_INT_TO_FLOAT = 0
@@ -622,8 +631,8 @@ class Function:
                 )
             if kind == "flags" and not 0 <= value <= 3:
                 raise BytecodeError(f"{label}: SLICE flags must be 0..3, got {value}")
-            if kind == "cast" and not 0 <= value <= 5:
-                raise BytecodeError(f"{label}: CAST kind must be 0..5, got {value}")
+            if kind == "cast" and not 0 <= value <= 6:
+                raise BytecodeError(f"{label}: CAST kind must be 0..6, got {value}")
             if kind == "tag" and value < 0:
                 raise BytecodeError(f"{label}: enum tag must be non-negative, got {value}")
             return
@@ -792,6 +801,8 @@ class UnitObject:
     enums: dict[str, dict[str, Any]] = field(default_factory=dict)
     deps: list[str] = field(default_factory=list)
     interface_json: dict[str, Any] | None = None
+    globals: list[dict[str, Any]] = field(default_factory=list)
+    init_function: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.module, str) or not self.module:
@@ -821,6 +832,32 @@ class UnitObject:
                     f"unit {self.module!r}: dependencies must be module names"
                 )
         self.deps = list(self.deps)
+        normalised_globals: list[dict[str, Any]] = []
+        for entry in self.globals or []:
+            if not isinstance(entry, Mapping):
+                raise BytecodeError(
+                    f"unit {self.module!r}: globals must be mappings"
+                )
+            name = entry.get("name")
+            if not isinstance(name, str) or not name:
+                raise BytecodeError(
+                    f"unit {self.module!r}: global names must be non-empty"
+                )
+            normalised_globals.append(
+                {
+                    "name": name,
+                    "mutable": bool(entry.get("mutable", False)),
+                    "lazy": bool(entry.get("lazy", False)),
+                    "thunk": entry.get("thunk"),
+                }
+            )
+        self.globals = normalised_globals
+        if self.init_function is not None and not isinstance(
+            self.init_function, str
+        ):
+            raise BytecodeError(
+                f"unit {self.module!r}: init_function must be a string"
+            )
         if self.interface_json is None:
             pass
         elif not isinstance(self.interface_json, Mapping):
@@ -872,6 +909,8 @@ class UnitObject:
             "enums": enums,
             "deps": list(self.deps),
             "interface": self.interface_json,
+            "globals": [dict(entry) for entry in self.globals],
+            "init_function": self.init_function,
         }
 
     @classmethod
@@ -892,6 +931,8 @@ class UnitObject:
             enums=data.get("enums") or {},
             deps=list(data.get("deps") or []),
             interface_json=interface,
+            globals=list(data.get("globals") or []),
+            init_function=data.get("init_function"),
         )
 
 
@@ -972,13 +1013,18 @@ def validate_program(
     return functions
 
 
-def program_bundle(units: Sequence[UnitObject], entry: str) -> dict[str, Any]:
+def program_bundle(
+    units: Sequence[UnitObject],
+    entry: str,
+    entry_function: str = "main",
+    init_functions: Sequence[str] | None = None,
+) -> dict[str, Any]:
     """Combine compiled units into the serialisable program bundle.
 
     Result shape::
 
         {"format": 1, "compiler": "0.1.0", "entry": "main",
-         "modules": [<unit JSON>, ...]}
+         "entry_function": "main", "modules": [<unit JSON>, ...]}
 
     Raises :class:`BytecodeError` when a call target cannot be resolved or an
     argument count does not match the callee.
@@ -989,6 +1035,13 @@ def program_bundle(units: Sequence[UnitObject], entry: str) -> dict[str, Any]:
         "format": BUNDLE_FORMAT,
         "compiler": compiler_version(),
         "entry": entry,
+        "entry_function": entry_function,
+        "init_functions": list(init_functions or []),
+        "globals": [
+            dict(entry)
+            for unit in unit_list
+            for entry in unit.globals
+        ],
         "modules": [unit.to_json() for unit in unit_list],
     }
 

@@ -1,0 +1,25 @@
+struct Foo {
+    value: Int,
+}
+
+impl Foo::Bar {
+    fn bar(self) -> Int {
+        self.value + 1
+    }
+}
+
+fn takes_int(value: Int) -> Int {
+    value * 2
+}
+
+fn main() -> Void {
+    let plain: Int = 41
+    let signed = plain as Int::Signed
+    let upcast: Int = signed
+    println(str(takes_int(signed)))
+    println(str(upcast))
+
+    let foo: Foo = Foo { value: 1 }
+    let bar: Foo::Bar = foo as Foo::Bar
+    println(str(bar.bar()))
+}

@@ -1,0 +1,22 @@
+error[E0504]: 导入名冲突：`abs`
+  --> <file>:2:1
+  |
+2 | import { abs } from util::float
+  | ^~~~~~~~~~~~
+  |
+  --> <file>:1:1
+  |
+1 | import { abs } from util::math
+  | ^~~~~~~~~~~~ 此处导入
+  |
+  = explanation:
+    两个导入绑定了同一个本地名字，后面引用该名字时编译器无法判断指向哪个符号，因此必须
+    重命名其中一个导入。
+  = help:
+    用 `as` 重命名一个绑定：
+      import { abs } from util::math
+      import { abs as float_abs } from util::float
+      // 或：import util::math as math
+  = note: 此处导入 (<file>:1:1)
+
+因 1 个错误而中止

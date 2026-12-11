@@ -1,0 +1,5 @@
+import { helper } from util::math
+
+fn main() -> Void {
+    println(str(helper(1)))
+}

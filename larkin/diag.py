@@ -288,12 +288,16 @@ class Renderer:
             if snippet:
                 out.extend(snippet)
 
-        explain = diag.explain_override or info.get("explain", "")
+        explain = diag.explain_override or self.i18n.get(
+            f"{diag.code}.explain", diag.args
+        )
         if explain:
             out.append(self._p("  = ", _Palette.NOTE) + self._p("explanation:", _Palette.NOTE))
             for line in explain.rstrip("\n").splitlines():
                 out.append("    " + line)
-        help_text = diag.help_override or info.get("help", "")
+        help_text = diag.help_override or self.i18n.get(
+            f"{diag.code}.help", diag.args
+        )
         if help_text:
             out.append(self._p("  = ", _Palette.NOTE) + self._p("help:", _Palette.NOTE))
             for line in help_text.rstrip("\n").splitlines():

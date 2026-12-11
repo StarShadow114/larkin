@@ -41,7 +41,8 @@ __all__ = ["Parser", "parse_source", "parse_file"]
 
 #: Tokens that introduce a top-level declaration (used for error recovery).
 _DECL_STARTERS: frozenset[str] = frozenset(
-    {"fn", "struct", "enum", "trait", "impl", "import", "export", "@", "#"}
+    {"fn", "struct", "enum", "trait", "impl", "import", "export", "@", "#",
+     "let", "mut", "lazy", "from"}
 )
 
 #: Assignment operator spellings.
@@ -296,6 +297,41 @@ class Parser:
             self.advance()
             return None
         attrs, directives, exported = self._parse_prefixes()
+        lazy = False
+        if self.at("lazy"):
+            lazy_token = self.advance()
+            self._skip_newlines()
+            if self.at("fn"):
+                decl = self._parse_fn(
+                    attrs, doc, exported, in_trait=False, start_span=start
+                )
+                decl.lazy = True
+                if directives:
+                    decl.directives = directives
+                return decl
+            if self.at("let") or self.at("mut"):
+                decl = self._parse_global(
+                    attrs, doc, exported, start, lazy=True
+                )
+                if directives:
+                    decl.directives = directives
+                return decl
+            if self.at("import"):
+                decl = self._parse_import(start)
+                decl.lazy = True
+                if directives:
+                    decl.directives = directives
+                return decl
+            if self.at("from"):
+                decl = self._parse_from_import(start)
+                decl.lazy = True
+                if directives:
+                    decl.directives = directives
+                return decl
+            target = self.current.text or "declaration"
+            self.bag.add("E0802", self.current.span, target=target)
+            self._sync_decl()
+            return None
         decl: ast.Decl | None
         if self.at("fn"):
             decl = self._parse_fn(
@@ -311,6 +347,10 @@ class Parser:
             decl = self._parse_impl(attrs, doc, start)
         elif self.at("import"):
             decl = self._parse_import(start)
+        elif self.at("from"):
+            decl = self._parse_from_import(start)
+        elif self.at("let") or self.at("mut"):
+            decl = self._parse_global(attrs, doc, exported, start, lazy=False)
         else:
             if not self.at("EOF"):
                 self._error("E1002", self.current.span, found=self._found())
@@ -667,9 +707,56 @@ class Parser:
             method.directives = directives
         return method
 
+    # -- module-level let / mut ---------------------------------------
+    def _parse_global(
+        self,
+        attrs: list[ast.Attr],
+        doc: str | None,
+        exported: bool,
+        start: Span,
+        *,
+        lazy: bool,
+    ) -> ast.GlobalDecl:
+        keyword = self.advance()  # let / mut
+        mutable = keyword.kind == "mut"
+        self._skip_newlines()
+        name_token = self._expect_ident("global name")
+        type_expr: ast.TypeExpr | None = None
+        if self.at(":"):
+            self.advance()
+            self._skip_newlines()
+            type_expr = self._parse_type()
+        if not self.at("="):
+            self._error("E1001", self.current.span, expected="`=`", found=self._found())
+            init: ast.Expr | None = None
+        else:
+            self.advance()
+            self._skip_newlines()
+            init = self._parse_expr()
+        span = merge_spans(start, self._prev_span()) or start
+        return ast.GlobalDecl(
+            self._ident_text(name_token),
+            mutable,
+            type_expr,
+            init,
+            attrs,
+            doc,
+            exported,
+            lazy,
+            span,
+        )
+
     # -- import --------------------------------------------------------
     def _parse_import(self, start_span: Span) -> ast.ImportDecl:
         self.advance()  # import
+        if self.at("*"):
+            self.advance()
+            self._skip_newlines()
+            self._expect("from", expected="`from`")
+            self._skip_newlines()
+            path = self._parse_path_segments()
+            span = merge_spans(start_span, self._prev_span()) or start_span
+            return ast.ImportDecl("all", path, None, None, span)
         if self.at("{"):
             names: list[ast.ImportName] = []
             self.advance()
@@ -712,6 +799,41 @@ class Parser:
         span = merge_spans(start_span, self._prev_span()) or start_span
         return ast.ImportDecl("path", path, None, alias, span)
 
+    def _parse_from_import(self, start_span: Span) -> ast.ImportDecl:
+        self.advance()  # from
+        self._skip_newlines()
+        path = self._parse_path_segments()
+        self._skip_newlines()
+        self._expect("import", expected="`import`")
+        self._skip_newlines()
+        names: list[ast.ImportName] = []
+        while not self.at("EOF") and not self.at("NEWLINE"):
+            before = self.index
+            name_token = self._expect_ident("imported name")
+            alias: str | None = None
+            if self.at("as"):
+                self.advance()
+                alias_token = self._expect_ident("import alias")
+                alias = self._ident_text(alias_token)
+            names.append(
+                ast.ImportName(
+                    self._ident_text(name_token),
+                    alias,
+                    merge_spans(name_token.span, self._prev_span()) or name_token.span,
+                )
+            )
+            if self.index == before:
+                break
+            if self.at(","):
+                self.advance()
+                self._skip_newlines()
+                continue
+            break
+        if not names:
+            self._error("E1006", self.current.span, found=self._found())
+        span = merge_spans(start_span, self._prev_span()) or start_span
+        return ast.ImportDecl("from", path, names, None, span)
+
     def _parse_path_segments(self) -> list[str]:
         segments: list[str] = []
         token = self.current
@@ -723,7 +845,7 @@ class Parser:
             if token.kind not in ("EOF", "NEWLINE", ";"):
                 self.advance()
             return segments
-        while self.at("::"):
+        while self.at("::") or self.at("."):
             self.advance()
             next_token = self.current
             if next_token.kind == "IDENT":

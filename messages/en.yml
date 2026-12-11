@@ -1162,6 +1162,160 @@ R0008:
     Rebuild the project without the incremental cache. If the error persists,
     report it together with the printed stack trace.
 
+E0201:
+  title: "No entry function; this file is marked as a test, use `larkin test` instead"
+  explain: |
+    The entry module has no entry function. The file header marks it as a test
+    file (`head_define::test = <True>`), so it is not meant to be executed as a
+    program. `larkin run` expects `fn main` (or the function named by
+    `head_define::entry`).
+  help: |
+    Run the file's @test functions instead:
+      ./bin/larkin test path/to/file.lk
+    Or add an entry function:
+      fn main() -> Void { println("run me") }
+
+E0501:
+  title: "Circular import: {chain}"
+  explain: |
+    Modules import each other in a cycle. A module cannot be compiled until the
+    modules it imports have been compiled, so a cycle leaves no valid order.
+    The chain shows every module on the cycle from the first repeated module to
+    the import that closes it.
+  help: |
+    Break the cycle by moving the shared declarations into a third module that
+    both sides import, or by removing one of the imports:
+      // a.lk:  import shared
+      // b.lk:  import shared
+      // shared.lk: (no import of a or b)
+
+E0502:
+  title: "Module `{module}` not found"
+  explain: |
+    An import path does not resolve to a `.lk` file. Module paths are source
+    paths written with `::` (or `.`) instead of `/`, without the `.lk` suffix.
+    A directory module is a `mod.lk` file inside that directory.
+  help: |
+    Check the spelling and the file location:
+      import util::math
+    requires `util/math.lk` or `util/math/mod.lk` below the project root.
+
+E0503:
+  title: "`{name}` is not exported by `{module}`"
+  explain: |
+    The imported symbol does not exist in the target module, or it exists but
+    is private. Imports can only name declarations marked `export`.
+  help: |
+    Export the declaration, or import the correct name:
+      export fn abs(n: Int) -> Int { if n < 0 { -n } else { n } }
+
+E0504:
+  title: "Conflicting import name `{name}`"
+  explain: |
+    Two imports bind the same local name. The compiler cannot tell which symbol
+    a later reference means, so the import must be renamed.
+  help: |
+    Rename one binding with `as`:
+      import { abs } from util::math
+      import { abs as float_abs } from util::float
+      // or: import util::math as math
+
+E0701:
+  title: "Malformed header definition"
+  explain: |
+    A `#let` header line could not be parsed: {detail}. Header definitions use
+    the form `#let [name :] key = <value>`, where the value is a compile-time
+    literal in angle brackets.
+  help: |
+    Use one of the documented forms:
+      #let ~:head_define::test = <True>
+      #let head_define::entry = <"start">
+      #let config::mode = <"debug">
+
+E0702:
+  title: "Invalid value for header definition `{path}`"
+  explain: |
+    The reserved header key `{path}` expects a {expected} value but received
+    {found}. Header values are typed: `head_define::test`, `head_define::no_std`
+    require Bool; `head_define::entry`, `head_define::lang` require Str.
+  help: |
+    Use the right literal form:
+      #let ~:head_define::test = <True>
+      #let ~:head_define::entry = <"start">
+
+E0710:
+  title: "Undeclared type subcategory `{name}`"
+  explain: |
+    A subtype such as `Foo::Bar` was used but never declared. Built-in
+    subcategories (`Int::Signed`, `Int::Unsigned`, `Float::Finite`,
+    `Float::Infinite`, `Str::Utf8`, `Str::Raw`) are always available; custom
+    subcategories need an explicit `impl` declaration in the type's module.
+  help: |
+    Declare the subcategory before using it:
+      struct Foo { value: Int }
+      impl Foo::Bar { }
+      let x: Foo::Bar = Foo { value: 1 } as Foo::Bar
+
+E0711:
+  title: "Cannot implicitly convert `{found}` to `{expected}`"
+  explain: |
+    A type subcategory can be used where its base type is expected (upcast),
+    but the opposite direction is not implicit. Converting between two sibling
+    subcategories is not implicit either.
+  help: |
+    Use an explicit cast after checking the value:
+      let signed: Int = 1 as Int::Signed   // upcast: implicit is fine
+      let plain: Int = 1
+      let signed2 = plain as Int::Signed   // downcast: requires `as`
+
+E0801:
+  title: "Lazy initialization cycle: {chain}"
+  explain: |
+    Two or more `lazy` entities depend on each other, so evaluating either one
+    requires the other to be initialized first. The chain lists the dependency
+    cycle that was detected.
+  help: |
+    Remove one edge of the cycle, or make one binding non-lazy and initialize it
+    first:
+      lazy let a = b
+      lazy let b = a      // error: a -> b -> a
+      // fix: lazy let a = 1
+      //      lazy let b = a
+
+E0802:
+  title: "`lazy` cannot modify `{target}`"
+  explain: |
+    The `lazy` modifier applies to functions, variables (`let`/`mut`) and
+    imports. Declarations such as `struct`, `enum`, `trait`, `impl` or `module`
+    are compiled ahead of time and cannot be made lazy.
+  help: |
+    Move `lazy` to a supported declaration, for example:
+      lazy fn expensive() -> Int { ... }
+      lazy let table = compute_table()
+      lazy import heavy::module
+
+W0701:
+  title: "Duplicate header definition `{path}`"
+  explain: |
+    The same compile-time key was defined more than once. The later definition
+    wins; the warning points at the override so that accidental copies are
+    visible.
+  help: |
+    Keep a single definition per key, or use different namespaces:
+      #let ~:head_define::test = <True>
+      #let config::mode = <"debug">
+
+W0702:
+  title: "Unrecognized header key `{path}`"
+  explain: |
+    The key starts with the reserved `head_define::` namespace but is not one of
+    the keys this compiler recognizes. The definition is kept in the compile
+    context, but nothing reads it; this is usually a typo.
+  help: |
+    Use a reserved key (`test`, `entry`, `no_std`, `lang`) or a custom
+    namespace:
+      #let ~:config::mode = <"debug">
+
 labels:
   defined_here: "defined here"
   declared_here: "declared here"

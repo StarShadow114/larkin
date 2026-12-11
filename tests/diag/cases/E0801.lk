@@ -1,0 +1,7 @@
+// @mode: run
+lazy let a = b
+lazy let b = a
+
+fn main() -> Void {
+    println(str(a))
+}

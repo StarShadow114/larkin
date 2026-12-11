@@ -1,0 +1,5 @@
+#let ~:head_define::test = <1>
+
+fn main() -> Void {
+    println("done")
+}

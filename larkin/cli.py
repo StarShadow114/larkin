@@ -99,7 +99,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     test = subparsers.add_parser("test", parents=[common],
                                  help="run @test functions")
-    test.add_argument("path", nargs="?", default=".", help="project root")
+    test.add_argument(
+        "path", nargs="?",
+        help="project root, .lk test file or directory (default: project test dir)",
+    )
 
     new = subparsers.add_parser("new", help="create a new Larkin project")
     new.add_argument("name", help="project directory name")
@@ -149,9 +152,24 @@ def _load_config(target: Path, bag: DiagnosticBag) -> Any:
 
 
 def _make_i18n(cli_lang: str | None, config: Any = None) -> I18n:
+    from . import header
+
     project_lang = getattr(config, "lang", None) if config is not None else None
+    header_lang: str | None = None
+    if config is not None:
+        try:
+            entry = Path(getattr(config, "entry", ""))
+        except TypeError:  # pragma: no cover - unusual config object
+            entry = None
+        if entry is not None and entry.is_file():
+            header_lang = header.read_context(entry).lang
     try:
-        lang = resolve_language(cli_lang, project_lang, None)
+        if cli_lang:
+            lang = resolve_language(cli_lang, project_lang, None)
+        elif header_lang:
+            lang = resolve_language(header_lang, project_lang, None)
+        else:
+            lang = resolve_language(None, project_lang, None)
     except ValueError:
         lang = "en"
     return I18n(lang)
@@ -219,7 +237,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
         bag,
         do_codegen=True,
         verbose=bool(_arg(args, "verbose")),
-        require_main=target.is_dir(),
+        require_main=True,
         target_override=_arg(args, "target"),
     )
     if _report(bag, renderer,
@@ -252,7 +270,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         bag,
         do_codegen=True,
         verbose=bool(_arg(args, "verbose")),
-        require_main=target.is_dir(),
+        require_main=True,
         target_override=_arg(args, "target"),
     )
     if _report(bag, renderer,
@@ -295,7 +313,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
 def _cmd_test(args: argparse.Namespace) -> int:
     from . import build as build_mod
 
-    target = _target(args)
+    explicit = _arg(args, "path", None)
+    target = _target(args) if explicit else Path(".")
     bag = DiagnosticBag()
     config = _load_config(target, bag)
     i18n = _make_i18n(_arg(args, "lang"), config)
@@ -304,8 +323,11 @@ def _cmd_test(args: argparse.Namespace) -> int:
                warnings_as_errors=config.compiler.warnings_as_errors):
         return 1
     bag.diagnostics.clear()
+    targets = [_target(args)] if explicit else None
     return build_mod.run_tests(
-        config, bag, i18n, verbose=bool(_arg(args, "verbose"))
+        config, bag, i18n,
+        verbose=bool(_arg(args, "verbose")),
+        targets=targets,
     )
 
 
