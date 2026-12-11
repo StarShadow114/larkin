@@ -918,11 +918,13 @@ E0611:
   title: "Invalid YAML in {path} at line {line}:{col}: {message}"
   explain: |
     `project.yml` could not be parsed by Larkin's built-in YAML subset parser.
-    Common causes are tab indentation, missing colons, duplicate keys and flow
-    collections such as `{a: 1}` or `[1, 2]`, which are intentionally not
-    supported.
+    Common causes are tab indentation, missing colons, duplicate keys, flow
+    collections split across lines, anchors, aliases and tags. Single-line flow
+    collections such as `{a: 1}` or `[1, 2]` are supported; the parser rejects
+    only their multi-line form and the other advanced YAML features.
   help: |
-    Use spaces for indentation and block style for mappings and lists:
+    Use spaces for indentation, and keep a flow collection on one line or use
+    block style:
       dependencies:
         util:
           path: ../util

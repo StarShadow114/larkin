@@ -1,0 +1,203 @@
+# 命令行接口
+
+`larkin` 启动脚本是 `python3 -m larkin` 的薄封装。每个子命令都接受项目路径，进程总是以
+文档规定的退出码结束。
+
+## 1. 用法概要
+
+```text
+larkin <command> [arguments] [options]
+
+commands:
+  build [PATH] [--verbose] [--release] [--target vm|native]
+  run   [PATH]
+  check [PATH] [--verbose]
+  fmt   [PATH] [--check] [--write]
+  test  [PATH]
+  new   NAME
+  dump-tokens FILE
+  dump-ast    FILE
+
+  larkin --version
+  larkin --help
+```
+
+`PATH` 默认为 `.`，含义是：
+
+* **项目根目录**——包含 `project.yml` 的目录；或
+* **`.lk` 文件**——视为入口文件；其所在目录成为源码根目录，模块路径相对它解析。
+
+## 2. 通用选项
+
+| 选项 | 取值 | 含义 |
+|---|---|---|
+| `--lang` | `en`、`zh` | 诊断语言。覆盖 `project.yml`、`LARKIN_LANG` 与区域设置。 |
+| `--color` | `auto`、`always`、`never` | 诊断的 ANSI 颜色策略。`auto` 为默认，仅在 TTY 上着色。 |
+| `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
+| `--help` | 标志 | 用法摘要。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`。 |
+
+语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
+的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
+E0603。
+
+## 3. `larkin build`
+
+```sh
+larkin build [PATH] [--verbose] [--release] [--target vm|native]
+```
+
+编译项目，并写出 `project.yml` 中 `output` 指定的输出文件。
+
+* `--target vm`（默认）——由虚拟机执行的字节码包。
+* `--target native`——自包含的可执行 Python zipapp：嵌入虚拟机与编译后的字节码，带
+  shebang，可以直接运行。它**不是机器码**，目标机器仍需要 Python 3.12+。可执行文件会把
+  项目的 `lang:` 烘焙进产物，使运行时错误消息使用相同语言；运行时 `LARKIN_LANG` 可覆盖
+  它，`NO_COLOR` 可关闭 ANSI 颜色。
+* `--release`——请求用于分发的优化构建。具体优化级别由编译器决定；发布产物不需要调试
+  信息。
+* `--verbose`——每个编译单元打印一行，例如：
+
+```text
+[miss] main      (source changed)
+[hit ] util::math
+[hit ] util::str
+wrote build/hello
+```
+
+`[hit ]` / `[miss]` 行是增量缓存报告，见
+[incremental-build.md](incremental-build.md)。
+
+`build` 不执行程序；执行请用 `run`。
+
+## 4. `larkin run`
+
+```sh
+larkin run [PATH]
+larkin run [PATH] [--lang en|zh]
+```
+
+编译项目（复用增量缓存）并立即在虚拟机中执行。
+
+**程序参数未实现。** 路线 A 没有 argv 通道：`main` 不接受参数，没有内建函数暴露进程参数，
+`larkin run` 也不会向程序转发任何内容。因此 `--` 后跟值属于用法错误，而不是传递程序参数的
+方式。程序需要配置时，请把值写进源码（或字符串常量）并重新构建。
+
+`run` 以程序的结果作为退出状态：成功为 `0`，编译错误或运行时错误为 `1`。运行时错误会打印
+诊断（例如 `R0001`），并附完整调用栈，包含函数名与源码位置。
+
+```text
+error[R0001]: Unwrapped `nil` optional
+  --> src/main.lk:7:19
+   |
+ 7 |     let value = maybe!
+   |                   ^~~~
+   |
+   = explanation:
+     ...
+stack trace:
+  0  main::main at src/main.lk:7:19
+```
+
+## 5. `larkin check`
+
+```sh
+larkin check [PATH] [--verbose]
+```
+
+运行完整前端——词法分析、解析、模块发现、名字解析、类型检查——但在字节码生成前停止。除
+缓存条目外不向磁盘写任何内容。这是验证改动最快的方式，也是编辑器集成应调用的命令。
+
+退出码 `1` 表示至少报告了一个错误。除非启用 `compiler.warnings_as_errors`，否则仅有警告
+不会让 `check` 失败。
+
+## 6. `larkin fmt`
+
+```sh
+larkin fmt [PATH] [--check] [--write]
+```
+
+按项目的格式化规则（默认 4 空格缩进，可在 `project.yml` 的 `format:` 下配置）格式化源码。
+
+* 不带标志时，单个 `.lk` 文件的格式化结果写到标准输出。
+* `--write` 就地重写文件。
+* `--check` 不写文件；如果有文件会改变则以 `1` 退出。适用于 CI。
+
+格式化器是标记/行保留的：注释与有意保留的空行都会保留，只规范空白与可选的末尾逗号。
+`fmt --check` 以 `1` 退出不是编译错误，只表示“格式不一致”。
+
+## 7. `larkin test`
+
+```sh
+larkin test [PATH]
+```
+
+在 `test.dir`（默认 `tests/`）下发现匹配 `test.pattern`（默认 `*_test.lk`）的测试模块，
+收集带 `@test` 注解的函数，并在虚拟机中运行。
+
+```larkin
+@test
+fn addition_works() -> Void {
+    assert(add(2, 2) == 4, "2 + 2 must be 4")
+}
+```
+
+测试在返回运行时错误或 `assert` 失败时判定失败。任一测试失败则进程退出码为 `1`，否则为
+`0`。测试是普通函数：没有参数，返回类型为 `Void`；运行器按名字报告每个测试。
+
+## 8. `larkin new`
+
+```sh
+larkin new NAME
+```
+
+创建项目目录 `NAME`，其中包含 `project.yml` 与带最小 `main` 的 `src/main.lk`。它拒绝覆盖
+已存在的目录，也不编译任何内容。
+
+## 9. `larkin dump-tokens` 与 `larkin dump-ast`
+
+```sh
+larkin dump-tokens FILE
+larkin dump-ast FILE
+```
+
+调试辅助工具。`dump-tokens` 打印词法分析结果——标记种类、确切源码文本、适用时解码后的
+字面量值，以及源码位置——每行一个标记。`dump-ast` 打印单个文件的解析语法树。两者都接受
+单个 `.lk` 文件，而不是项目。
+
+这些命令面向编译器开发，不属于稳定的用户接口，但在报告解析器缺陷时其输出很有用。
+
+## 10. 退出码
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 成功。对 `run` 而言表示程序结束且没有运行时错误。 |
+| `1` | 编译错误、运行时错误、`fmt --check` 发现差异，或测试失败。 |
+| `2` | 用法错误：未知子命令或选项、缺少必需参数、不支持的 `--lang` 值、路径不可读。 |
+| `3` | 编译器内部错误（Larkin 自身的缺陷），消息会提示你上报。 |
+
+配置错误（例如缺少 `project.yml`（E0601）、配置值无效（E0603）、入口文件缺失（E0604））
+会作为诊断报告并使用退出码 `1`：命令行本身是合法的，是项目不合法。
+
+## 11. 环境变量
+
+| 变量 | 作用 |
+|---|---|
+| `LARKIN_LANG` | 当 `--lang` 与 `project.yml` 未决定语言时使用的诊断语言。 |
+| `LARKIN_MESSAGES_DIR` | 包含 `en.yml` 与 `zh.yml` 的替代目录（测试与打包使用）。 |
+| `NO_COLOR` | 只要设置了（包括空字符串），即使 TTY 上也禁用 ANSI 颜色。 |
+| `TERM` | `TERM=dumb` 在 `auto` 模式下禁用颜色。 |
+| `LC_ALL`、`LC_MESSAGES`、`LANG` | 回退到英文之前最后使用的区域设置信号。 |
+
+## 12. 典型会话
+
+```sh
+larkin new demo
+cd demo
+../larkin fmt --write
+../larkin check --verbose
+../larkin test
+../larkin run
+../larkin build --target native
+./build/demo
+```

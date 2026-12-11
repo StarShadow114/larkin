@@ -1,0 +1,1599 @@
+# 诊断码参考
+
+这里列出 Larkin 能产生的全部诊断。每个错误码的 `title`、`explain`、`help` 文本位于
+`messages/en.yml` 与 `messages/zh.yml`；CI 脚本 `ci/check-messages.py` 会校验两个表覆盖
+完全相同的错误码。
+
+**如何阅读本章**
+
+* 表格列出每个错误码、严重级别，以及英文与中文的一行摘要。
+* 每个错误码随后给出一个**触发**片段与**修复**后的片段。标注为 `error` / `warning` /
+  `runtime` 的片段在编译（`R…` 则在运行）时能复现该诊断；配置片段为 YAML；缓存片段描述
+  缓存状态。
+* `E4xxx` **为未来的借用检查器保留，当前未实现**；Larkin 没有借用检查器，前缀 `&` / `*`
+  会作为不支持的特性以 **E3027** 拒绝。
+
+## 1. 完整错误码表
+
+| 错误码 | 严重级别 | English summary | 中文摘要 |
+|---|---|---|---|
+| E0001 | error | unexpected character | 无法识别的字符 |
+| E0002 | error | unterminated string literal | 字符串字面量未闭合 |
+| E0003 | error | invalid escape sequence | 无效的转义序列 |
+| E0004 | error | invalid character literal | 无效的字符字面量 |
+| E0005 | error | malformed numeric literal | 数字字面量格式错误 |
+| E0006 | error | unterminated block comment | 块注释未闭合 |
+| E0007 | error | integer literal out of range | 整数字面量超出范围 |
+| E0008 | error | invalid unicode escape | 无效的 Unicode 转义 |
+| E0009 | error | non-ASCII identifier | 标识符包含非 ASCII 字符 |
+| E1001 | error | expected token | 期望某个标记 |
+| E1002 | error | unexpected token | 意外的标记 |
+| E1003 | error | expected expression | 期望表达式 |
+| E1004 | error | expected type | 期望类型 |
+| E1005 | error | expected pattern | 期望模式 |
+| E1006 | error | expected identifier | 期望标识符 |
+| E1007 | error | unclosed delimiter | 定界符未闭合 |
+| E1008 | error | mismatched closing delimiter | 结束定界符不匹配 |
+| E1009 | error | multiple statements need `;` | 同一行多条语句需要分号 |
+| E1010 | error | invalid assignment target | 无效的赋值目标 |
+| E1011 | error | expected function body | 期望函数体 |
+| E1012 | error | invalid generic parameter list | 无效的泛型参数列表 |
+| E1013 | error | invalid attribute | 无效的属性 |
+| E1014 | error | invalid compiler directive | 无效的编译器指令 |
+| E1015 | error | keyword used as identifier | 关键字被用作标识符 |
+| E1016 | error | stray `else` | 多余的 `else` |
+| E2001 | error | undefined variable | 未定义的变量 |
+| E2002 | error | undefined function | 未定义的函数 |
+| E2003 | error | undefined type | 未定义的类型 |
+| E2004 | error | duplicate definition | 重复定义 |
+| E2005 | error | assignment to immutable binding | 给不可变绑定赋值 |
+| E2006 | error | `break` outside loop | `break` 不在循环中 |
+| E2007 | error | `continue` outside loop | `continue` 不在循环中 |
+| E2008 | error | `return` outside function | `return` 不在函数中 |
+| E2009 | error | unknown field | 未知的字段 |
+| E2010 | error | missing struct field | 结构体字面量缺少字段 |
+| E2011 | error | duplicate struct field | 结构体字段重复 |
+| E2012 | error | unknown enum variant | 未知的枚举变体 |
+| E2013 | error | private item | 私有条目 |
+| E2014 | error | duplicate parameter | 参数重复 |
+| E2015 | error | unresolved method | 无法解析方法 |
+| E2016 | error | missing `main` | 缺少 `main` |
+| E2017 | error | `self` outside method | `self` 用在方法之外 |
+| E3001 | error | type mismatch | 类型不匹配 |
+| E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
+| E3003 | error | unsupported operator | 不支持的运算符 |
+| E3004 | error | condition must be `Bool` | 条件必须是 `Bool` |
+| E3005 | error | wrong argument count | 参数个数错误 |
+| E3006 | error | argument type mismatch | 参数类型不匹配 |
+| E3007 | error | not callable | 值不可调用 |
+| E3008 | error | not indexable | 值不能索引 |
+| E3009 | error | index must be `Int` | 索引必须是 `Int` |
+| E3010 | error | `if` branch type mismatch | `if` 分支类型不匹配 |
+| E3011 | error | match-arm type mismatch | match 分支类型不匹配 |
+| E3012 | error | non-exhaustive match | match 未覆盖所有情况 |
+| E3013 | error | type annotation required | 需要类型标注 |
+| E3014 | error | reassignment type mismatch | 重新赋值类型不匹配 |
+| E3015 | error | return type mismatch | 返回类型不匹配 |
+| E3016 | error | generic arity mismatch | 泛型实参个数错误 |
+| E3017 | error | `nil` requires optional type | `nil` 需要可选类型 |
+| E3018 | error | unwrap of non-optional | 解包非可选类型 |
+| E3019 | error | trait method not implemented | 特质方法未实现 |
+| E3020 | error | trait used as type | 特质不能用作类型 |
+| E3021 | error | not a struct | 不是结构体 |
+| E3022 | error | invalid cast | 无效的类型转换 |
+| E3023 | error | empty array needs annotation | 空数组需要类型标注 |
+| E3024 | error | pattern type mismatch | 模式类型不匹配 |
+| E3025 | error | impl for foreign type | 为外部类型实现特质 |
+| E3026 | error | missing return value | 缺少返回值 |
+| E3027 | error | unsupported feature | 不支持的特性 |
+| E5001 | error | module not found | 找不到模块 |
+| E5002 | error | imported name not found | 导入的名字不存在 |
+| E5003 | error | duplicate import | 重复导入 |
+| E5004 | error | circular import | 循环导入 |
+| E5005 | error | invalid module path | 无效的模块路径 |
+| E5006 | error | ambiguous import | 导入有歧义 |
+| E5007 | error | private import | 导入私有条目 |
+| E0601 | error | `project.yml` not found | 找不到 `project.yml` |
+| E0602 | error | config type mismatch | 配置项类型错误 |
+| E0603 | error | config value invalid | 配置项的值无效 |
+| E0604 | error | entry file missing | 入口文件不存在 |
+| E0605 | error | output path invalid | 输出路径无效 |
+| E0610 | error | lock timeout | 缓存锁超时 |
+| E0611 | error | YAML syntax error | YAML 语法错误 |
+| W0001 | warning | unused variable | 未使用的变量 |
+| W0002 | warning | unused import | 未使用的导入 |
+| W0003 | warning | unreachable code | 不可达代码 |
+| W0004 | warning | unnecessary `mut` | 多余的 `mut` |
+| W0005 | warning | shadowed variable | 变量被遮蔽 |
+| W0006 | warning | deprecated item | 条目已废弃 |
+| W0007 | warning | unused private function | 未使用的私有函数 |
+| W0008 | warning | unused parameter | 未使用的参数 |
+| W0601 | warning | unknown project.yml field | project.yml 中的未知字段 |
+| W0602 | warning | unknown attribute | 未知属性 |
+| W0603 | warning | unknown directive | 未知编译器指令 |
+| W0610 | warning | stale lock removed | 已清理过期锁 |
+| W0611 | warning | corrupted cache entry | 缓存条目损坏 |
+| W0612 | warning | cache version mismatch | 缓存格式不匹配 |
+| R0001 | runtime | unwrap nil | 解包 `nil` |
+| R0002 | runtime | index out of bounds | 索引越界 |
+| R0003 | runtime | division by zero | 除以零 |
+| R0004 | runtime | stack overflow | 调用栈溢出 |
+| R0005 | runtime | assertion failed | 断言失败 |
+| R0006 | runtime | panic | panic |
+| R0007 | runtime | invalid slice bounds | 切片边界无效 |
+| R0008 | runtime | dynamic type error | 动态类型错误 |
+
+## 2. 词法错误（E0xxx）
+
+### E0001 · 无法识别的字符
+
+```larkin
+let x = 1 § 2      // § 不属于任何 Larkin 标记
+```
+
+```larkin
+let x = 1 + 2
+```
+
+### E0002 · 字符串字面量未闭合
+
+```larkin
+let s = "not closed
+```
+
+```larkin
+let s = "closed"
+let multi = """two
+lines"""
+```
+
+### E0003 · 无效的转义序列
+
+```larkin
+let s = "a \q b"   // \q 不是合法转义
+```
+
+```larkin
+let s = "a \n b"
+let path = "C:\\temp"
+```
+
+### E0004 · 无效的字符字面量
+
+```larkin
+let c = 'ab'
+```
+
+```larkin
+let c = 'a'
+let s = "ab"
+```
+
+### E0005 · 数字字面量格式错误
+
+```larkin
+let n = 1__000
+```
+
+```larkin
+let n = 1_000
+```
+
+### E0006 · 块注释未闭合
+
+```larkin
+/* this never ends
+let x = 1
+```
+
+```larkin
+/* this ends */
+let x = 1
+```
+
+### E0007 · 整数字面量超出范围
+
+```larkin
+let n = 9223372036854775808   // 2^63，超过 Int 上限
+```
+
+```larkin
+let n = 9223372036854775807
+let f = 9223372036854775808.0
+```
+
+### E0008 · 无效的 Unicode 转义
+
+```larkin
+let s = "\u{110000}"   // 超过 U+10FFFF
+```
+
+```larkin
+let s = "\u{1F600}"
+```
+
+### E0009 · 标识符包含非 ASCII 字符
+
+```larkin
+let 数量 = 1
+```
+
+```larkin
+let count = 1
+let label = "数量"
+```
+
+## 3. 语法错误（E1xxx）
+
+### E1001 · 期望某个标记
+
+```larkin
+fn add(a: Int, b: Int -> Int { a + b }   // 缺少 `)`
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+```
+
+### E1002 · 意外的标记
+
+```larkin
+let x = 1 + + 2
+```
+
+```larkin
+let x = 1 + 2
+```
+
+### E1003 · 期望表达式
+
+```larkin
+let x =
+```
+
+```larkin
+let x = 0
+```
+
+### E1004 · 期望类型
+
+```larkin
+let n: = 1
+```
+
+```larkin
+let n: Int = 1
+```
+
+### E1005 · 期望模式
+
+```larkin
+match n {
+    => 1,
+}
+```
+
+```larkin
+match n {
+    _ => 1,
+}
+```
+
+### E1006 · 期望标识符
+
+```larkin
+let = 1
+```
+
+```larkin
+let x = 1
+```
+
+### E1007 · 定界符未闭合
+
+```larkin
+fn f(x: Int {
+    x
+}
+```
+
+```larkin
+fn f(x: Int) -> Int {
+    x
+}
+```
+
+### E1008 · 结束定界符不匹配
+
+```larkin
+let xs = [1, 2)
+```
+
+```larkin
+let xs = [1, 2]
+```
+
+### E1009 · 同一行多条语句需要 `;`
+
+```larkin
+let a = 1 let b = 2
+```
+
+```larkin
+let a = 1; let b = 2
+```
+
+### E1010 · 无效的赋值目标
+
+```larkin
+1 = 2
+```
+
+```larkin
+let mut x = 1
+x = 2
+```
+
+### E1011 · 期望函数体
+
+```larkin
+fn answer() -> Int
+```
+
+```larkin
+fn answer() -> Int { 42 }
+```
+
+### E1012 · 无效的泛型参数列表
+
+```larkin
+fn f[T, T](value: T) -> T { value }
+```
+
+```larkin
+fn f[T, U](a: T, b: U) -> T { a }
+```
+
+### E1013 · 无效的属性
+
+```larkin
+@1
+fn f() -> Void {}
+```
+
+```larkin
+@inline
+fn f() -> Void {}
+```
+
+### E1014 · 无效的编译器指令
+
+```larkin
+#cfg target: "linux"
+fn f() -> Void {}
+```
+
+```larkin
+#cfg(target: "linux")
+fn f() -> Void {}
+```
+
+### E1015 · 关键字被用作标识符
+
+```larkin
+let match = 1
+```
+
+```larkin
+let match_result = 1
+```
+
+### E1016 · 多余的 `else`
+
+```larkin
+fn main() -> Void {
+    else {
+        println("no")
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    if true {
+        println("yes")
+    } else {
+        println("no")
+    }
+}
+```
+
+## 4. 名字解析错误（E2xxx）
+
+### E2001 · 未定义的变量
+
+```larkin
+fn main() -> Void {
+    println(str(count))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let count = 0
+    println(str(count))
+}
+```
+
+### E2002 · 未定义的函数
+
+```larkin
+fn main() -> Void {
+    greet()
+}
+```
+
+```larkin
+fn greet() -> Void { println("hi") }
+
+fn main() -> Void {
+    greet()
+}
+```
+
+### E2003 · 未定义的类型
+
+```larkin
+fn main() -> Void {
+    let p: Point = nil
+}
+```
+
+```larkin
+struct Point { x: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.x))
+}
+```
+
+### E2004 · 重复定义
+
+```larkin
+fn helper() -> Int { 1 }
+fn helper() -> Int { 2 }
+```
+
+```larkin
+fn helper() -> Int { 1 }
+fn helper_two() -> Int { 2 }
+```
+
+### E2005 · 给不可变绑定赋值
+
+```larkin
+fn main() -> Void {
+    let count = 0
+    count = 1
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut count = 0
+    count = 1
+}
+```
+
+### E2006 · `break` 不在循环中
+
+```larkin
+fn main() -> Void {
+    break
+}
+```
+
+```larkin
+fn main() -> Void {
+    while true {
+        break
+    }
+}
+```
+
+### E2007 · `continue` 不在循环中
+
+```larkin
+fn main() -> Void {
+    continue
+}
+```
+
+```larkin
+fn main() -> Void {
+    for i in 0..3 {
+        continue
+    }
+}
+```
+
+### E2008 · `return` 不在函数中
+
+```larkin
+return 1
+```
+
+```larkin
+fn answer() -> Int {
+    return 1
+}
+```
+
+### E2009 · 未知的字段
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1, y: 2 }
+    println(str(p.z))
+}
+```
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1, y: 2 }
+    println(str(p.x))
+}
+```
+
+### E2010 · 结构体字面量缺少字段
+
+```larkin
+let p = Point { x: 1 }
+```
+
+```larkin
+let p = Point { x: 1, y: 2 }
+```
+
+### E2011 · 结构体字段重复
+
+```larkin
+let p = Point { x: 1, x: 2 }
+```
+
+```larkin
+let p = Point { x: 1, y: 2 }
+```
+
+### E2012 · 未知的枚举变体
+
+```larkin
+enum Color { Red, Green }
+
+fn main() -> Void {
+    let c = Color::Blue
+}
+```
+
+```larkin
+enum Color { Red, Green, Blue }
+
+fn main() -> Void {
+    let c = Color::Blue
+}
+```
+
+### E2013 · 私有条目
+
+```larkin
+// src/util.lk
+fn helper() -> Int { 1 }
+```
+
+```larkin
+// src/util.lk
+export fn helper() -> Int { 1 }
+```
+
+### E2014 · 参数重复
+
+```larkin
+fn add(a: Int, a: Int) -> Int { a }
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+```
+
+### E2015 · 无法解析方法
+
+```larkin
+struct Point { x: Int }
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.sum()))
+}
+```
+
+```larkin
+struct Point { x: Int }
+
+impl Point {
+    fn sum(self) -> Int { self.x }
+}
+
+fn main() -> Void {
+    let p = Point { x: 1 }
+    println(str(p.sum()))
+}
+```
+
+### E2016 · 缺少 `fn main()`
+
+```larkin
+fn helper() -> Int { 1 }
+```
+
+```larkin
+fn helper() -> Int { 1 }
+
+fn main() -> Void {
+    println(str(helper()))
+}
+```
+
+### E2017 · `self` 用在方法之外
+
+```larkin
+fn total() -> Int {
+    self.x
+}
+```
+
+```larkin
+struct Point { x: Int, y: Int }
+
+fn total(p: Point) -> Int {
+    p.x + p.y
+}
+```
+
+## 5. 类型错误（E3xxx）
+
+### E3001 · 类型不匹配
+
+```larkin
+let count: Int = "three"
+```
+
+```larkin
+let count: Int = 3
+```
+
+### E3002 · 没有隐式数值转换
+
+```larkin
+let f: Float = 1
+```
+
+```larkin
+let f: Float = 1 as Float
+```
+
+### E3003 · 不支持的运算符
+
+```larkin
+let n = "a" - "b"
+```
+
+```larkin
+let n = 1 - 2
+```
+
+### E3004 · 条件必须是 `Bool`
+
+```larkin
+if 1 {
+    println("yes")
+}
+```
+
+```larkin
+if 1 > 0 {
+    println("yes")
+}
+```
+
+### E3005 · 参数个数错误
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1)))
+}
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, 2)))
+}
+```
+
+### E3006 · 参数类型不匹配
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, "two")))
+}
+```
+
+```larkin
+fn add(a: Int, b: Int) -> Int { a + b }
+
+fn main() -> Void {
+    println(str(add(1, 2)))
+}
+```
+
+### E3007 · 值不可调用
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    x()
+}
+```
+
+```larkin
+fn one() -> Int { 1 }
+
+fn main() -> Void {
+    let x = one()
+    println(str(x))
+}
+```
+
+### E3008 · 值不能索引
+
+```larkin
+fn main() -> Void {
+    let n: Int = 1
+    println(str(n[0]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[0]))
+}
+```
+
+### E3009 · 索引必须是 `Int`
+
+```larkin
+let xs = [1, 2, 3]
+let first = xs["0"]
+```
+
+```larkin
+let xs = [1, 2, 3]
+let first = xs[0]
+```
+
+### E3010 · `if` 分支类型不匹配
+
+```larkin
+let label = if true { 1 } else { "one" }
+```
+
+```larkin
+let label = if true { "one" } else { "zero" }
+```
+
+### E3011 · match 分支类型不匹配
+
+```larkin
+let text = match n {
+    0 => "zero",
+    _ => 1,
+}
+```
+
+```larkin
+let text = match n {
+    0 => "zero",
+    _ => "many",
+}
+```
+
+### E3012 · match 未覆盖所有情况
+
+```larkin
+let text = match true {
+    false => "no",
+}
+```
+
+```larkin
+let text = match true {
+    false => "no",
+    true => "yes",
+}
+```
+
+### E3013 · 需要类型标注
+
+```larkin
+fn make[T]() -> T {
+    panic("no default")
+}
+
+fn main() -> Void {
+    let value = make()
+}
+```
+
+```larkin
+fn make[T]() -> T {
+    panic("no default")
+}
+
+fn main() -> Void {
+    let value: Int = make()
+}
+```
+
+### E3014 · 重新赋值类型不匹配
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = "one"
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = 2
+}
+```
+
+### E3015 · 返回类型不匹配
+
+```larkin
+fn answer() -> Int {
+    "forty-two"
+}
+```
+
+```larkin
+fn answer() -> Int {
+    42
+}
+```
+
+### E3016 · 泛型实参个数错误
+
+```larkin
+struct Pair[A, B] { first: A, second: B }
+
+fn main() -> Void {
+    let p: Pair[Int] = nil
+}
+```
+
+```larkin
+struct Pair[A, B] { first: A, second: B }
+
+fn main() -> Void {
+    let p: Pair[Int, Str]? = nil
+}
+```
+
+### E3017 · `nil` 需要可选类型
+
+```larkin
+let x: Int = nil
+```
+
+```larkin
+let x: Int? = nil
+```
+
+### E3018 · 解包非可选类型
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    println(str(x!))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let x: Int? = 1
+    println(str(x!))
+}
+```
+
+### E3019 · 特质方法未实现
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+impl Shape for Square {
+    // 缺少 `area`
+}
+```
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+impl Shape for Square {
+    fn area(self) -> Int { self.side * self.side }
+}
+```
+
+### E3020 · 特质不能用作类型
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+fn total(s: Shape) -> Int { s.area() }
+```
+
+```larkin
+trait Shape {
+    fn area(self) -> Int
+}
+
+struct Square { side: Int }
+
+fn total(s: Square) -> Int { s.area() }
+```
+
+### E3021 · 不是结构体
+
+```larkin
+fn main() -> Void {
+    let x = Int { value: 1 }
+}
+```
+
+```larkin
+struct Box { value: Int }
+
+fn main() -> Void {
+    let x = Box { value: 1 }
+}
+```
+
+### E3022 · 无效的类型转换
+
+```larkin
+let n = "42" as Int
+```
+
+```larkin
+let n = 42
+let truncated = 42.9 as Int
+```
+
+### E3023 · 空数组需要类型标注
+
+```larkin
+let items = []
+```
+
+```larkin
+let items: [Int] = []
+```
+
+### E3024 · 模式类型不匹配
+
+```larkin
+let n = 1
+let text = match n {
+    "one" => "a string arm",
+    _ => "other",
+}
+```
+
+```larkin
+let n = 1
+let text = match n {
+    1 => "one",
+    _ => "other",
+}
+```
+
+### E3025 · 为外部类型实现特质
+
+```larkin
+// 位于没有声明 `Int` 的模块中
+impl Shape for Int {
+    fn area(self) -> Int { 0 }
+}
+```
+
+```larkin
+// 位于声明该类型的模块中
+struct Square { side: Int }
+
+impl Shape for Square {
+    fn area(self) -> Int { self.side * self.side }
+}
+```
+
+### E3026 · 缺少返回值
+
+```larkin
+fn answer() -> Int {
+    42;
+}
+```
+
+```larkin
+fn answer() -> Int {
+    42
+}
+```
+
+### E3027 · 不支持的特性
+
+```larkin
+fn print_all[T: Show](items: [T]) -> Void {}   // 特质约束未实现
+```
+
+```larkin
+fn print_all(items: [Int]) -> Void {
+    for i in 0..len(items) {
+        println(str(items[i]))
+    }
+}
+```
+
+## 6. 模块错误（E5xxx）
+
+### E5001 · 找不到模块
+
+```larkin
+import util::nosuch
+```
+
+```larkin
+// 需要存在 src/util/math.lk
+import util::math
+```
+
+### E5002 · 导入的名字不存在
+
+```larkin
+import { helper } from util::math
+```
+
+```larkin
+import { abs } from util::math
+```
+
+### E5003 · 重复导入
+
+```larkin
+import util::math
+import util::math
+```
+
+```larkin
+import util::math
+```
+
+### E5004 · 循环导入
+
+```text
+src/main.lk      import util::a
+src/util/a.lk    import util::b
+src/util/b.lk    import util::a      // 环
+```
+
+```text
+src/main.lk        import util::model, util::a
+src/util/model.lk  （不导入 a 或 b）
+src/util/a.lk      import util::model
+src/util/b.lk      import util::model
+```
+
+### E5005 · 无效的模块路径
+
+```larkin
+import ::util
+```
+
+```larkin
+import util::math
+```
+
+### E5006 · 导入有歧义
+
+```larkin
+import a::value
+import b::value
+
+fn main() -> Void {
+    println(str(value))
+}
+```
+
+```larkin
+import a::value as a_value
+import b::value as b_value
+
+fn main() -> Void {
+    println(str(a_value))
+}
+```
+
+### E5007 · 导入私有条目
+
+```larkin
+// src/util.lk
+fn helper() -> Int { 1 }
+
+// src/main.lk
+import util::helper
+```
+
+```larkin
+// src/util.lk
+export fn helper() -> Int { 1 }
+```
+
+## 7. 配置与缓存错误（E06xx）
+
+### E0601 · 找不到 `project.yml`
+
+```text
+$ larkin build /tmp/not-a-project
+error[E0601]: `project.yml` not found at `/tmp/not-a-project`
+```
+
+```text
+$ larkin build /path/to/project     # 其中包含 project.yml
+```
+
+### E0602 · 配置项类型错误
+
+```yaml
+incremental:
+  enabled: "yes"      # 字符串，但需要布尔
+```
+
+```yaml
+incremental:
+  enabled: true
+```
+
+### E0603 · 配置项的值无效
+
+```yaml
+compiler:
+  target: wasm
+```
+
+```yaml
+compiler:
+  target: vm
+```
+
+### E0604 · 入口文件不存在
+
+```yaml
+entry: src/app.lk     # 文件不存在
+```
+
+```yaml
+entry: src/main.lk
+```
+
+### E0605 · 输出路径无效
+
+```yaml
+output: .             # 已存在的目录，不是文件路径
+```
+
+```yaml
+output: build/my-app
+```
+
+### E0610 · 缓存锁超时
+
+```text
+# 另一个 larkin 进程持有 .larkin-cache/lock
+$ larkin build
+error[E0610]: Cache lock timeout after 5000 ms (held by PID 4242)
+```
+
+```yaml
+incremental:
+  lock_timeout_ms: 20000   # 慢速机器上多等一会儿
+```
+
+### E0611 · YAML 语法错误
+
+```yaml
+incremental:
+	enabled: true         # 制表符缩进
+```
+
+```yaml
+incremental:
+  enabled: true
+```
+
+## 8. 警告（W0xxx / W06xx）
+
+### W0001 · 未使用的变量
+
+```larkin
+fn main() -> Void {
+    let unused = 1
+    println("done")
+}
+```
+
+```larkin
+fn main() -> Void {
+    let _unused = 1
+    println("done")
+}
+```
+
+### W0002 · 未使用的导入
+
+```larkin
+import util::math
+
+fn main() -> Void {
+    println("done")
+}
+```
+
+```larkin
+import util::math
+
+fn main() -> Void {
+    println(str(math::abs(-1)))
+}
+```
+
+### W0003 · 不可达代码
+
+```larkin
+fn f() -> Int {
+    return 1
+    println("never")
+}
+```
+
+```larkin
+fn f() -> Int {
+    println("reachable")
+    1
+}
+```
+
+### W0004 · 多余的 `mut`
+
+```larkin
+fn main() -> Void {
+    let mut total = 0
+    println(str(total))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let total = 0
+    println(str(total))
+}
+```
+
+### W0005 · 变量被遮蔽
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let x = 2
+    println(str(x))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let mut x = 1
+    x = 2
+    println(str(x))
+}
+```
+
+### W0006 · 条目已废弃
+
+```larkin
+@deprecated("use compute_total instead")
+fn total() -> Int { 0 }
+
+fn main() -> Void {
+    println(str(total()))
+}
+```
+
+```larkin
+fn compute_total() -> Int { 0 }
+
+fn main() -> Void {
+    println(str(compute_total()))
+}
+```
+
+### W0007 · 未使用的私有函数
+
+```larkin
+fn helper() -> Int { 1 }
+
+fn main() -> Void {
+    println("done")
+}
+```
+
+```larkin
+fn main() -> Void {
+    println("done")
+}
+```
+
+### W0008 · 未使用的参数
+
+```larkin
+fn on_event(event: Int) -> Void {
+    println("event")
+}
+```
+
+```larkin
+fn on_event(_event: Int) -> Void {
+    println("event")
+}
+```
+
+### W0601 · project.yml 中的未知字段
+
+```yaml
+comppiler:        # 拼写错误：该字段被忽略
+  optimization: 2
+```
+
+```yaml
+compiler:
+  optimization: 2
+```
+
+### W0602 · 未知属性
+
+```larkin
+@fastest
+fn f() -> Int { 1 }
+```
+
+```larkin
+@inline
+fn f() -> Int { 1 }
+```
+
+### W0603 · 未知编译器指令
+
+```larkin
+#feature(experimental: true)
+fn f() -> Void {}
+```
+
+```larkin
+#cfg(target: "linux")
+fn f() -> Void {}
+```
+
+### W0610 · 已清理过期锁
+
+```text
+.larkin-cache/lock 内容为 {"pid": 4242, ...}；进程 4242 已不存在
+[larkin] removed stale cache lock left by PID 4242
+```
+
+```text
+# 被遗弃/被截断的锁文件（创建时崩溃）也会在短暂宽限期后清理；
+# 无需处理
+```
+
+### W0611 · 缓存条目损坏
+
+```text
+objects/<key>.json 被截断，无法解码
+warning[W0611]: corrupted cache entry `.larkin-cache/objects/<key>.json`; recompiling
+```
+
+```text
+# 无需处理；要完整重建可执行：
+rm -rf .larkin-cache
+```
+
+### W0612 · 缓存格式不匹配
+
+```text
+manifest.json 由不同的缓存格式版本写入
+warning[W0612]: cache format mismatch; rebuilding from scratch
+```
+
+```text
+# 无需处理；保持编译器版本稳定即可避免该警告
+```
+
+## 9. 运行时错误（R0xxx）
+
+运行时错误会打印诊断与调用栈，并以退出码 `1` 结束。
+
+### R0001 · 解包 `nil`
+
+```larkin
+fn main() -> Void {
+    let maybe: Int? = nil
+    println(str(maybe!))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let maybe: Int? = nil
+    let value = match maybe {
+        nil => 0,
+        n => n,
+    }
+    println(str(value))
+}
+```
+
+### R0002 · 索引越界
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[3]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    if 3 < len(xs) {
+        println(str(xs[3]))
+    }
+}
+```
+
+### R0003 · 除以零
+
+```larkin
+fn main() -> Void {
+    let n = 0
+    println(str(10 / n))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let n = 0
+    if n != 0 {
+        println(str(10 / n))
+    }
+}
+```
+
+### R0004 · 调用栈溢出
+
+```larkin
+fn down(n: Int) -> Int {
+    down(n + 1)      // 没有基准情况
+}
+
+fn main() -> Void {
+    println(str(down(0)))
+}
+```
+
+```larkin
+fn down(n: Int) -> Int {
+    if n <= 0 { 0 } else { down(n - 1) }
+}
+
+fn main() -> Void {
+    println(str(down(5)))
+}
+```
+
+### R0005 · 断言失败
+
+```larkin
+fn main() -> Void {
+    assert(2 + 2 == 5, "arithmetic is broken")
+}
+```
+
+```larkin
+fn main() -> Void {
+    assert(2 + 2 == 4, "arithmetic works")
+}
+```
+
+### R0006 · panic
+
+```larkin
+fn main() -> Void {
+    panic("reached an unreachable state")
+}
+```
+
+```larkin
+fn main() -> Void {
+    println("handled the error instead")
+}
+```
+
+### R0007 · 切片边界无效
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[2..1]))
+}
+```
+
+```larkin
+fn main() -> Void {
+    let xs = [1, 2, 3]
+    println(str(xs[1..2]))
+}
+```
+
+### R0008 · 动态类型错误
+
+```text
+dynamic type error: expected Int, got Str
+```
+
+```text
+# 清理增量缓存后重新构建；如果仍然出现，请连同打印出的调用栈上报——
+# 类型检查器本应阻止这种情况
+```
+
+
+
