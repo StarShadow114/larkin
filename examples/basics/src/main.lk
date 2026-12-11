@@ -1,0 +1,47 @@
+/// Arithmetic, operators, precedence, literals and conversions.
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
+
+fn main() -> Void {
+    // operator precedence and grouping
+    println(str(2 + 3 * 4))
+    println(str((2 + 3) * 4))
+    println(str(2 ** 10))
+    println(str(-2 ** 2))
+
+    // integer division truncates toward zero; remainder follows the dividend
+    println(str(7 / 2))
+    println(str(-7 / 2))
+    println(str(7 % 3))
+
+    // Int arithmetic wraps at 64 bits (two's complement)
+    println(str(9223372036854775807 + 1))
+
+    // bitwise operators and shifts
+    println(str(0b1010 & 0b0110))
+    println(str(0b1010 | 0b0110))
+    println(str(0b1010 ^ 0b0110))
+    println(str(1 << 5))
+    println(str(-8 >> 1))
+    println(str(~0))
+
+    // comparisons and boolean logic
+    println(str(3 < 5))
+    println(str(3 >= 3))
+    println(str(true && !false))
+    println(str(false || true))
+
+    // casts: Int <-> Float and Int <-> Char
+    println(str(3 as Float))
+    println(str(3.9 as Int))
+    println(str('A' as Int))
+    println(str(66 as Char))
+
+    // builtin conversions
+    println(str(float(7)))
+    println(str(len("larkin")))
+
+    let total = add(20, 22)
+    println(str(total))
+}

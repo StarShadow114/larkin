@@ -1,0 +1,66 @@
+/// Generics are monomorphised: every instantiation is a distinct function.
+struct Pair[A, B] {
+    first: A,
+    second: B,
+}
+
+enum Option2[T] {
+    Absent,
+    Present(T),
+}
+
+fn identity[T](value: T) -> T {
+    value
+}
+
+fn first_of[A, B](pair: Pair[A, B]) -> A {
+    pair.first
+}
+
+fn boxed[T](value: T) -> Option2[T] {
+    Option2::Present(value)
+}
+
+fn main() -> Void {
+    // explicit type arguments
+    println(str(identity[Int](7)))
+    println(identity[Str]("generic"))
+
+    // inferred type arguments
+    println(str(identity(8)))
+
+    // generic struct with inference
+    let pair = Pair { first: 1, second: "one" }
+    println(str(pair.first))
+    println(pair.second)
+
+    // generic struct with an explicit annotation
+    let pair2: Pair[Int, Bool] = Pair { first: 2, second: true }
+    println(str(pair2.second))
+
+    // generic parameter that only appears in a struct field
+    println(str(first_of(pair)))
+
+    // generic enum: inferred from the payload
+    let maybe = Option2::Present(42)
+    let value = match maybe {
+        Option2::Present(n) => n
+        Option2::Absent => 0
+    }
+    println(str(value))
+
+    // generic enum: explicit instantiation
+    let built = boxed[Str]("boxed")
+    let text = match built {
+        Option2::Present(n) => n
+        Option2::Absent => ""
+    }
+    println(text)
+
+    // the same generic function instantiated a second time (inferred)
+    let counted = match boxed(5) {
+        Option2::Present(n) => n
+        Option2::Absent => 0
+    }
+    println(str(counted))
+}

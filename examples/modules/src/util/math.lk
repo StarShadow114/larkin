@@ -1,0 +1,14 @@
+/// Small integer helpers; declared in `src/util/math.lk` -> module `util::math`.
+export fn abs(n: Int) -> Int {
+    if n < 0 { -n } else { n }
+}
+
+export fn clamp(value: Int, low: Int, high: Int) -> Int {
+    if value < low {
+        low
+    } else if value > high {
+        high
+    } else {
+        value
+    }
+}

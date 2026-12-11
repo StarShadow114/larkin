@@ -1,0 +1,8 @@
+/// Benchmark: 3000 nested calls (the VM call-depth limit is 10000).
+fn sum_to(n: Int) -> Int {
+    if n == 0 { 0 } else { n + sum_to(n - 1) }
+}
+
+fn main() -> Void {
+    println("sum_to(3000) = " + str(sum_to(3000)))
+}

@@ -232,6 +232,27 @@ class FormatSourceTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), written.text)
             self.assertIn("\n    let x = 1\n", written.text)
 
+    def test_postfix_unwrap_does_not_merge_with_equality(self) -> None:
+        # Regression: `x! == y` must never be printed as `x !== y` (a different
+        # token sequence that would change the program's meaning).
+        source = "fn main() -> Void {\n    let x: Int? = 1\n    assert(x! == 1)\n}\n"
+        result = format_source(source, "t.lk", FormatOptions())
+        self.assertNotIn("!==", result.text)
+        self.assertIn("x! == 1", result.text)
+        again = format_source(result.text, "t.lk", FormatOptions())
+        self.assertEqual(again.text, result.text)
+        original = [
+            (token.kind, token.value)
+            for token in tokenize(source, "t.lk", DiagnosticBag())
+            if token.kind != "NEWLINE"
+        ]
+        formatted = [
+            (token.kind, token.value)
+            for token in tokenize(result.text, "t.lk", DiagnosticBag())
+            if token.kind != "NEWLINE"
+        ]
+        self.assertEqual(original, formatted)
+
     def test_format_file_reports_lexical_errors(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "bad.lk"

@@ -1,0 +1,23 @@
+/// Importing modules: whole module, aliased module, single item and named list.
+import util::math
+
+import util::text as txt
+
+import util::text::greet as greeting
+
+import { repeat } from util::text
+
+fn main() -> Void {
+    // qualified access through the imported module binding `math`
+    println(str(math::abs(-7)))
+    println(str(math::clamp(15, 0, 10)))
+
+    // qualified access through the alias `txt`
+    println(txt::greet("larkin"))
+
+    // a single imported item, renamed to `greeting`
+    println(greeting("world"))
+
+    // a named import from a module
+    println(repeat("ab", 3))
+}

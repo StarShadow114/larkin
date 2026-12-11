@@ -714,6 +714,17 @@ class TypesysTests(unittest.TestCase):
         )
         self.assertNotEqual(first, typesys.interface_hash(interface))
 
+    def test_interface_private_names_roundtrip_and_hash(self) -> None:
+        interface = typesys.Interface(module="main")
+        interface.private_names = ("helper", "Hidden")
+        encoded = interface.to_json()
+        self.assertEqual(encoded["private_names"], ["helper", "Hidden"])
+        decoded = typesys.Interface.from_json(encoded)
+        self.assertEqual(decoded.private_names, ("helper", "Hidden"))
+        before = typesys.interface_hash(interface)
+        interface.private_names = ("helper",)
+        self.assertNotEqual(before, typesys.interface_hash(interface))
+
     def test_struct_enum_trait_sig_shapes(self) -> None:
         struct_sig = typesys.StructSig(
             name="main::Pair",
@@ -2462,6 +2473,178 @@ class CheckerGenericTests(unittest.TestCase):
         self.assertIn("E3016", contents(bag))
 
 
+    def test_generic_enum_contextual_variant_in_call(self) -> None:
+        mod = module(
+            enum(
+                "Option2",
+                [("None2", []), ("Some2", [btype("T")])],
+                type_params=["T"],
+            ),
+            fn(
+                "unwrap_or",
+                [
+                    param("o", tn("Option2", [btype("T")])),
+                    param("fallback", btype("T")),
+                ],
+                btype("T"),
+                [ret(var("fallback"))],
+                type_params=["T"],
+            ),
+            fn(
+                "use",
+                [],
+                btype("Int"),
+                [
+                    ret(
+                        call(
+                            var("unwrap_or"),
+                            path("Option2", "None2"),
+                            intlit(9),
+                            type_args=[btype("Int")],
+                        )
+                    )
+                ],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertEqual(errors(bag), [])
+        call_node = returned_value(find_decl(mod, "use"))
+        self.assertEqual(call_node.mono_args, [typesys.INT])
+        self.assertEqual(call_node.mono_key, "main::unwrap_or$Int")
+        variant = call_node.args[0]
+        self.assertEqual(variant.type, typesys.NamedType("main::Option2", (typesys.INT,)))
+
+    def test_generic_enum_contextual_variant_in_let(self) -> None:
+        mod = module(
+            enum(
+                "Option2",
+                [("None2", []), ("Some2", [btype("T")])],
+                type_params=["T"],
+            ),
+            fn(
+                "f",
+                [],
+                None,
+                [
+                    let(
+                        "empty",
+                        path("Option2", "None2"),
+                        tn("Option2", [btype("Int")]),
+                    ),
+                ],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertEqual(errors(bag), [])
+        value = find_decl(mod, "f").body.items[0].init
+        self.assertEqual(
+            value.type, typesys.NamedType("main::Option2", (typesys.INT,))
+        )
+
+    def test_generic_enum_explicit_path_type_args(self) -> None:
+        variant_path = path("Option2", "None2")
+        variant_path.type_args = [btype("Int")]
+        mod = module(
+            enum(
+                "Option2",
+                [("None2", []), ("Some2", [btype("T")])],
+                type_params=["T"],
+            ),
+            fn("f", [], None, [let("empty", variant_path)]),
+        )
+        _, bag = check(mod)
+        self.assertEqual(errors(bag), [])
+        self.assertEqual(
+            variant_path.type, typesys.NamedType("main::Option2", (typesys.INT,))
+        )
+
+    def test_generic_enum_payload_inferred_in_context(self) -> None:
+        mod = module(
+            enum(
+                "Option2",
+                [("None2", []), ("Some2", [btype("T")])],
+                type_params=["T"],
+            ),
+            fn(
+                "f",
+                [],
+                None,
+                [
+                    let(
+                        "some",
+                        call(path("Option2", "Some2"), intlit(7)),
+                        tn("Option2", [btype("Int")]),
+                    ),
+                ],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertEqual(errors(bag), [])
+        call_node = find_decl(mod, "f").body.items[0].init
+        self.assertEqual(call_node.call_kind, "enum_variant")
+        self.assertEqual(
+            call_node.type, typesys.NamedType("main::Option2", (typesys.INT,))
+        )
+
+    def test_generic_enum_variant_without_context_reports_arity(self) -> None:
+        mod = module(
+            enum(
+                "Option2",
+                [("None2", [])],
+                type_params=["T"],
+            ),
+            fn(
+                "f",
+                [],
+                None,
+                [let("empty", call(path("Option2", "None2")))],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertIn("E3016", contents(bag))
+
+    def test_uninferable_generic_argument_requires_annotation(self) -> None:
+        mod = module(
+            fn(
+                "make",
+                [param("seed", btype("Int"))],
+                btype("T"),
+                [ret(var("seed"))],
+                type_params=["T"],
+            ),
+            fn(
+                "use",
+                [],
+                None,
+                [let("value", call(var("make"), intlit(1)))],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertIn("E3013", contents(bag))
+
+    def test_generic_call_return_type_inference_from_context(self) -> None:
+        mod = module(
+            fn(
+                "make",
+                [param("value", btype("T"))],
+                btype("T"),
+                [ret(var("value"))],
+                type_params=["T"],
+            ),
+            fn(
+                "use",
+                [],
+                btype("Int"),
+                [ret(call(var("make"), intlit(3)))],
+            ),
+        )
+        _, bag = check(mod)
+        self.assertEqual(errors(bag), [])
+        call_node = returned_value(find_decl(mod, "use"))
+        self.assertEqual(call_node.mono_args, [typesys.INT])
+        self.assertEqual(call_node.mono_key, "main::make$Int")
+
+
 # ---------------------------------------------------------------------------
 # Checker: imports
 # ---------------------------------------------------------------------------
@@ -2585,11 +2768,52 @@ class CheckerImportTests(unittest.TestCase):
         self.assertIn("E5003", contents(bag))
 
     def test_private_cross_module_item(self) -> None:
-        dependency = typesys.Interface(module="util::str")
-        dependency.private_names = {"secret"}  # type: ignore[attr-defined]
+        dependency = typesys.Interface(
+            module="util::str", private_names=("secret",)
+        )
         mod = module(import_names(["util", "str"], [("secret", None)]))
         _, bag = check(mod, {"util::str": dependency})
         self.assertIn("E2013", contents(bag))
+        diagnostic = next(d for d in bag.diagnostics if d.code == "E2013")
+        self.assertEqual(diagnostic.args.get("name"), "secret")
+
+    def test_unexported_module_items_recorded_as_private(self) -> None:
+        mod = module(
+            fn("hidden", [], None, [], exported=False),
+            struct("HiddenStruct", [("a", btype("Int"))], exported=False),
+            enum("HiddenEnum", [("A", [])], exported=False),
+            trait("HiddenTrait", [], exported=False),
+        )
+        interface, _ = check(mod)
+        self.assertEqual(
+            set(interface.private_names),
+            {"hidden", "HiddenStruct", "HiddenEnum", "HiddenTrait"},
+        )
+
+    def test_unused_import_warning(self) -> None:
+        mod = module(
+            import_names(["util", "str"], [("upper", None)]),
+            fn("f", [], None, []),
+        )
+        _, bag = check(mod, self._dependency())
+        self.assertIn("W0002", warning_codes(bag))
+        diagnostic = next(
+            d for d in bag.warnings if d.code == "W0002"
+        )
+        self.assertEqual(diagnostic.args.get("name"), "upper")
+
+    def test_used_import_does_not_warn(self) -> None:
+        mod = module(
+            import_names(["util", "str"], [("upper", None)]),
+            fn(
+                "f",
+                [],
+                btype("Str"),
+                [ret(call(var("upper"), strlit("x")))],
+            ),
+        )
+        _, bag = check(mod, self._dependency())
+        self.assertNotIn("W0002", warning_codes(bag))
 
 
 # ---------------------------------------------------------------------------

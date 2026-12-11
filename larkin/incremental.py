@@ -304,7 +304,7 @@ class BuildCache:
         try:
             raw = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, ValueError):
-            self.bag.add("W0611", self._span(), key="manifest.json")
+            self.bag.add("W0611", self._span(), path=str(self.manifest_path), key="manifest.json")
             try:
                 self.manifest_path.unlink()
             except OSError:  # pragma: no cover - defensive
@@ -391,7 +391,7 @@ class BuildCache:
             return None
 
     def _drop_object(self, path: Path, key: str) -> None:
-        self.bag.add("W0611", self._span(), key=key)
+        self.bag.add("W0611", self._span(), path=str(path), key=key)
         for target in (path, self.dir / "deps" / f"{key}.d"):
             try:
                 target.unlink()

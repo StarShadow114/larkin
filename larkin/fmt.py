@@ -26,7 +26,7 @@ from pathlib import Path
 from .diag import DiagnosticBag
 from .lexer import tokenize
 from .project import FormatOptions
-from .tokens import Token
+from .tokens import PUNCTUATION, Token
 
 __all__ = ["FormatResult", "format_source", "format_file"]
 
@@ -265,6 +265,17 @@ def _is_array_literal(previous: _Event | None) -> bool:
     return previous.token.kind not in _VALUE_ENDING_KINDS
 
 
+def _tokens_would_merge(previous_text: str, current_text: str) -> bool:
+    """Would omitting whitespace fuse two tokens into a different one?"""
+    if not previous_text or not current_text:
+        return False
+    joined = previous_text + current_text
+    for punct in PUNCTUATION:
+        if len(punct) > 1 and joined.startswith(punct):
+            return True
+    return False
+
+
 def _separator(
     previous: _Event | None, token: Token, previous_was_prefix: bool
 ) -> str:
@@ -304,11 +315,18 @@ def _separator(
         return " "
     if current_kind == "}":
         return " "
+    if current_kind == "!" and previous_kind in _VALUE_ENDING_KINDS:
+        # postfix optional unwrap binds tightly: `value!`
+        return ""
     if previous_kind == "}":
         return " "
     if previous_kind in ("!", "~"):
+        if _tokens_would_merge(previous.token.text, token.text):
+            return " "
         return ""
     if previous_kind in _AMBIGUOUS_UNARY and previous_was_prefix:
+        if _tokens_would_merge(previous.token.text, token.text):
+            return " "
         return ""
     return " "
 

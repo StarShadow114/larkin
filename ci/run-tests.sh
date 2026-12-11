@@ -9,6 +9,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 PYTHON="${PYTHON:-python3}"
+# Make the package importable in subprocesses spawned by the test suites.
+export PYTHONPATH="$PWD${PYTHONPATH:+:${PYTHONPATH}}"
 echo "== Larkin CI =="
 echo "python: $("$PYTHON" --version 2>&1)"
 echo

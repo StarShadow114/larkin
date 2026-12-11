@@ -249,11 +249,12 @@ class ProjectConfigTests(unittest.TestCase):
         self.assertEqual(config.test.pattern, "*_test.lk")
 
     def test_yaml_syntax_error(self) -> None:
-        self._config("dependencies: {lib: 1}\n")
+        # Flow collections are supported now; use a genuinely unterminated one.
+        self._config("dependencies: {lib: 1\n")
         config, bag = self._load()
         errors = self._by_code(bag, "E0611")
         self.assertEqual(len(errors), 1)
-        self.assertIn("flow collections", errors[0].args["message"])
+        self.assertIn("flow", errors[0].args["message"])
         self.assertEqual(errors[0].args["line"], 1)
         self.assertIn("col", errors[0].args)
         self.assertIn("path", errors[0].args)
@@ -348,13 +349,26 @@ class ProjectConfigTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0].args["path"], "dependencies.broken")
 
-    def test_dependency_path_escape(self) -> None:
-        self._config("dependencies:\n  local:\n    path: ../lib\n")
+    def test_dependency_path_outside_root_allowed(self) -> None:
+        # Path dependencies may be siblings of the project (or anywhere on
+        # disk); only `output` is required to stay inside the project root.
+        sibling = self.base / "libproj"
+        sibling.mkdir()
+        self._config("dependencies:\n  local:\n    path: ../libproj\n")
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(bag.errors, [])
+        self.assertEqual(config.dependencies["local"].path, sibling)
+        self.assertIsNone(config.dependencies["local"].git)
+
+    def test_dependency_path_missing_directory(self) -> None:
+        self._config("dependencies:\n  local:\n    path: ../nope\n")
         self._entry()
         _config, bag = self._load()
-        errors = self._by_code(bag, "E0605")
+        errors = self._by_code(bag, "E0603")
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0].args["path"], "dependencies.local.path")
+        self.assertEqual(errors[0].args["value"], "../nope")
 
     def test_dependency_git_ok(self) -> None:
         self._config(
@@ -444,16 +458,16 @@ class ProjectConfigTests(unittest.TestCase):
         self.assertEqual(config.authors, [])
         self.assertEqual(config.dependencies, {})
 
-    def test_yaml_flow_dependency_escape(self) -> None:
-        # The flow mapping is parsed; the path value is then validated (E0605).
+    def test_yaml_flow_dependency_sibling(self) -> None:
+        # Nested flow mapping with a sibling path dependency (outside root).
+        sibling = self.base / "x"
+        sibling.mkdir()
         self._config("dependencies:\n  x: {path: ../x}\n")
         self._entry()
         config, bag = self._load()
-        errors = self._by_code(bag, "E0605")
-        self.assertEqual(len(errors), 1)
-        self.assertEqual(errors[0].args["path"], "dependencies.x.path")
-        self.assertEqual(errors[0].args["value"], "../x")
-        self.assertEqual(config.dependencies, {})
+        self.assertEqual(bag.diagnostics, [])
+        self.assertEqual(config.dependencies["x"].path, sibling)
+        self.assertEqual(self._by_code(bag, "E0605"), [])
 
     def test_yaml_flow_dependency_value(self) -> None:
         (self.root / "libs" / "x").mkdir(parents=True)

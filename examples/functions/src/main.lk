@@ -1,0 +1,58 @@
+/// Functions are first-class: they can be stored, passed and called.
+fn double(n: Int) -> Int {
+    n * 2
+}
+
+fn add(a: Int, b: Int) -> Int {
+    a + b
+}
+
+fn apply(f: fn(Int) -> Int, value: Int) -> Int {
+    f(value)
+}
+
+fn factorial(n: Int) -> Int {
+    if n <= 1 {
+        1
+    } else {
+        n * factorial(n - 1)
+    }
+}
+
+fn fib(n: Int) -> Int {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+/// The last expression is the return value.
+fn last_expression() -> Int {
+    let a = 10
+    let b = 32
+    a + b
+}
+
+fn main() -> Void {
+    println(str(double(21)))
+    println(str(add(2, 3)))
+
+    // a named function stored in a local of function type
+    let op: fn(Int) -> Int = double
+    println(str(op(5)))
+
+    // functions passed as arguments
+    println(str(apply(double, 6)))
+
+    // recursion
+    println(str(factorial(5)))
+    println(str(fib(10)))
+
+    // implicit return of the last expression
+    println(str(last_expression()))
+
+    // tuples are destructured by match (there is no tuple indexing)
+    let pair = (7, "seven")
+    let text = match pair {
+        (n, word) => word + ":" + str(n)
+        _ => "?"
+    }
+    println(text)
+}

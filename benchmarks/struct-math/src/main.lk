@@ -1,0 +1,20 @@
+/// Benchmark: allocate 100,000 structs and sum their fields through a method.
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+impl Point {
+    fn sum(self) -> Int {
+        self.x + self.y
+    }
+}
+
+fn main() -> Void {
+    let mut total = 0
+    for i in 0..100000 {
+        let p = Point { x: i, y: i + 1 }
+        total = total + p.sum()
+    }
+    println("total = " + str(total))
+}

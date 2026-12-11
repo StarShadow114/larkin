@@ -1,0 +1,74 @@
+/// Control flow: everything is an expression, loops return Void.
+fn classify(n: Int) -> Str {
+    if n < 0 {
+        "negative"
+    } else if n == 0 {
+        "zero"
+    } else {
+        "positive"
+    }
+}
+
+fn main() -> Void {
+    println(classify(-5))
+    println(classify(0))
+    println(classify(9))
+
+    // while loop with a mutable accumulator
+    let mut total = 0
+    let mut i = 1
+    while i <= 5 {
+        total = total + i
+        i = i + 1
+    }
+    println(str(total))
+
+    // for over an array
+    let items = [1, 2, 3, 4]
+    let mut sum = 0
+    for item in items {
+        sum = sum + item
+    }
+    println(str(sum))
+
+    // 0..3 is half-open: it iterates 0, 1, 2
+    for n in 0..3 {
+        print(str(n))
+    }
+    println("")
+
+    // for over a Str: every element is a Char (an Int code point at runtime)
+    let mut letters = 0
+    for _ch in "abc" {
+        letters = letters + 1
+    }
+    println(str(letters))
+
+    // loop + continue + break
+    let mut found = 0
+    let mut k = 0
+    loop {
+        k = k + 1
+        if k % 2 == 0 {
+            continue
+        }
+        if k > 9 {
+            break
+        }
+        found = found + k
+    }
+    println(str(found))
+
+    // if used as a value
+    let label = if total > 10 { "big" } else { "small" }
+    println(label)
+
+    // match with an inclusive range pattern: 1..9 matches 9 as well
+    let value = 7
+    let kind = match value {
+        0 => "zero"
+        1..9 => "single digit"
+        _ => "many"
+    }
+    println(kind)
+}

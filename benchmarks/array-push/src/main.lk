@@ -1,0 +1,15 @@
+/// Benchmark: push, len and index reads over a 100,000 element array.
+fn main() -> Void {
+    let mut values: [Int] = []
+    for i in 0..100000 {
+        push(values, i)
+    }
+    let mut total = 0
+    let mut index = 0
+    while index < len(values) {
+        total = total + values[index]
+        index = index + 1
+    }
+    println("len = " + str(len(values)))
+    println("sum = " + str(total))
+}

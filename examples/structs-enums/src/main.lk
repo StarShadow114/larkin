@@ -1,0 +1,78 @@
+/// Structs (with inherent methods) and enums (with payloads) plus match.
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+struct Line {
+    start: Point,
+    end: Point,
+}
+
+impl Point {
+    fn sum(self) -> Int {
+        self.x + self.y
+    }
+
+    fn moved(self, dx: Int, dy: Int) -> Point {
+        Point { x: self.x + dx, y: self.y + dy }
+    }
+}
+
+enum Shape {
+    Circle(Int),
+    Rectangle(Int, Int),
+    Empty,
+}
+
+fn area(shape: Shape) -> Int {
+    match shape {
+        Shape::Circle(radius) => radius * radius * 3
+        Shape::Rectangle(width, height) => width * height
+        Shape::Empty => 0
+    }
+}
+
+fn classify(point: Point) -> Str {
+    match point.x {
+        0 => "on the y axis"
+        1..9 => "small x"
+        _ => "large x"
+    }
+}
+
+fn main() -> Void {
+    let p = Point { x: 3, y: 4 }
+    println(str(p.x))
+    println(str(p.sum()))
+
+    let q = p.moved(1, 1)
+    println(str(q.x) + "," + str(q.y))
+
+    // struct fields can be assigned through a mutable binding
+    let mut r = Point { x: 0, y: 0 }
+    r.x = 10
+    r.y = 20
+    println(str(r.sum()))
+
+    // nested structs
+    let line = Line { start: p, end: q }
+    println(str(line.start.x))
+    println(str(line.end.y))
+
+    // match over enum payloads
+    println(str(area(Shape::Circle(2))))
+    println(str(area(Shape::Rectangle(3, 4))))
+    println(str(area(Shape::Empty)))
+
+    // match with an inclusive range pattern
+    println(classify(p))
+
+    // match with a guard and a catch-all binding
+    let n = 20
+    let guarded = match n {
+        value if value > 10 => "big"
+        _ => "small"
+    }
+    println(guarded)
+}

@@ -1,0 +1,7 @@
+square with area 16
+rectangle with area 15
+7
+7
+0
+7
+3

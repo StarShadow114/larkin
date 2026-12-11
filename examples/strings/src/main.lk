@@ -1,0 +1,43 @@
+/// Strings: escapes, raw strings, multi-line strings, chars and slicing.
+fn main() -> Void {
+    // escapes are decoded
+    let escaped = "line1\nline2\tend"
+    println(escaped)
+    println(str(len(escaped)))
+
+    // raw strings (prefix r) do not process escapes
+    let raw = r"a\nb"
+    println(raw)
+    println(str(len(raw)))
+
+    // multi-line strings keep their real line breaks
+    let multi = """alpha
+beta"""
+    println(str(len(multi)))
+    println(multi)
+
+    // concatenation and structural equality
+    let greeting = "hello" + ", " + "world"
+    println(greeting)
+    println(str(greeting == "hello, world"))
+
+    // indexing a Str yields a Char (an Int code point at runtime)
+    let first = greeting[0]
+    println(str(first))
+
+    // slicing a Str is half-open: [0..5] is "hello", [7..12] is "world"
+    println(greeting[0..5])
+    println(greeting[7..12])
+
+    // Char literals, builtin conversion and casts
+    let letter = 'A'
+    println(str(int(letter)))
+    println(str(66 as Char))
+
+    // unicode escapes: the string holds one code point
+    let smile = "\u{1F600}"
+    println(str(len(smile)))
+
+    // string ordering is lexicographic
+    println(str("apple" < "banana"))
+}

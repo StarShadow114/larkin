@@ -1,0 +1,24 @@
+name: brackets
+version: 0.1.0
+authors: []
+description: "The three meanings of [ ]: array literals/types, indexing/slicing, generics"
+lang: en
+entry: src/main.lk
+output: build/brackets
+compiler:
+  optimization: 2
+  debug_info: true
+  warnings_as_errors: false
+  target: vm
+dependencies: {}
+incremental:
+  enabled: true
+  cache_dir: .larkin-cache
+  lock_timeout_ms: 5000
+format:
+  indent: 4
+  max_width: 100
+  trailing_comma: true
+test:
+  dir: tests
+  pattern: "*_test.lk"

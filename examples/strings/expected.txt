@@ -1,0 +1,17 @@
+line1
+line2	end
+15
+a\nb
+4
+10
+alpha
+beta
+hello, world
+true
+104
+hello
+world
+65
+66
+1
+true

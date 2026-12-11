@@ -338,7 +338,8 @@ class _Discoverer:
                 # currently being visited (the top of the stack).
                 decl = self._find_import_to(stack[-1] if stack else module, module)
                 span = decl.span if decl else _dep_span(self.config)
-                self.bag.add("E5004", span, cycle=" -> ".join(cycle))
+                chain = " -> ".join(cycle)
+                self.bag.add("E5004", span, module=chain, cycle=chain)
                 return
             state[module] = 1
             stack.append(module)

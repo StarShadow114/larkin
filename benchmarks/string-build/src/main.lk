@@ -1,0 +1,9 @@
+/// Benchmark: build a 2000 character string from 200 ten-character chunks.
+fn main() -> Void {
+    let mut text = ""
+    for _i in 0..200 {
+        text = text + "abcdefghij"
+    }
+    println("len = " + str(len(text)))
+    println("first = " + str(text[0]))
+}

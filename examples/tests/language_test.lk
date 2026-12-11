@@ -1,0 +1,82 @@
+/// Conformance tests for the language core, run by `larkin test`.
+@test
+fn arithmetic_works() -> Void {
+    assert(1 + 2 == 3, "addition")
+    assert(2 + 3 * 4 == 14, "precedence")
+    assert(7 / 2 == 3, "integer division truncates")
+}
+
+@test
+fn strings_and_chars() -> Void {
+    let text = "hello"
+    assert(len(text) == 5, "string length")
+    assert(text[0] == 'h', "indexing a Str yields a Char")
+    assert(text[1..3] == "el", "half-open string slice")
+    assert(len(r"a\nb") == 4, "raw string keeps escapes")
+}
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+impl Point {
+    fn sum(self) -> Int {
+        self.x + self.y
+    }
+}
+
+@test
+fn structs_and_methods() -> Void {
+    let p = Point { x: 2, y: 3 }
+    assert(p.sum() == 5, "inherent method")
+}
+
+enum Bit {
+    Zero,
+    One,
+}
+
+@test
+fn enum_matching() -> Void {
+    let bit = Bit::One
+    let value = match bit {
+        Bit::Zero => 0
+        Bit::One => 1
+    }
+    assert(value == 1, "enum match")
+}
+
+fn identity[T](value: T) -> T {
+    value
+}
+
+@test
+fn generics() -> Void {
+    assert(identity[Int](9) == 9, "explicit type argument")
+    assert(identity("x") == "x", "inferred type argument")
+}
+
+fn is_none(value: Int?) -> Bool {
+    match value {
+        nil => true
+        _ => false
+    }
+}
+
+@test
+fn optionals() -> Void {
+    let some: Int? = 4
+    let none: Int? = nil
+    assert(some! == 4, "postfix unwrap")
+    assert(is_none(none), "nil detection")
+}
+
+@test
+fn arrays_are_structural() -> Void {
+    let a = [1, 2, 3]
+    assert(a == [1, 2, 3], "structural array equality")
+    let mut b = [1]
+    push(b, 2)
+    assert(len(b) == 2, "push mutates a mutable array")
+}

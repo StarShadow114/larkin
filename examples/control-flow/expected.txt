@@ -1,0 +1,10 @@
+negative
+zero
+positive
+15
+10
+012
+3
+25
+big
+single digit

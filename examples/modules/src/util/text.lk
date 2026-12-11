@@ -1,0 +1,14 @@
+/// Text helpers; declared in `src/util/text.lk` -> module `util::text`.
+export fn greet(name: Str) -> Str {
+    "hello, " + name
+}
+
+export fn repeat(text: Str, times: Int) -> Str {
+    let mut result = ""
+    let mut i = 0
+    while i < times {
+        result = result + text
+        i = i + 1
+    }
+    result
+}

@@ -110,6 +110,11 @@ def build_project(
     loaded = modules.discover(config, bag)
     result = BuildResult(ok=False, loaded=loaded, config=config)
     statuses: list[UnitStatus] = []
+    if bag.has_errors:
+        # Import graph is broken (missing module, cycle, parse error): do not
+        # cascade into the type checker, whose missing-interface errors would
+        # only bury the root cause.
+        return result
 
     def verbose_line(status: UnitStatus) -> None:
         if not verbose:
