@@ -12,6 +12,7 @@ use the links below to jump straight to the page you need.
 | [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`) and `cfg()` |
 | [Frequently asked questions](faq.md) | Common errors, design rationale, phase-2 notes and limitations |
 | [What's new in v0.2](v0.2.md) | try/except/finally, with, class, Long, pointers, stdlib, macros, LSP and ELF |
+| [What's new in v0.2.1](v0.2.1.md) | The `believe` block and the source-level debugger |
 
 ## 2. Learn the language
 
@@ -34,6 +35,7 @@ use the links below to jump straight to the page you need.
 
 ## 4. Phase 2 quick links
 
+* v0.2.1 changes → [v0.2.1.md](v0.2.1.md)
 * Standard library API → [stdlib.md](stdlib.md)
 * All v0.2 language features → [v0.2.md](v0.2.md)
 * Header definitions and reserved keys → [project-config.md](project-config.md#11-header-definitions-let)

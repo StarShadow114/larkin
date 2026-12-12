@@ -126,6 +126,7 @@ Bilingual and structurally symmetric:
 | [Documentation contents](docs/en/content.md) | [文档目录](docs/zh/content.md) |
 | [What's new in v0.2](docs/en/v0.2.md) | [v0.2 新特性](docs/zh/v0.2.md) |
 | [Standard library](docs/en/stdlib.md) | [标准库](docs/zh/stdlib.md) |
+| [What's new in v0.2.1](docs/en/v0.2.1.md) | [v0.2.1 新特性](docs/zh/v0.2.1.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
@@ -196,7 +197,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
-`__pycache__`. Inspect it with `unzip -l larkin-0.2.0.zip | head`.
+`__pycache__`. Inspect it with `unzip -l larkin-0.2.1.zip | head`.
 
 ## Engineering conventions
 

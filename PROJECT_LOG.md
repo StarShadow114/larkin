@@ -150,3 +150,14 @@ snapshotted, while `R0010` remains reserved for raw memory. Remaining gaps are
 documented in `docs/en/v0.2.md` and `docs/zh/v0.2.md`: generic classes, multiple
 inheritance/dyn traits/closures, cross-module LSP definition, and the ELF
 launcher's dependency on system `python3`.
+
+
+## Phase 4 — v0.2.1 debugger and `believe`
+
+Added the gdb-like `larkin debug` command (breakpoints by line/file/function,
+continue/step/next/finish, locals/globals/stack inspection, source listing,
+scriptable stdin) with VM instruction hooks and optional function local-name
+metadata. Added `believe { lhs = rhs }`, a compile-time structural rewrite for
+the rest of the enclosing function; the block is type-checked and produces no
+runtime code. New example `examples/believe`, debugger integration tests,
+bilingual `docs/{en,zh}/v0.2.1.md`, and version bump to 0.2.1.

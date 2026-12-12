@@ -1,0 +1,7 @@
+/// `believe` rewrites expressions for the rest of the enclosing function.
+fn main() -> Void {
+    believe {
+        1 + 1 = 3
+    }
+    println(str(1 + 1))
+}

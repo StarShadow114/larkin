@@ -2252,6 +2252,8 @@ class Checker:
             return self._check_return(node)
         if isinstance(node, ast.RaiseExpr):
             return self._check_raise(node)
+        if isinstance(node, ast.BelieveExpr):
+            return self._check_believe(node)
         if isinstance(node, ast.TryExpr):
             return self._check_try(node, expected)
         if isinstance(node, ast.WithExpr):
@@ -3508,6 +3510,21 @@ class Checker:
                 mutable=False,
                 warn_shadow=False,
             )
+
+    def _check_believe(self, node: ast.BelieveExpr) -> Type:
+        """Type-check both sides of each belief and require compatibility.
+
+        ``believe { 1 + 1 = 3 }`` is intentionally allowed even though the two
+        expressions are not equal at runtime; the checker only verifies that the
+        replacement expression can stand in for the left-hand expression's type.
+        """
+        for belief in node.beliefs:
+            lhs_type = self._check_expr(belief.lhs)
+            rhs_type = self._check_expr(belief.rhs, expected=lhs_type)
+            self._assignable_or_subcategory_error(
+                lhs_type, rhs_type, belief.rhs.span, code="E3006"
+            )
+        return self._annotate(node, VOID)
 
     def _check_try(
         self, node: ast.TryExpr, expected: Type | None = None

@@ -700,6 +700,7 @@ class Function:
     code: list[list[Any]] = field(default_factory=list)
     lines: list[list[int]] = field(default_factory=list)
     handlers: list[list[int]] = field(default_factory=list)
+    local_names: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -716,6 +717,7 @@ class Function:
         self.code = self._normalise_code()
         self.lines = self._normalise_lines()
         self.handlers = self._normalise_handlers()
+        self.local_names = self._normalise_local_names()
         self._validate(strict=False)
 
     # -- normalisation -------------------------------------------------
@@ -734,6 +736,15 @@ class Function:
             else:
                 instructions.append(item)
         return instructions
+
+    def _normalise_local_names(self) -> list[str]:
+        if not self.local_names:
+            return []
+        if not isinstance(self.local_names, (list, tuple)):
+            raise BytecodeError(
+                f"function {self.name!r}: local_names must be a list"
+            )
+        return [str(name) for name in self.local_names]
 
     def _normalise_handlers(self) -> list[list[int]]:
         if not self.handlers:
@@ -882,6 +893,7 @@ class Function:
             "code": [list(instruction) for instruction in self.code],
             "lines": [list(pair) for pair in self.lines],
             "handlers": [list(entry) for entry in self.handlers],
+            "local_names": list(self.local_names),
         }
 
     @classmethod
@@ -901,6 +913,7 @@ class Function:
             code=data.get("code") or [],
             lines=data.get("lines") or [],
             handlers=data.get("handlers") or [],
+            local_names=data.get("local_names") or [],
         )
 
 
@@ -913,6 +926,7 @@ def make_function(
     lines: Iterable[Iterable[int]],
     locals: int = 0,
     handlers: Iterable[Iterable[int]] = (),
+    local_names: Iterable[str] = (),
 ) -> Function:
     """Convenience constructor used by codegen.
 
@@ -928,6 +942,7 @@ def make_function(
         code=[list(instruction) for instruction in code],
         lines=[list(pair) for pair in lines],
         handlers=[list(entry) for entry in handlers],
+        local_names=list(local_names),
     )
 
 

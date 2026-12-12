@@ -73,6 +73,7 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "true", "false", "nil",
         "if", "while", "for", "loop", "match", "return", "break", "continue",
         "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
+        "believe",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
     }
 )
@@ -1257,6 +1258,8 @@ class Parser:
             return self._parse_raise()
         if token.kind == "with":
             return self._parse_with()
+        if token.kind == "believe":
+            return self._parse_believe()
         if token.kind == "super":
             self.advance()
             return ast.SuperExpr(token.span)
@@ -1614,6 +1617,65 @@ class Parser:
             name = self._ident_text(name_token)
         span = merge_spans(start, self._prev_span()) or start
         return ast.ErrorPattern(kind, code, name, span)
+
+    def _parse_believe(self) -> ast.BelieveExpr:
+        start_token = self.advance()  # believe
+        if not self.at("{"):
+            self._error(
+                "E1001", self.current.span, expected="`{`", found=self._found()
+            )
+            return ast.BelieveExpr([], start_token.span)
+        self.advance()
+        beliefs: list[ast.Belief] = []
+        while True:
+            self._skip_newlines()
+            if self.at("EOF"):
+                self._error("E1007", start_token.span, ch="{")
+                break
+            if self.at("}"):
+                self.advance()
+                break
+            if self.at("COMMENT") or self.at("DOC_COMMENT"):
+                self.advance()
+                continue
+            belief_start = self.current.span
+            lhs = self._parse_range()
+            if not self.at("="):
+                self._error(
+                    "E1001", self.current.span, expected="`=`",
+                    found=self._found(),
+                )
+                self._sync({"NEWLINE", ";", "}"})
+                if self.at("NEWLINE") or self.at(";"):
+                    self.advance()
+                continue
+            self.advance()
+            self._skip_newlines()
+            rhs = self._parse_expr()
+            beliefs.append(
+                ast.Belief(
+                    lhs,
+                    rhs,
+                    merge_spans(belief_start, self._prev_span()) or belief_start,
+                )
+            )
+            self._skip_newlines()
+            if self.at(";"):
+                self.advance()
+                continue
+            if self.at("}"):
+                continue
+            if self.at("NEWLINE"):
+                continue
+            self._error(
+                "E1001", self.current.span, expected="`;` or `}`",
+                found=self._found(),
+            )
+            self._sync({"NEWLINE", ";", "}"})
+            if self.at(";") or self.at("NEWLINE"):
+                self.advance()
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.BelieveExpr(beliefs, span)
 
     def _parse_try(self) -> ast.TryExpr:
         start_token = self.advance()  # try

@@ -430,6 +430,28 @@ class WithExpr(Expr):
 
 
 @dataclass
+class Belief(Node):
+    """One ``lhs = rhs`` belief inside a ``believe`` block."""
+
+    lhs: Expr
+    rhs: Expr
+    span: Span
+
+
+@dataclass
+class BelieveExpr(Expr):
+    """``believe { expr = expr ... }``.
+
+    The block makes the compiler treat the left-hand expression as equal to the
+    right-hand expression for the rest of the enclosing function.  It produces
+    no runtime value.
+    """
+
+    beliefs: list[Belief]
+    span: Span
+
+
+@dataclass
 class IfExpr(Expr):
     cond: Expr
     then: Block

@@ -15,6 +15,7 @@ the type argument is itself a type parameter — documented in
 from __future__ import annotations
 
 import copy
+import dataclasses
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Iterable
@@ -103,6 +104,24 @@ _PLATFORM_TARGET = (
 )
 
 
+def _belief_key(value: Any) -> Any:
+    """Structural key for believe matching (ignores spans and annotations)."""
+    if isinstance(value, ast.Node):
+        parts: list[Any] = [type(value).__name__]
+        for field in dataclasses.fields(value):
+            if field.name == "span":
+                continue
+            parts.append((field.name, _belief_key(getattr(value, field.name))))
+        return tuple(parts)
+    if isinstance(value, (list, tuple)):
+        return tuple(_belief_key(item) for item in value)
+    if isinstance(value, dict):
+        return tuple(
+            sorted((str(key), _belief_key(item)) for key, item in value.items())
+        )
+    return value
+
+
 def _qualify(module: str, name: str) -> str:
     return f"{module}::{name}"
 
@@ -165,12 +184,15 @@ class _FunctionCompiler:
         self.consts: list[dict[str, Any]] = []
         self._const_index: dict[tuple[str, Any], int] = {}
         self.locals_count = 0
+        self.local_names: list[str] = []
         self.scopes: list[dict[str, int]] = []
         self.depth = 0
         self._current_span: Span = decl.span
         self.loop_stack: list[dict[str, Any]] = []
         self._pattern_fail_jumps: list[int] = []
         self.function_handlers: list[list[int]] = []
+        self.beliefs: list[tuple[ast.Expr, ast.Expr]] = []
+        self._in_belief = False
 
     # -- symbol handling ----------------------------------------------
     def push_scope(self) -> None:
@@ -182,6 +204,7 @@ class _FunctionCompiler:
     def declare(self, name: str) -> int:
         slot = self.locals_count
         self.locals_count += 1
+        self.local_names.append(name)
         self.scopes[-1][name] = slot
         return slot
 
@@ -194,6 +217,7 @@ class _FunctionCompiler:
     def new_temp(self) -> int:
         slot = self.locals_count
         self.locals_count += 1
+        self.local_names.append(f"$tmp{slot}")
         return slot
 
     # -- emission ------------------------------------------------------
@@ -278,6 +302,7 @@ class _FunctionCompiler:
             code=self.code,
             lines=self.lines,
             handlers=self.function_handlers,
+            local_names=self.local_names,
         )
 
     # -- blocks / statements -------------------------------------------
@@ -314,6 +339,16 @@ class _FunctionCompiler:
 
     # -- expressions ---------------------------------------------------
     def compile_expr(self, node: ast.Node) -> None:
+        if self.beliefs and not self._in_belief:
+            key = _belief_key(node)
+            for lhs, rhs in reversed(self.beliefs):
+                if _belief_key(lhs) == key:
+                    self._in_belief = True
+                    try:
+                        self.compile_expr(rhs)
+                    finally:
+                        self._in_belief = False
+                    return
         self._current_span = node.span
         method = getattr(self, f"_gen_{type(node).__name__}", None)
         if method is None:
@@ -1004,6 +1039,12 @@ class _FunctionCompiler:
     # control flow -----------------------------------------------------
     def _gen_Block(self, node: ast.Block) -> None:
         self.compile_block(node)
+
+    def _gen_BelieveExpr(self, node: ast.BelieveExpr) -> None:
+        # Beliefs are compile-time only; they produce no runtime code.
+        for belief in node.beliefs:
+            self.beliefs.append((belief.lhs, belief.rhs))
+        self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
 
     def _gen_IfExpr(self, node: ast.IfExpr) -> None:
         self.compile_expr(node.cond)

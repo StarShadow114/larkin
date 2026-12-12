@@ -7,4 +7,4 @@ export fn platform() -> Str {
     }
     return "unix"
 }
-export fn version() -> Str { return "0.2.0" }
+export fn version() -> Str { return "0.2.1" }

@@ -11,6 +11,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）与 `cfg()` |
 | [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
 | [v0.2 新特性](v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
+| [v0.2.1 新特性](v0.2.1.md) | `believe` 块与源码级调试器 |
 
 ## 2. 学习语言
 
@@ -33,6 +34,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 
 ## 4. 第二阶段快捷入口
 
+* v0.2.1 变更 → [v0.2.1.md](v0.2.1.md)
 * 标准库 API → [stdlib.md](stdlib.md)
 * v0.2 全部语言特性 → [v0.2.md](v0.2.md)
 * 头定义与保留键 → [project-config.md](project-config.md#11-header-definitions-let)

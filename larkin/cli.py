@@ -118,6 +118,17 @@ def build_parser() -> argparse.ArgumentParser:
                                        help="print the AST of a file as JSON")
     ast_parser.add_argument("file", help=".lk source file")
 
+    debug = subparsers.add_parser(
+        "debug", parents=[common], help="run a program under the debugger"
+    )
+    debug.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    debug.add_argument("--release", action="store_true",
+                       help="optimisation level 3")
+    debug.add_argument("--target", choices=("vm", "native", "elf"),
+                       help="output target override")
+    debug.add_argument("argv", nargs=argparse.REMAINDER,
+                       help="arguments passed to main(argv)")
+
     lsp = subparsers.add_parser(
         "lsp", help="run the language server on stdin/stdout (for editors)"
     )
@@ -299,6 +310,50 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if program_args and program_args[0] == "--":
         program_args = program_args[1:]
     return build_mod.run_program(result.bundle, bag, i18n, argv=program_args)
+
+
+def _cmd_debug(args: argparse.Namespace) -> int:
+    from . import build as build_mod
+    from .debugger import Debugger, DebuggerQuit
+    from .vm import LarkinRuntimeError, LarkinThrown
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    config = _load_config(target, bag)
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    bag.diagnostics.clear()
+    if _arg(args, "release"):
+        config.compiler.optimization = 3
+    result = build_mod.build_project(
+        config,
+        bag,
+        do_codegen=True,
+        verbose=bool(_arg(args, "verbose")),
+        require_main=True,
+        target_override=_arg(args, "target"),
+    )
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    if not result.ok or result.bundle is None:
+        return 1
+    program_args = list(getattr(args, "argv", []) or [])
+    if program_args and program_args[0] == "--":
+        program_args = program_args[1:]
+    try:
+        return Debugger(result.bundle, program_args).run()
+    except DebuggerQuit:
+        return 0
+    except LarkinThrown as error:
+        print(build_mod.render_custom_error(error, i18n), file=sys.stderr)
+        return 0 if error.error.kind == "W" else 1
+    except LarkinRuntimeError as error:
+        print(error.render(renderer), file=sys.stderr)
+        return 1
 
 
 def _cmd_lsp(args: argparse.Namespace) -> int:
@@ -515,6 +570,7 @@ _COMMANDS = {
     "run": _cmd_run,
     "check": _cmd_check,
     "lsp": _cmd_lsp,
+    "debug": _cmd_debug,
     "fmt": _cmd_fmt,
     "test": _cmd_test,
     "new": _cmd_new,

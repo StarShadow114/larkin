@@ -1113,6 +1113,7 @@ class VM:
         stdout: Any = None,
         stderr: Any = None,
         argv: Sequence[str] | None = None,
+        debugger: Any = None,
     ) -> None:
         self.bundle = bundle
         entry = bundle.get("entry") if isinstance(bundle, Mapping) else None
@@ -1144,6 +1145,7 @@ class VM:
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
         self.argv: list[str] = [str(item) for item in (argv or [])]
+        self.debugger = debugger
         self._files: dict[int, Any] = {}
         self._next_file = 1
         self._builtins: dict[str, Any] = {
@@ -1446,6 +1448,8 @@ class VM:
             op = instruction[0]
             frame.last_ip = ip
             frame.ip = ip + 1
+            if self.debugger is not None:
+                self.debugger.tick(self, call_stack, frame, ip)
             stack = frame.stack
             try:
                 if op == OP_CONST:
