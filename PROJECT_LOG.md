@@ -138,6 +138,10 @@ pointers (`&T`, `&x`, `*p`, `*p = ...`), standard library (`std::io`, `std::os`,
 LazyVim extension, and an `elf` build target produced by `cc` around an
 embedded zipapp payload.
 
+Standard-library API documentation added in `docs/en/stdlib.md` and
+`docs/zh/stdlib.md` (io/os/sys/json/base64/ast/network/crawler, errors and
+limitations).
+
 Verification: unit 481 tests, integration 93 tests, examples 21/21, messages and
 docs checks. Follow-up in the same phase added the managed memory-block API (`mem_alloc`,
 `mem_read`, `mem_write`, `mem_len`, `mem_free`), pointers to class fields

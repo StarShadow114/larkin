@@ -125,6 +125,7 @@ Bilingual and structurally symmetric:
 |---|---|
 | [Documentation contents](docs/en/content.md) | [文档目录](docs/zh/content.md) |
 | [What's new in v0.2](docs/en/v0.2.md) | [v0.2 新特性](docs/zh/v0.2.md) |
+| [Standard library](docs/en/stdlib.md) | [标准库](docs/zh/stdlib.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |

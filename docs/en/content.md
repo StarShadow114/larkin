@@ -29,10 +29,12 @@ use the links below to jump straight to the page you need.
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
 | [Diagnostic code reference](error-codes.md) | All 127 error, warning and runtime codes, with triggers and fixes |
+| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network and crawler |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links
 
+* Standard library API → [stdlib.md](stdlib.md)
 * All v0.2 language features → [v0.2.md](v0.2.md)
 * Header definitions and reserved keys → [project-config.md](project-config.md#11-header-definitions-let)
 * Type subcategories → [type-system.md](type-system.md#11-type-subcategories)

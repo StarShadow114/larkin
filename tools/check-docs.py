@@ -28,6 +28,7 @@ REQUIRED = [
     "language-reference.md",
     "type-system.md",
     "v0.2.md",
+    "stdlib.md",
     "generics.md",
     "brackets.md",
     "modules.md",

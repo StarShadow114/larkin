@@ -28,10 +28,12 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
 | [错误码参考](error-codes.md) | 全部 127 个错误、警告与运行期码，含触发示例与修复方式 |
+| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network 与 crawler 的 API 参考 |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口
 
+* 标准库 API → [stdlib.md](stdlib.md)
 * v0.2 全部语言特性 → [v0.2.md](v0.2.md)
 * 头定义与保留键 → [project-config.md](project-config.md#11-header-definitions-let)
 * 类型子类别 → [type-system.md](type-system.md#11-type-subcategories)
