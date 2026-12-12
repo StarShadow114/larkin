@@ -1,0 +1,13 @@
+error[R0009]: Long 值超出 Int 范围
+  --> <file>:4:22
+  |
+4 |     let small: Int = huge as Int
+  |                      ^
+  |
+  = explanation:
+    对超出 64 位有符号范围的 `Long` 值执行了 `as Int` 显式转换。
+  = help:
+    保持为 `Long`，或在检查范围后再显式收窄。
+
+stack trace:
+  0  main::main at <file>:4:22

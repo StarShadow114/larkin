@@ -181,6 +181,9 @@ class _Discoverer:
         self.extra_roots = [
             Path(root) for root in getattr(config, "extra_source_roots", [])
         ]
+        stdlib_root = Path(__file__).resolve().parent.parent / "stdlib"
+        if stdlib_root.is_dir():
+            self.extra_roots.append(stdlib_root)
         self.dep_roots = _prepare_dependencies(config, bag)
         self.module_roots: dict[str, Path] = {}
         self.modules: dict[str, ast.Module] = {}

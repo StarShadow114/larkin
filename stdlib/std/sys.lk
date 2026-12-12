@@ -1,0 +1,10 @@
+/// Process-wide information.
+export fn argv() -> [Str] { return _argv() }
+export fn exit(code: Int) -> Void { _exit(code) }
+export fn platform() -> Str {
+    if _env("OS") == "Windows_NT" {
+        return "windows"
+    }
+    return "unix"
+}
+export fn version() -> Str { return "0.2.0" }

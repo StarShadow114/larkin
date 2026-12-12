@@ -1,0 +1,36 @@
+/// A tiny web crawler built on `std::network`.
+import std::network
+
+export fn links(html: Str) -> [Str] {
+    let parts = _str_split(html, "href=\"")
+    let result: [Str] = []
+    let index = 1
+    while index < len(parts) {
+        let tail = parts[index]
+        let end = _str_index(tail, "\"")
+        if end >= 0 {
+            push(result, tail[0..end])
+        }
+        index = index + 1
+    }
+    return result
+}
+
+export fn crawl(url: Str, depth: Int) -> [Str] {
+    let result: [Str] = []
+    if depth <= 0 {
+        return result
+    }
+    let response = network.get(url)
+    push(result, url)
+    let found = links(response.body)
+    let index = 0
+    while index < len(found) {
+        let link = found[index]
+        if link != "" {
+            push(result, link)
+        }
+        index = index + 1
+    }
+    return result
+}

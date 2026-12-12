@@ -1,5 +1,8 @@
-// E3027 unsupported feature: prefix reference operators are not implemented.
+// E3027 unsupported feature: a generic function cannot be used as a value.
+fn identity[T](value: T) -> T {
+    return value
+}
+
 fn main() -> Void {
-    let x = 1
-    let _r = &x
+    let callback = identity
 }

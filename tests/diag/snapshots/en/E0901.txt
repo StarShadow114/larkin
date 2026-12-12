@@ -1,0 +1,13 @@
+error[E0901]: Macro expansion failed for `one`
+  --> <file>:3:5
+  |
+3 |     one!(1, 2)
+  |     ^~~
+  |
+  = explanation:
+    A declarative macro was invoked recursively too deeply, with the wrong
+    number of arguments, or with an unclosed invocation.
+  = help:
+    Check the macro declaration and the invocation, and avoid recursive macros.
+
+aborting due to 1 error(s)

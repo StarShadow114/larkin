@@ -1,0 +1,6 @@
+// @mode: run
+import std::network
+fn main() -> Void {
+    let response = network::get("http://127.0.0.1:1/")
+    println(response.body)
+}

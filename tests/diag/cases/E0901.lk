@@ -1,0 +1,4 @@
+#![macro one(value) { $value }]
+fn main() -> Void {
+    one!(1, 2)
+}

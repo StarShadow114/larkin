@@ -1,0 +1,46 @@
+-- Larkin language support for LazyVim.
+--
+-- Copy this file to ~/.config/nvim/lua/plugins/larkin.lua (see
+-- editors/lazyvim/README.md).  It registers the `larkin` server with
+-- nvim-lspconfig and extends LazyVim's default nvim-cmp capabilities.
+--
+-- The server executable is `larkin lsp`; install `bin/larkin` on PATH first.
+return {
+  {
+    "neovim/nvim-lspconfig",
+    init = function()
+      -- `.lk` is the Larkin source extension.  Registering the filetype in
+      -- `init` runs at startup, before the FileType event of the first buffer.
+      vim.filetype.add({ extension = { lk = "larkin" } })
+    end,
+    opts = function(_, opts)
+      -- Merge nvim-cmp's LSP capabilities into the client capabilities that
+      -- LazyVim passes to every server.  No hard dependency: if nvim-cmp is
+      -- not installed we fall back to Neovim's built-in defaults.
+      local capabilities = opts.capabilities or {}
+      local ok, cmp_lsp = pcall(require, "cmp_nvim_lsp")
+      if ok and type(cmp_lsp.default_capabilities) == "function" then
+        capabilities = vim.tbl_deep_extend("force", capabilities, cmp_lsp.default_capabilities())
+      elseif type(vim.lsp.protocol.make_client_capabilities) == "function" then
+        capabilities = vim.tbl_deep_extend("force", capabilities, vim.lsp.protocol.make_client_capabilities())
+      end
+      opts.capabilities = capabilities
+
+      opts.servers = opts.servers or {}
+      opts.servers.larkin = vim.tbl_deep_extend("force", opts.servers.larkin or {}, {
+        cmd = { "larkin", "lsp" },
+        filetypes = { "larkin" },
+        -- A Larkin project is rooted at the nearest project.yml; `.git`
+        -- keeps the server attached to a checkout that has no project file.
+        root_markers = { "project.yml", ".git" },
+        settings = {
+          larkin = {
+            -- "en" or "zh"; `larkin lsp` falls back to project.yml's `lang`.
+            lang = "en",
+          },
+        },
+      })
+      return opts
+    end,
+  },
+}

@@ -1,0 +1,5 @@
+// @mode: run
+import std::base64
+fn main() -> Void {
+    println(base64::decode("abc"))
+}

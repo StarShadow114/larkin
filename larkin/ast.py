@@ -226,6 +226,50 @@ class ImplDecl(Decl):
 
 
 @dataclass
+class ClassField(Node):
+    """A field inside a class body: ``let name: T`` or ``mut name: T``."""
+
+    name: str
+    type: TypeExpr
+    mutable: bool
+    default: Expr | None
+    span: Span
+
+
+@dataclass
+class ClassDecl(Decl):
+    """``class Name[(Base)] { fields... methods... }``.
+
+    Classes use reference semantics; a single base class is allowed.  Methods
+    are ordinary :class:`FnDecl` values whose first parameter is ``self``.
+    """
+
+    name: str
+    base: TypeExpr | None
+    traits: list[TypeExpr]
+    fields: list[ClassField]
+    methods: list[FnDecl]
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
+class TypeAliasDecl(Decl):
+    """``type Name[T] = Target`` (alias) or ``newtype Name = Target``."""
+
+    name: str
+    type_params: list[str]
+    target: TypeExpr
+    newtype: bool
+    attrs: list[Attr]
+    doc: str | None
+    exported: bool
+    span: Span
+
+
+@dataclass
 class ImportName(Node):
     name: str
     alias: str | None
@@ -321,6 +365,71 @@ class ReturnExpr(Expr):
 
 
 @dataclass
+class ErrorKindLit(Expr):
+    """The ``E``/``W``/``R`` kind marker accepted by ``CustomError``."""
+
+    kind: str
+    span: Span
+
+
+@dataclass
+class RaiseExpr(Expr):
+    """``raise error_value``."""
+
+    error: Expr
+    span: Span
+
+
+@dataclass
+class ErrorPattern(Node):
+    """An ``except`` pattern.
+
+    ``kind`` is ``E``/``W``/``R`` or ``None`` for a catch-all; ``code`` is a
+    literal expression or ``None`` for a wildcard.  ``name`` binds the caught
+    error value when present.
+    """
+
+    kind: str | None
+    code: Expr | None
+    name: str | None
+    span: Span
+
+
+@dataclass
+class ExceptHandler(Node):
+    pattern: ErrorPattern
+    body: Block
+    span: Span
+
+
+@dataclass
+class TryExpr(Expr):
+    """``try { } except ... { } finally { }``.
+
+    Its value is the value of the body block (or of the taken handler block).
+    """
+
+    body: Block
+    handlers: list[ExceptHandler]
+    finally_body: Block | None
+    span: Span
+
+
+@dataclass
+class WithBinding(Node):
+    manager: Expr
+    name: str | None
+    span: Span
+
+
+@dataclass
+class WithExpr(Expr):
+    managers: list[WithBinding]
+    body: Block
+    span: Span
+
+
+@dataclass
 class IfExpr(Expr):
     cond: Expr
     then: Block
@@ -350,6 +459,12 @@ class MatchExpr(Expr):
 
 @dataclass
 class IntLit(Expr):
+    value: int
+    span: Span
+
+
+@dataclass
+class LongLit(Expr):
     value: int
     span: Span
 
@@ -386,6 +501,13 @@ class NilLit(Expr):
 @dataclass
 class Var(Expr):
     name: str
+    span: Span
+
+
+@dataclass
+class SuperExpr(Expr):
+    """The ``super`` receiver used for ``super.method(...)`` calls."""
+
     span: Span
 
 
@@ -587,6 +709,14 @@ class TypeTuple(TypeExpr):
 class TypeFn(TypeExpr):
     params: list[TypeExpr]
     ret: TypeExpr | None
+    span: Span
+
+
+@dataclass
+class TypePtr(TypeExpr):
+    """A safe managed pointer type ``&T``."""
+
+    inner: TypeExpr
     span: Span
 
 

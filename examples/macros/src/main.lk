@@ -1,0 +1,10 @@
+#![allow(W0001)]
+#![macro twice(statement) { $statement; $statement }]
+#![macro addone(value) { $value + 1 }]
+
+/// Declarative token macros and file-level diagnostic attributes.
+fn main() -> Void {
+    twice!(println("macro"))
+    println(str(addone!(41)))
+    let unused = 0
+}

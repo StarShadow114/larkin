@@ -1,0 +1,4 @@
+#![unknown_attribute]
+fn main() -> Void {
+    println("never")
+}

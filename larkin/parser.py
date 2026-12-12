@@ -72,6 +72,7 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "INT", "FLOAT", "STR", "CHAR", "IDENT",
         "true", "false", "nil",
         "if", "while", "for", "loop", "match", "return", "break", "continue",
+        "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
     }
 )
@@ -101,6 +102,7 @@ class Parser:
         self.index = 0
         #: > 0 while parsing the head expression of a control-flow construct.
         self._no_struct_lit = 0
+        self._no_as_cast = False
         if not self.tokens or self.tokens[-1].kind != "EOF":
             span = self.tokens[-1].span if self.tokens else synthetic_span(file)
             self.tokens.append(Token("EOF", "", None, span))
@@ -345,6 +347,10 @@ class Parser:
             decl = self._parse_trait(attrs, doc, exported, start)
         elif self.at("impl"):
             decl = self._parse_impl(attrs, doc, start)
+        elif self.at("class"):
+            decl = self._parse_class(attrs, doc, exported, start)
+        elif self.at("type") or self.at("newtype"):
+            decl = self._parse_type_alias(attrs, doc, exported, start)
         elif self.at("import"):
             decl = self._parse_import(start)
         elif self.at("from"):
@@ -1025,7 +1031,9 @@ class Parser:
             op_token = self.advance()
             self._skip_newlines()
             right = self._parse_assign()
-            if not isinstance(left, (ast.Var, ast.Index, ast.FieldAccess)):
+            if not isinstance(left, (ast.Var, ast.Index, ast.FieldAccess)) and not (
+                isinstance(left, ast.Unary) and left.op == "*"
+            ):
                 self._error("E1010", left.span)
             return ast.Assign(
                 left, op_token.kind, right, merge_spans(left.span, right.span) or left.span
@@ -1066,7 +1074,7 @@ class Parser:
 
     def _parse_cast(self) -> ast.Expr:
         expr = self._parse_unary()
-        while self.at("as"):
+        while self.at("as") and not self._no_as_cast:
             self.advance()
             self._skip_newlines()
             target = self._parse_type()
@@ -1205,6 +1213,10 @@ class Parser:
             self.advance()
             value = token.value if isinstance(token.value, int) else 0
             return ast.IntLit(value, token.span)
+        if token.kind == "LONG":
+            self.advance()
+            value = token.value if isinstance(token.value, int) else 0
+            return ast.LongLit(value, token.span)
         if token.kind == "FLOAT":
             self.advance()
             value = token.value if isinstance(token.value, float) else 0.0
@@ -1239,6 +1251,15 @@ class Parser:
             return self._parse_loop()
         if token.kind == "match":
             return self._parse_match()
+        if token.kind == "try":
+            return self._parse_try()
+        if token.kind == "raise":
+            return self._parse_raise()
+        if token.kind == "with":
+            return self._parse_with()
+        if token.kind == "super":
+            self.advance()
+            return ast.SuperExpr(token.span)
         if token.kind == "return":
             return self._parse_return()
         if token.kind == "break":
@@ -1431,6 +1452,285 @@ class Parser:
             return self._parse_expr()
         finally:
             self._no_struct_lit = saved
+
+    # -- v0.2 statements: class / type aliases / try / raise / with ----
+    def _parse_class(
+        self,
+        attrs: list[ast.Attr],
+        doc: str | None,
+        exported: bool,
+        start_span: Span,
+    ) -> ast.ClassDecl:
+        self.advance()  # class
+        name_token = self._expect_ident("class name")
+        base: ast.TypeExpr | None = None
+        traits: list[ast.TypeExpr] = []
+        if self.at("("):
+            self.advance()
+            self._skip_newlines()
+            if not self.at(")"):
+                base = self._parse_type()
+                while self.at(","):
+                    self.advance()
+                    self._skip_newlines()
+                    traits.append(self._parse_type())
+            self._expect(")", expected="`)`")
+        fields: list[ast.ClassField] = []
+        methods: list[ast.FnDecl] = []
+        if not self.at("{"):
+            self._error(
+                "E1001", self.current.span, expected="`{`", found=self._found()
+            )
+            return ast.ClassDecl(
+                self._ident_text(name_token), base, traits, fields, methods,
+                attrs, doc, exported, merge_spans(start_span, self._prev_span())
+                or start_span,
+            )
+        self.advance()  # {
+        while True:
+            self._skip_newlines()
+            if self.at("EOF"):
+                self._error("E1007", start_span, ch="{")
+                break
+            if self.at("}"):
+                self.advance()
+                break
+            if self.at("COMMENT") or self.at("DOC_COMMENT"):
+                self.advance()
+                continue
+            if self.at("let") or self.at("mut"):
+                keyword = self.advance()
+                self._skip_newlines()
+                field_name = self._expect_ident("field name")
+                if not self.at(":"):
+                    self._error(
+                        "E1001", self.current.span, expected="`:`",
+                        found=self._found(),
+                    )
+                    field_type: ast.TypeExpr = ast.TypeName(
+                        "", [], [], self.current.span
+                    )
+                else:
+                    self.advance()
+                    self._skip_newlines()
+                    field_type = self._parse_type()
+                default: ast.Expr | None = None
+                if self.at("="):
+                    self.advance()
+                    self._skip_newlines()
+                    default = self._parse_expr()
+                fields.append(
+                    ast.ClassField(
+                        self._ident_text(field_name),
+                        field_type,
+                        keyword.kind == "mut",
+                        default,
+                        merge_spans(keyword.span, self._prev_span()) or keyword.span,
+                    )
+                )
+                continue
+            if self.at("fn"):
+                method = self._parse_fn(
+                    [], None, False, in_trait=False, start_span=self.current.span
+                )
+                # Python-like methods: an omitted receiver is implicit.
+                if not method.params or method.params[0].name != "self":
+                    method.params.insert(
+                        0, ast.Param("self", None, method.span)
+                    )
+                methods.append(method)
+                continue
+            self._error("E1002", self.current.span, found=self._found())
+            self._sync_decl()
+        span = merge_spans(start_span, self._prev_span()) or start_span
+        return ast.ClassDecl(
+            self._ident_text(name_token), base, traits, fields, methods,
+            attrs, doc, exported, span,
+        )
+
+    def _parse_type_alias(
+        self,
+        attrs: list[ast.Attr],
+        doc: str | None,
+        exported: bool,
+        start_span: Span,
+    ) -> ast.TypeAliasDecl:
+        keyword = self.advance()  # type / newtype
+        newtype = keyword.kind == "newtype"
+        name_token = self._expect_ident("type name")
+        type_params = self._parse_type_params() if not newtype else []
+        if not self.at("="):
+            self._error(
+                "E1001", self.current.span, expected="`=`", found=self._found()
+            )
+            target: ast.TypeExpr = ast.TypeName("", [], [], self.current.span)
+        else:
+            self.advance()
+            self._skip_newlines()
+            target = self._parse_type()
+        span = merge_spans(start_span, self._prev_span()) or start_span
+        return ast.TypeAliasDecl(
+            self._ident_text(name_token), type_params, target, newtype,
+            attrs, doc, exported, span,
+        )
+
+    def _parse_error_pattern(self) -> ast.ErrorPattern:
+        start = self.current.span
+        if self.at("{"):
+            return ast.ErrorPattern(None, None, None, start)
+        kind: str | None = None
+        code: ast.Expr | None = None
+        if self.at("IDENT") and self.current.text in ("E", "W", "R"):
+            kind = self.advance().text
+        elif self.at("IDENT") and self.current.text == "CustomError":
+            self.advance()
+            self._expect("(", expected="`(`")
+            self._skip_newlines()
+            kind_token = self.current
+            if kind_token.kind == "IDENT" and kind_token.text in ("E", "W", "R"):
+                kind = self.advance().text
+            else:
+                self._error("E2002", kind_token.span, found=self._found())
+                if kind_token.kind not in ("EOF", ",", ")"):
+                    self.advance()
+            self._skip_newlines()
+            if self.at(","):
+                self.advance()
+                self._skip_newlines()
+                if self.at("IDENT") and self.current.text == "_":
+                    self.advance()
+                    code = None
+                elif self.at(")"):
+                    code = None
+                else:
+                    code = self._parse_expr()
+            self._expect(")", expected="`)`")
+        else:
+            self._error("E2002", self.current.span, found=self._found())
+        name: str | None = None
+        if self.at("as"):
+            self.advance()
+            name_token = self._expect_ident("error binding name")
+            name = self._ident_text(name_token)
+        span = merge_spans(start, self._prev_span()) or start
+        return ast.ErrorPattern(kind, code, name, span)
+
+    def _parse_try(self) -> ast.TryExpr:
+        start_token = self.advance()  # try
+        body = self._parse_block()
+        handlers: list[ast.ExceptHandler] = []
+        while True:
+            self._skip_newlines()
+            if not self.at("except"):
+                break
+            except_token = self.advance()
+            self._skip_newlines()
+            pattern = self._parse_error_pattern()
+            self._skip_newlines()
+            handler_body = self._parse_block()
+            handlers.append(
+                ast.ExceptHandler(
+                    pattern,
+                    handler_body,
+                    merge_spans(except_token.span, self._prev_span())
+                    or except_token.span,
+                )
+            )
+        finally_body: ast.Block | None = None
+        self._skip_newlines()
+        if self.at("finally"):
+            self.advance()
+            self._skip_newlines()
+            finally_body = self._parse_block()
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.TryExpr(body, handlers, finally_body, span)
+
+    def _parse_raise(self) -> ast.RaiseExpr:
+        start_token = self.advance()  # raise
+        if not self._can_start_expr(self.kind):
+            self._error("E1003", self.current.span, found=self._found())
+            return ast.RaiseExpr(ast.NilLit(start_token.span), start_token.span)
+        self._skip_newlines()
+        error = self._parse_expr()
+        return ast.RaiseExpr(
+            error, merge_spans(start_token.span, error.span) or start_token.span
+        )
+
+    def _parse_with(self) -> ast.WithExpr:
+        start_token = self.advance()  # with
+        managers: list[ast.WithBinding] = []
+        saved = self._no_as_cast
+        self._no_as_cast = True
+        try:
+            while True:
+                self._skip_newlines()
+                manager_start = self.current.span
+                manager = self._parse_expr()
+                name: str | None = None
+                if self.at("as"):
+                    self.advance()
+                    name_token = self._expect_ident("with binding name")
+                    name = self._ident_text(name_token)
+                managers.append(
+                    ast.WithBinding(
+                        manager,
+                        name,
+                        merge_spans(manager_start, self._prev_span())
+                        or manager_start,
+                    )
+                )
+                if self.at(","):
+                    self.advance()
+                    continue
+                break
+        finally:
+            self._no_as_cast = saved
+        self._skip_newlines()
+        body = self._parse_block()
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        # Desugar to try/finally so `exit` also runs while unwinding.
+        result: ast.Expr = body
+        index = len(managers) - 1
+        while index >= 0:
+            binding = managers[index]
+            temp_name = f"_with_mgr_{start_token.span.start_offset}_{index}"
+            enter_call = ast.Call(
+                ast.FieldAccess(
+                    ast.Var(temp_name, binding.span), "enter", binding.span
+                ),
+                [],
+                None,
+                binding.span,
+            )
+            manager_let = ast.LetStmt(
+                temp_name, None, binding.manager, False, binding.span
+            )
+            enter_let = ast.LetStmt(
+                binding.name or f"_with_value_{index}",
+                None,
+                enter_call,
+                False,
+                binding.span,
+            )
+            exit_call = ast.Call(
+                ast.FieldAccess(
+                    ast.Var(temp_name, binding.span), "exit", binding.span
+                ),
+                [],
+                None,
+                binding.span,
+            )
+            finally_block = ast.Block([exit_call], binding.span)
+            result = ast.Block(
+                [
+                    manager_let,
+                    enter_let,
+                    ast.TryExpr(result, [], finally_block, binding.span),
+                ],
+                binding.span,
+            )
+            index -= 1
+        return result
 
     def _parse_if(self) -> ast.IfExpr:
         start_token = self.advance()  # if
@@ -1741,7 +2041,13 @@ class Parser:
     def _parse_type(self) -> ast.TypeExpr:
         token = self.current
         node: ast.TypeExpr
-        if token.kind == "[":
+        if token.kind == "&":
+            amp = self.advance()
+            inner = self._parse_type()
+            node = ast.TypePtr(
+                inner, merge_spans(amp.span, inner.span) or amp.span
+            )
+        elif token.kind == "[":
             open_token = self.advance()
             element = self._parse_type()
             close = self._expect("]", expected="`]`")
@@ -1851,8 +2157,14 @@ def parse_source(
     source: str, file: str, module_path: str, bag: DiagnosticBag
 ) -> ast.Module:
     """Tokenize and parse ``source``; lexical and syntax errors go to ``bag``."""
-    tokens = tokenize(source, file, bag)
-    return Parser(tokens, file, module_path, bag).parse_module()
+    from . import macros
+
+    cleaned, inner = macros.preprocess(source, file, bag)
+    tokens = tokenize(cleaned, file, bag)
+    tokens = macros.expand_tokens(tokens, inner.macros, bag, file)
+    module = Parser(tokens, file, module_path, bag).parse_module()
+    module.inner_attributes = inner
+    return module
 
 
 def parse_file(path: str | Path, module_path: str, bag: DiagnosticBag) -> ast.Module:

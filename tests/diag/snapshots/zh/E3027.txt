@@ -1,8 +1,20 @@
-error[E3027]: 不支持的特性
-  --> <file>:4:14
+warning[W0001]: 未使用的变量 `callback`
+  --> <file>:7:5
   |
-4 |     let _r = &x
-  |              ^~
+7 |     let callback = identity
+  |     ^~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    该绑定创建后从未被读取。它可能是重构后遗留的，也可能是本来应该被使用的值。
+  = help:
+    删除该绑定或使用它。确定要丢弃该值时，用下划线开头可以消除警告：
+      let _unused = compute()
+
+error[E3027]: 不支持的特性
+  --> <file>:7:20
+  |
+7 |     let callback = identity
+  |                    ^~~~~~~~
   |
   = explanation:
     该语法结构不属于已实现的 Larkin 子集。例如特质约束（`[T: Show]`）、lambda、
@@ -11,4 +23,4 @@ error[E3027]: 不支持的特性
   = help:
     用已支持的特性重写：普通泛型参数、通过 `impl` 的静态特质派发，以及具名函数。
 
-因 1 个错误而中止
+因 1 个错误而中止  1 个警告

@@ -1,0 +1,6 @@
+// @mode: run
+fn main() -> Void {
+    let huge: Long = 99999999999999999999L
+    let small: Int = huge as Int
+    println(str(small))
+}

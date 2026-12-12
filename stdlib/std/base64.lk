@@ -1,0 +1,3 @@
+/// Base64 encoding and decoding (UTF-8 text).
+export fn encode(text: Str) -> Str { return _base64_encode(text) }
+export fn decode(text: Str) -> Str { return _base64_decode(text) }

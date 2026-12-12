@@ -11,6 +11,7 @@ use the links below to jump straight to the page you need.
 | [Command-line interface](cli.md) | Every subcommand, flag, exit code and environment variable |
 | [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`) and `cfg()` |
 | [Frequently asked questions](faq.md) | Common errors, design rationale, phase-2 notes and limitations |
+| [What's new in v0.2](v0.2.md) | try/except/finally, with, class, Long, pointers, stdlib, macros, LSP and ELF |
 
 ## 2. Learn the language
 
@@ -27,11 +28,12 @@ use the links below to jump straight to the page you need.
 | Page | What it covers |
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
-| [Diagnostic code reference](error-codes.md) | All 118 error, warning and runtime codes, with triggers and fixes |
+| [Diagnostic code reference](error-codes.md) | All 127 error, warning and runtime codes, with triggers and fixes |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links
 
+* All v0.2 language features → [v0.2.md](v0.2.md)
 * Header definitions and reserved keys → [project-config.md](project-config.md#11-header-definitions-let)
 * Type subcategories → [type-system.md](type-system.md#11-type-subcategories)
 * Import forms and directory modules → [modules.md](modules.md#9-import-forms-directory-modules-and-headers)

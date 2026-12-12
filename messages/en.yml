@@ -1316,6 +1316,81 @@ W0702:
     namespace:
       #let ~:config::mode = <"debug">
 
+R0009:
+  title: "Long value does not fit in Int"
+  explain: |
+    An explicit `as Int` cast was applied to a `Long` value outside the signed
+    64-bit range.
+  help: |
+    Keep the value as `Long` or narrow it explicitly after checking its range.
+
+R0010:
+  title: "Dead pointer dereference"
+  explain: |
+    A pointer referenced storage that is no longer alive; dereferencing it would
+    read or write memory that the program no longer owns, so the VM rejects the
+    access instead of producing undefined behaviour.
+  help: |
+    Keep the target variable or object alive while the pointer is in use.
+
+R0011:
+  title: "Invalid memory block access"
+  explain: |
+    A memory-block operation used a freed block or an out-of-bounds offset;
+    the VM rejects the access instead of reading or writing invalid memory.
+  help: |
+    Check `mem_len` before reading or writing, and never use a freed block.
+
+R0012:
+  title: "File operation failed: {msg}"
+  explain: |
+    A file-system operation (open, read, write, remove, list, chdir, ...) failed;
+    the path may not exist or the process may lack permission to access it.
+  help: |
+    Check that the path exists and that the process has permission to use it.
+
+R0013:
+  title: "Network request failed: {msg}"
+  explain: |
+    An HTTP/HTTPS request could not be completed; the URL may be invalid, DNS
+    resolution may have failed, the connection may time out, or the server may
+    have rejected the request.
+  help: |
+    Check the URL, the network connection and the request headers.
+
+R0014:
+  title: "JSON conversion failed: {msg}"
+  explain: |
+    A JSON value could not be parsed or serialised: the input may not be valid
+    JSON, or the value contains a type that has no JSON representation.
+  help: |
+    Check that the input is valid JSON and that the value is JSON-compatible.
+
+R0015:
+  title: "Base64 decoding failed: {msg}"
+  explain: |
+    The input was not valid Base64 text: the string may contain invalid
+    characters or padding, or decoded bytes could not be interpreted
+    as UTF-8 text, or the input contains characters outside the Base64 alphabet.
+  help: |
+    Pass text produced by `base64::encode`, or validate the input first.
+
+E0901:
+  title: "Macro expansion failed for `{name}`"
+  explain: |
+    A declarative macro was invoked recursively too deeply, with the wrong
+    number of arguments, or with an unclosed invocation.
+  help: |
+    Check the macro declaration and the invocation, and avoid recursive macros.
+
+E0910:
+  title: "Invalid inner attribute `#![...]`"
+  explain: |
+    The file's leading `#![...]` attribute was malformed or used an unknown
+    attribute name.
+  help: |
+    Use `allow`, `deny`, `warn`, `cfg`, `entry` or `macro` attributes.
+
 labels:
   defined_here: "defined here"
   declared_here: "declared here"

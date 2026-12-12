@@ -1,0 +1,13 @@
+error[E0910]: Invalid inner attribute `#![...]`
+  --> <file>:1:1
+  |
+1 | #![unknown_attribute]
+  | ^
+  |
+  = explanation:
+    The file's leading `#![...]` attribute was malformed or used an unknown
+    attribute name.
+  = help:
+    Use `allow`, `deny`, `warn`, `cfg`, `entry` or `macro` attributes.
+
+aborting due to 1 error(s)

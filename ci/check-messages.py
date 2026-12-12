@@ -43,6 +43,8 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (701, 702),    # header definitions (phase 2)
         (710, 711),    # type subcategories (phase 2)
         (801, 802),    # lazy initialization (phase 2)
+        (901, 901),    # v0.2 macro expansion
+        (910, 910),    # v0.2 inner attributes
         (5001, 5007),  # modules
         (601, 605),    # project.yml
         (610, 611),    # incremental cache / build
@@ -54,7 +56,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (701, 702),    # header definition warnings (phase 2)
     ],
     "R": [
-        (1, 8),        # runtime
+        (1, 15),       # runtime (v0.2 adds R0009-R0015)
     ],
 }
 

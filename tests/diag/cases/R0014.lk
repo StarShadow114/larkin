@@ -1,0 +1,6 @@
+// @mode: run
+import std::json
+fn main() -> Void {
+    let value = json::parse("{not json")
+    println(str(value))
+}

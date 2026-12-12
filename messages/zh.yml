@@ -1211,6 +1211,69 @@ W0702:
     使用保留键（`test`、`entry`、`no_std`、`lang`）或自定义命名空间：
       #let ~:config::mode = <"debug">
 
+R0009:
+  title: "Long 值超出 Int 范围"
+  explain: |
+    对超出 64 位有符号范围的 `Long` 值执行了 `as Int` 显式转换。
+  help: |
+    保持为 `Long`，或在检查范围后再显式收窄。
+
+R0010:
+  title: "解引用已失效的指针"
+  explain: |
+    指针指向的存储已经不再存活，继续解引用会读到无效数据，运行时拒绝该访问。
+  help: |
+    在指针使用期间保持目标变量或对象存活。
+
+R0011:
+  title: "无效的内存块访问"
+  explain: |
+    对已释放的内存块读写，或偏移超出块长度，运行时拒绝该访问以避免越界。
+  help: |
+    读写前用 `mem_len` 检查长度，不要使用已释放的块。
+
+R0012:
+  title: "文件操作失败：{msg}"
+  explain: |
+    打开、读取、写入、删除、列目录或切换目录等文件系统操作失败。
+  help: |
+    确认路径存在且进程有权限访问。
+
+R0013:
+  title: "网络请求失败：{msg}"
+  explain: |
+    HTTP/HTTPS 请求未能完成：可能是 URL 无效、DNS 解析失败、连接超时或服务器返回了错误。
+  help: |
+    检查 URL、网络连接和请求头。
+
+R0014:
+  title: "JSON 转换失败：{msg}"
+  explain: |
+    JSON 值无法解析或序列化，输入可能不是合法 JSON，或值包含无法表示的类型。
+  help: |
+    确认输入是合法 JSON，且值可被 JSON 表示。
+
+R0015:
+  title: "Base64 解码失败：{msg}"
+  explain: |
+    输入文本不是合法的 Base64 编码，无法解码为 UTF-8 文本，请检查输入或先做校验。
+  help: |
+    使用 `base64::encode` 生成的文本，或先校验输入。
+
+E0901:
+  title: "宏 `{name}` 展开失败"
+  explain: |
+    声明式宏展开失败：可能是递归过深、参数个数不匹配，或调用括号未闭合。
+  help: |
+    检查宏声明与调用，避免递归宏。
+
+E0910:
+  title: "内部属性 `#![...]` 无效"
+  explain: |
+    文件开头的 `#![...]` 属性格式错误，或使用了未知属性。
+  help: |
+    可使用 `allow`、`deny`、`warn`、`cfg`、`entry` 或 `macro`。
+
 labels:
   defined_here: "此处定义"
   declared_here: "此处声明"

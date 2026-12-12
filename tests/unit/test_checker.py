@@ -1896,7 +1896,8 @@ class CheckerTypeTests(unittest.TestCase):
             ),
         )
         _, bag = check(mod)
-        self.assertEqual(contents(bag).count("E3027"), 2)
+        # `&x` is now a managed pointer; `*x` on an Int reports E2008.
+        self.assertEqual(contents(bag).count("E2008"), 1)
 
 
     def test_invalid_assignment_target(self) -> None:

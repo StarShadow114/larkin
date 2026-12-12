@@ -33,25 +33,28 @@ KEYWORDS: frozenset[str] = frozenset(
         "fn", "let", "mut", "if", "else", "while", "for", "in", "return",
         "break", "continue", "loop", "struct", "enum", "impl", "trait", "match",
         "import", "export", "as", "from", "true", "false", "nil", "lazy",
+        "try", "except", "finally", "raise", "with", "class", "newtype",
+        "type", "super",
     }
 )
 
 #: Type keywords (section 3.2).  Capitalised; strictly case sensitive.
 TYPE_KEYWORDS: frozenset[str] = frozenset(
-    {"Int", "Float", "Bool", "Char", "Str", "Void", "Any"}
+    {"Int", "Float", "Bool", "Char", "Str", "Void", "Any", "Long", "Error"}
 )
 
 # Multi-character punctuation, longest first so maximal munch works.
 PUNCTUATION: tuple[str, ...] = (
     "...", "**", "==", "!=", "<=", ">=", "&&", "||",
     "->", "=>", "::", "..", "+=", "-=", "*=", "/=", "%=", "<<", ">>",
-    "+", "-", "*", "/", "%", "!", "=", "&", "|", "^", "~", "<", ">",
+    "+", "-", "*", "/", "%", "!", "=", "&", "|", "^", "~", "<", ">", "$",
     "(", ")", "[", "]", "{", "}", ":", ";", ",", "@", "#", ".", "?",
 )
 
 #: Human readable names used by diagnostics ("expected ')' but found newline").
 _KIND_NAMES: dict[str, str] = {
     "INT": "integer literal",
+    "LONG": "long integer literal",
     "FLOAT": "float literal",
     "STR": "string literal",
     "CHAR": "character literal",

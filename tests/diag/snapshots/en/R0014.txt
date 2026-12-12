@@ -1,0 +1,15 @@
+error[R0014]: JSON conversion failed: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+  --> /root/Larkin/stdlib/std/json.lk:3:44
+  |
+3 | export fn parse(text: Str) -> Any { return _json_parse(text) }
+  |                                            ^
+  |
+  = explanation:
+    A JSON value could not be parsed or serialised: the input may not be valid
+    JSON, or the value contains a type that has no JSON representation.
+  = help:
+    Check that the input is valid JSON and that the value is JSON-compatible.
+
+stack trace:
+  0  std::json::parse at /root/Larkin/stdlib/std/json.lk:3:44
+  1  main::main at <file>:4:17

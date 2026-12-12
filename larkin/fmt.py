@@ -297,6 +297,11 @@ def _separator(
         return ""
     if previous_kind in ("(", "["):
         return ""
+    if current_kind == "(" and previous_kind == "!":
+        # macro invocation: `name!(...)`
+        return ""
+    if previous_kind == "$":
+        return ""
     if current_kind in ("@", "#"):
         return ""
     if previous_kind in ("@", "#"):
@@ -517,7 +522,15 @@ def _protect_header_lines(source: str) -> tuple[str, dict[str, str]]:
     originals: dict[str, str] = {}
     for index in range(end):
         stripped = lines[index].strip()
-        if not stripped.startswith("#let"):
+        if not (
+            stripped.startswith("#let")
+            or stripped.startswith("#![")
+            or (
+                stripped.startswith("#!")
+                and not stripped.startswith("#![")
+                and index == 0
+            )
+        ):
             continue
         sentinel = f"{_HEADER_SENTINEL}{index}"
         originals[sentinel] = lines[index]

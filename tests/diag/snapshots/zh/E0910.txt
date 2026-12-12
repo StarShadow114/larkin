@@ -1,0 +1,12 @@
+error[E0910]: 内部属性 `#![...]` 无效
+  --> <file>:1:1
+  |
+1 | #![unknown_attribute]
+  | ^
+  |
+  = explanation:
+    文件开头的 `#![...]` 属性格式错误，或使用了未知属性。
+  = help:
+    可使用 `allow`、`deny`、`warn`、`cfg`、`entry` 或 `macro`。
+
+因 1 个错误而中止

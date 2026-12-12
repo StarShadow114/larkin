@@ -124,6 +124,7 @@ Bilingual and structurally symmetric:
 | English | 中文 |
 |---|---|
 | [Documentation contents](docs/en/content.md) | [文档目录](docs/zh/content.md) |
+| [What's new in v0.2](docs/en/v0.2.md) | [v0.2 新特性](docs/zh/v0.2.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
@@ -168,7 +169,7 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 105 codes present in en + zh
+python3 ci/check-messages.py             # 127 codes present in en + zh
 python3 tools/check-docs.py              # 24 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output
@@ -194,7 +195,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
-`__pycache__`. Inspect it with `unzip -l larkin-0.1.0.zip | head`.
+`__pycache__`. Inspect it with `unzip -l larkin-0.2.0.zip | head`.
 
 ## Engineering conventions
 

@@ -1,0 +1,42 @@
+/// File and stream helpers for Larkin.
+export class File {
+    let handle: Int
+
+    fn init(path: Str, mode: Str) -> Void {
+        self.handle = _fs_open(path, mode)
+    }
+
+    fn read(self) -> Str { return _fs_read(self.handle) }
+    fn read_line(self) -> Str { return _fs_readline(self.handle) }
+    fn write(self, text: Str) -> Void { _fs_write(self.handle, text) }
+    fn close(self) -> Void { _fs_close(self.handle) }
+    fn enter(self) -> File { return self }
+    fn exit(self) -> Void { self.close() }
+}
+
+export fn open(path: Str, mode: Str) -> File {
+    return File(path, mode)
+}
+
+export fn read_file(path: Str) -> Str {
+    let file = File(path, "r")
+    let text = file.read()
+    file.close()
+    return text
+}
+
+export fn write_file(path: Str, text: Str) -> Void {
+    let file = File(path, "w")
+    file.write(text)
+    file.close()
+}
+
+export fn append_file(path: Str, text: Str) -> Void {
+    let file = File(path, "a")
+    file.write(text)
+    file.close()
+}
+
+export fn exists(path: Str) -> Bool {
+    return _fs_exists(path)
+}

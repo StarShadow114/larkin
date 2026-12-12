@@ -1,0 +1,16 @@
+error[R0015]: Base64 decoding failed: Incorrect padding
+  --> /root/Larkin/stdlib/std/base64.lk:3:45
+  |
+3 | export fn decode(text: Str) -> Str { return _base64_decode(text) }
+  |                                             ^
+  |
+  = explanation:
+    The input was not valid Base64 text: the string may contain invalid
+    characters or padding, or decoded bytes could not be interpreted
+    as UTF-8 text, or the input contains characters outside the Base64 alphabet.
+  = help:
+    Pass text produced by `base64::encode`, or validate the input first.
+
+stack trace:
+  0  std::base64::decode at /root/Larkin/stdlib/std/base64.lk:3:45
+  1  main::main at <file>:4:13

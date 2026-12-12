@@ -1,0 +1,24 @@
+/// try/except/finally, CustomError with E and R kinds, plus cleanup.
+fn risky(value: Int) -> Int {
+    if value < 0 {
+        raise CustomError(E, 1001, "negative input")
+    }
+    return value * 2
+}
+
+fn main() -> Void {
+    try {
+        println(str(risky(21)))
+        println(str(risky(-1)))
+    } except CustomError(E, 1001) as err {
+        println("caught " + err.message)
+    } finally {
+        println("cleanup")
+    }
+
+    try {
+        raise CustomError(R, 500, "runtime style")
+    } except R as err {
+        println("runtime " + str(err.code))
+    }
+}

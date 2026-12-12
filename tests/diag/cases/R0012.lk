@@ -1,0 +1,5 @@
+// @mode: run
+import std::io
+fn main() -> Void {
+    println(io::read_file("/nonexistent/larkin-diag-path"))
+}

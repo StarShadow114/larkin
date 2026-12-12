@@ -32,6 +32,7 @@ __all__ = [
     "OptionalType",
     "TypeVar",
     "RangeType",
+    "PtrType",
     "SubType",
     "base_type",
     "is_primitive",
@@ -43,8 +44,10 @@ __all__ = [
     "BOOL",
     "CHAR",
     "STR",
+    "LONG",
     "VOID",
     "ANY",
+    "ERROR",
     "type_to_str",
     "mangle_type",
     "type_to_json",
@@ -58,6 +61,7 @@ __all__ = [
     "FnSig",
     "VariantSig",
     "StructSig",
+    "ClassSig",
     "EnumSig",
     "TraitSig",
     "ImplSig",
@@ -153,6 +157,17 @@ def is_primitive(t: Type, name: str) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
+class PtrType(Type):
+    """A safe managed pointer ``&T``.
+
+    Pointers reference heap cells; they are never integers and cannot be
+    fabricated from or converted to ``Int``.
+    """
+
+    inner: Type
+
+
+@dataclass(frozen=True, slots=True)
 class OptionalType(Type):
     """An optional value ``inner?`` (``nil`` is representable)."""
 
@@ -199,6 +214,8 @@ VOID: PrimType = PrimType("Void")
 ANY: PrimType = PrimType("Any")
 
 _RANGE_PRIM = PrimType("Range")
+LONG = PrimType("Long")
+ERROR = PrimType("Error")
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +241,8 @@ def type_to_str(t: Type) -> str:
             args = ", ".join(type_to_str(arg) for arg in t.args)
             return f"{t.name}[{args}]"
         return t.name
+    if isinstance(t, PtrType):
+        return "&" + type_to_str(t.inner)
     if isinstance(t, OptionalType):
         return type_to_str(t.inner) + "?"
     if isinstance(t, TypeVar):
@@ -267,6 +286,8 @@ def mangle_type(t: Type) -> str:
         if not t.args:
             return base
         return base + "_" + "_".join(mangle_type(arg) for arg in t.args)
+    if isinstance(t, PtrType):
+        return "Ptr" + mangle_type(t.inner)
     if isinstance(t, OptionalType):
         return "Opt" + mangle_type(t.inner)
     if isinstance(t, TypeVar):
@@ -305,6 +326,8 @@ def type_to_json(t: Type) -> dict[str, Any]:
             "name": t.name,
             "args": [type_to_json(arg) for arg in t.args],
         }
+    if isinstance(t, PtrType):
+        return {"kind": "ptr", "inner": type_to_json(t.inner)}
     if isinstance(t, OptionalType):
         return {"kind": "optional", "inner": type_to_json(t.inner)}
     if isinstance(t, TypeVar):
@@ -337,8 +360,10 @@ def type_from_json(obj: Any) -> Type:
             "Bool": BOOL,
             "Char": CHAR,
             "Str": STR,
+            "Long": LONG,
             "Void": VOID,
             "Any": ANY,
+            "Error": ERROR,
         }
         if name in primitives:
             return primitives[name]
@@ -368,6 +393,8 @@ def type_from_json(obj: Any) -> Type:
         if not isinstance(args, list):
             args = []
         return NamedType(name, tuple(type_from_json(arg) for arg in args))
+    if kind == "ptr":
+        return PtrType(type_from_json(obj.get("inner")))
     if kind == "optional":
         return OptionalType(type_from_json(obj.get("inner")))
     if kind == "var":
@@ -389,7 +416,7 @@ def type_from_json(obj: Any) -> Type:
 
 def is_numeric(t: Type) -> bool:
     """True for ``Int`` and ``Float`` and their subcategories."""
-    return base_type(t) in (INT, FLOAT)
+    return base_type(t) in (INT, FLOAT, LONG)
 
 
 def is_assignable(dst: Type, src: Type) -> bool:
@@ -430,6 +457,8 @@ def is_assignable(dst: Type, src: Type) -> bool:
         if isinstance(src, OptionalType):
             return is_assignable(dst.inner, src.inner)
         return is_assignable(dst.inner, src)
+    if isinstance(dst, PtrType) and isinstance(src, PtrType):
+        return is_assignable(dst.inner, src.inner)
     if isinstance(dst, ArrayType) and isinstance(src, ArrayType):
         return is_assignable(dst.elem, src.elem)
     if isinstance(dst, TupleType) and isinstance(src, TupleType):
@@ -721,6 +750,73 @@ class StructSig:
 
 
 @dataclass(frozen=True, slots=True)
+class ClassSig:
+    """Public layout and method signatures of a user class.
+
+    ``base`` is the qualified name of the base class (or ``None``).  ``fields``
+    include inherited fields (base fields first) and ``methods`` include
+    inherited methods, so importers can plan field indices and dispatch
+    without re-reading the defining module.
+    """
+
+    name: str
+    base: str | None = None
+    fields: tuple[tuple[str, Type], ...] = ()
+    methods: tuple[FnSig, ...] = ()
+
+    @property
+    def field_names(self) -> tuple[str, ...]:
+        return tuple(name for name, _ in self.fields)
+
+    def field_map(self) -> dict[str, Type]:
+        return {name: field_type for name, field_type in self.fields}
+
+    def method_map(self) -> dict[str, FnSig]:
+        result: dict[str, FnSig] = {}
+        for method in self.methods:
+            result.setdefault(method.name, method)
+        return result
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "base": self.base,
+            "fields": [
+                {"name": name, "type": type_to_json(field_type)}
+                for name, field_type in self.fields
+            ],
+            "methods": [method.to_json() for method in self.methods],
+        }
+
+    @classmethod
+    def from_json(cls, obj: Any) -> "ClassSig":
+        if not isinstance(obj, dict):
+            return cls("")
+        raw_fields = obj.get("fields")
+        fields: list[tuple[str, Type]] = []
+        if isinstance(raw_fields, list):
+            for entry in raw_fields:
+                if isinstance(entry, dict):
+                    fields.append(
+                        (
+                            str(entry.get("name", "")),
+                            type_from_json(entry.get("type")),
+                        )
+                    )
+        raw_methods = obj.get("methods")
+        methods = tuple(
+            FnSig.from_json(entry) for entry in raw_methods
+        ) if isinstance(raw_methods, list) else ()
+        raw_base = obj.get("base")
+        return cls(
+            name=str(obj.get("name", "")),
+            base=raw_base if isinstance(raw_base, str) else None,
+            fields=tuple(fields),
+            methods=methods,
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class EnumSig:
     """Public declaration of an enum: ordered variants with their payloads."""
 
@@ -855,6 +951,7 @@ class Interface:
     functions: dict[str, FnSig] = field(default_factory=dict)
     structs: dict[str, StructSig] = field(default_factory=dict)
     enums: dict[str, EnumSig] = field(default_factory=dict)
+    classes: dict[str, ClassSig] = field(default_factory=dict)
     traits: dict[str, TraitSig] = field(default_factory=dict)
     impls: list[ImplSig] = field(default_factory=list)
     #: Top-level declarations that exist but are *not* exported.  Importing one
@@ -877,6 +974,10 @@ class Interface:
             "enums": {
                 name: self.enums[name].to_json()
                 for name in sorted(self.enums)
+            },
+            "classes": {
+                name: self.classes[name].to_json()
+                for name in sorted(self.classes)
             },
             "traits": {
                 name: self.traits[name].to_json()
@@ -903,6 +1004,10 @@ class Interface:
         if isinstance(raw_enums, dict):
             for name, entry in raw_enums.items():
                 interface.enums[str(name)] = EnumSig.from_json(entry)
+        raw_classes = obj.get("classes")
+        if isinstance(raw_classes, dict):
+            for name, entry in raw_classes.items():
+                interface.classes[str(name)] = ClassSig.from_json(entry)
         raw_traits = obj.get("traits")
         if isinstance(raw_traits, dict):
             for name, entry in raw_traits.items():
@@ -922,6 +1027,7 @@ class Interface:
             self.functions
             or self.structs
             or self.enums
+            or self.classes
             or self.traits
             or self.impls
         )

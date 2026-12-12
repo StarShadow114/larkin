@@ -21,27 +21,37 @@ at 64 bits (two's complement); ``Int`` division by zero raises ``R0003`` while
 
 from __future__ import annotations
 
+import base64 as _base64
+import json as _json
 import math
+import os as _os
 import threading
 import sys
+import urllib.request as _urllib_request
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .bytecode import (
     BUILTIN_ARITIES,
     BUILTIN_PREFIX,
+    OP_ADDR_GLOBAL,
+    OP_ADDR_LOCAL,
     OP_ADD,
     OP_BITAND,
     OP_BITNOT,
     OP_BITOR,
     OP_BITXOR,
     OP_CALL,
+    OP_CALL_METHOD,
     OP_CALL_VALUE,
     OP_CAST,
     OP_CONST,
     OP_DIV,
     OP_DUP,
     OP_ENUM_GET,
+    OP_ERROR_CODE,
+    OP_ERROR_FIELD,
+    OP_ERROR_KIND,
     OP_ENUM_TAG,
     OP_EQ,
     OP_FIELD_GET,
@@ -59,9 +69,23 @@ from .bytecode import (
     OP_GLOBAL_GET,
     OP_GLOBAL_SET,
     OP_LAZY_GET,
+    OP_LADD,
+    OP_LBITAND,
+    OP_LBITNOT,
+    OP_LBITOR,
+    OP_LBITXOR,
+    OP_LDIV,
+    OP_LMOD,
+    OP_LMUL,
+    OP_LNEG,
+    OP_LPOW,
+    OP_LSHL,
+    OP_LSHR,
+    OP_LSUB,
     OP_JUMP_IF_TRUE,
     OP_LE,
     OP_LOAD_LOCAL,
+    OP_LOAD_PTR,
     OP_LT,
     OP_MAKE_ARRAY,
     OP_MAKE_ENUM,
@@ -72,15 +96,18 @@ from .bytecode import (
     OP_MUL,
     OP_NE,
     OP_NEG,
+    OP_NEW_CLASS,
     OP_NIL,
     OP_NOT,
     OP_POP,
     OP_POW,
+    OP_RAISE,
     OP_RETURN,
     OP_SHL,
     OP_SHR,
     OP_SLICE,
     OP_STORE_LOCAL,
+    OP_STORE_PTR,
     OP_SUB,
     OP_SWAP,
     OP_TUPLE_GET,
@@ -97,6 +124,8 @@ MAX_CALL_DEPTH = 10000
 
 _MASK64 = (1 << 64) - 1
 _SIGN64 = 1 << 63
+MIN_I64 = -_SIGN64
+MAX_I64 = _SIGN64 - 1
 
 
 class _Nil:
@@ -162,6 +191,55 @@ class IteratorVal:
     kind: str
     seq: Any
     index: int
+
+
+@dataclass
+class ClassVal:
+    """A heap-allocated class instance (reference semantics).
+
+    ``fields`` follows the class layout (base fields first); ``type_name`` is
+    the concrete runtime class, which drives virtual method dispatch.
+    """
+
+    type_name: str
+    fields: list[Any]
+
+
+@dataclass
+class PtrVal:
+    """A safe managed pointer to a local slot or a module global."""
+
+    kind: str  # "local" | "global"
+    owner: Any
+    key: Any
+
+
+@dataclass
+class ErrorVal:
+    """A first-class error value produced by ``CustomError``.
+
+    ``kind`` is ``E``/``W``/``R``; ``code`` is either an integer supplied by
+    the program or a string (runtime errors use ``"R0001"`` style codes).
+    """
+
+    kind: str
+    code: Any
+    message: str
+
+    def display_code(self) -> str:
+        if type(self.code) is int:
+            return f"{self.kind}{self.code}"
+        return str(self.code)
+
+
+class LarkinThrown(Exception):
+    """Internal Python exception carrying a raised :class:`ErrorVal`."""
+
+    def __init__(self, error: ErrorVal, span: Span | None = None) -> None:
+        super().__init__(error.display_code() + ": " + error.message)
+        self.error = error
+        self.span = span
+        self.trace: list[RuntimeTraceFrame] = []
 
 
 @dataclass
@@ -251,6 +329,8 @@ def _type_name(value: Any) -> str:
         return "Float"
     if kind is str:
         return "Str"
+    if kind is ClassVal:
+        return f"Class({value.type_name})"
     if kind is list:
         return "Array"
     if kind is tuple:
@@ -259,42 +339,11 @@ def _type_name(value: Any) -> str:
         return f"Struct({value.type_name})"
     if kind is EnumVal:
         return f"Enum({value.type_name})"
-    if kind is RangeVal:
-        return "Range"
-    if kind is IteratorVal:
-        return "Iterator"
-    if kind is FnVal:
-        return "Function"
+    if kind is ErrorVal:
+        return f"Error({value.display_code()})"
+    if kind is PtrVal:
+        return "Ptr"
     return kind.__name__
-
-
-def _data_type_error(op: str, *values: Any) -> LarkinRuntimeError:
-    types = ", ".join(_type_name(value) for value in values)
-    return LarkinRuntimeError(
-        "R0008",
-        {
-            "op": op,
-            "types": types,
-            "msg": f"`{op}` does not accept {types}",
-        },
-    )
-
-
-def _type_error_args(op: str, types: str, message: str) -> dict[str, Any]:
-    """R0008 argument set matching the message-table placeholders."""
-    return {"op": op, "types": types, "msg": message}
-
-
-def _bounds_error(index: int, length: int) -> LarkinRuntimeError:
-    """R0002 with the ``{index}``/``{len}`` placeholders used by messages/*.yml."""
-    return LarkinRuntimeError("R0002", {"index": index, "len": length})
-
-
-def _slice_bounds_error(start: int, end: int, length: int) -> LarkinRuntimeError:
-    """R0007 with the ``{start}``/``{end}``/``{len}`` placeholders."""
-    return LarkinRuntimeError(
-        "R0007", {"start": start, "end": end, "len": length}
-    )
 
 
 def _format_float(value: float) -> str:
@@ -317,15 +366,20 @@ def _display(value: Any, nested: bool = False) -> str:
     if kind is float:
         return _format_float(value)
     if kind is str:
-        if nested:
-            return _quote_string(value)
-        return value
+        return _quote_string(value) if nested else value
+    if kind is ClassVal:
+        fields = ", ".join(_display(item, True) for item in value.fields)
+        return f"{value.type_name}({fields})"
     if kind is list:
         return "[" + ", ".join(_display(item, True) for item in value) + "]"
     if kind is tuple:
         if len(value) == 1:
             return "(" + _display(value[0], True) + ",)"
         return "(" + ", ".join(_display(item, True) for item in value) + ")"
+    if kind is ErrorVal:
+        return f"Error({value.display_code()})"
+    if kind is PtrVal:
+        return f"&<{value.key}>"
     if kind is StructVal:
         rendered = ", ".join(_display(item, True) for item in value.fields)
         return f"{value.type_name}({rendered})"
@@ -357,9 +411,332 @@ def format_value(value: Any) -> str:
     return _display(value)
 
 
-# ---------------------------------------------------------------------------
-# Pure value operations (raise bare LarkinRuntimeError; the VM adds traces)
-# ---------------------------------------------------------------------------
+def _data_type_error(op: str, *values: Any) -> LarkinRuntimeError:
+    types = ", ".join(_type_name(value) for value in values)
+    return LarkinRuntimeError(
+        "R0008",
+        {
+            "op": op,
+            "types": types,
+            "msg": f"`{op}` does not accept {types}",
+        },
+    )
+
+
+def _type_error_args(op: str, types: str, message: str) -> dict[str, Any]:
+    """R0008 argument set matching the message-table placeholders."""
+    return {"op": op, "types": types, "msg": message}
+
+
+def _bounds_error(index: int, length: int) -> LarkinRuntimeError:
+    """R0002 with the ``{index}``/``{len}`` placeholders used by messages/*.yml."""
+    return LarkinRuntimeError("R0002", {"index": index, "len": length})
+
+
+def _slice_bounds_error(start: int, end: int, length: int) -> LarkinRuntimeError:
+    """R0007 with the ``{start}``/``{end}``/``{len}`` placeholders."""
+    return LarkinRuntimeError(
+        "R0007", {"start": start, "end": end, "len": length}
+    )
+
+
+def _equals(left: Any, right: Any) -> bool:
+    """Structural equality for ``EQ``/``NE``."""
+    if left is NIL or right is NIL:
+        return left is right
+    kind = type(left)
+    if kind is not type(right):
+        return False
+    if kind is bool or kind is int or kind is float or kind is str:
+        return bool(left == right)
+    if kind is ClassVal:
+        return left is right
+    if kind is list:
+        if len(left) != len(right):
+            return False
+        return all(_equals(a, b) for a, b in zip(left, right))
+    if kind is tuple:
+        if len(left) != len(right):
+            return False
+        return all(_equals(a, b) for a, b in zip(left, right))
+    if kind is StructVal:
+        if left.type_name != right.type_name:
+            return False
+        if len(left.fields) != len(right.fields):
+            return False
+        return all(_equals(a, b) for a, b in zip(left.fields, right.fields))
+    if kind is EnumVal:
+        if left.type_name != right.type_name or left.tag != right.tag:
+            return False
+        if len(left.payload) != len(right.payload):
+            return False
+        return all(_equals(a, b) for a, b in zip(left.payload, right.payload))
+    if kind is RangeVal:
+        return left.start == right.start and left.end == right.end
+    if kind is IteratorVal:
+        return (
+            left.kind == right.kind
+            and left.index == right.index
+            and _equals(left.seq, right.seq)
+        )
+    if kind is FnVal:
+        return left.name == right.name
+    return bool(left == right)
+
+
+def _compare(left: Any, right: Any, symbol: str) -> int:
+    """Three-way comparison for ordered operators; raises on unsupported types."""
+    if type(left) is int and type(right) is int:
+        return (left > right) - (left < right)
+    if type(left) is float and type(right) is float:
+        return (left > right) - (left < right)
+    if type(left) is str and type(right) is str:
+        return (left > right) - (left < right)
+    if type(left) is bool and type(right) is bool:
+        return (int(left) > int(right)) - (int(left) < int(right))
+    raise _data_type_error(symbol, left, right)
+
+
+def _add(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        return _wrap_int(left + right)
+    if type(left) is float and type(right) is float:
+        return left + right
+    if type(left) is str and type(right) is str:
+        return left + right
+    raise _data_type_error("+", left, right)
+
+
+def _sub(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        return _wrap_int(left - right)
+    if type(left) is float and type(right) is float:
+        return left - right
+    raise _data_type_error("-", left, right)
+
+
+def _mul(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        return _wrap_int(left * right)
+    if type(left) is float and type(right) is float:
+        return left * right
+    raise _data_type_error("*", left, right)
+
+
+def _int_div(left: int, right: int) -> int:
+    if right == 0:
+        raise LarkinRuntimeError("R0003", {"op": "division"})
+    quotient = abs(left) // abs(right)
+    if (left < 0) != (right < 0):
+        quotient = -quotient
+    return _wrap_int(quotient)
+
+
+def _float_div(left: float, right: float) -> float:
+    if right == 0.0:
+        if left == 0.0 or math.isnan(left):
+            return float("nan")
+        sign = math.copysign(1.0, left) * math.copysign(1.0, right)
+        return math.copysign(math.inf, sign)
+    return left / right
+
+
+def _div(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        return _int_div(left, right)
+    if type(left) is float and type(right) is float:
+        return _float_div(left, right)
+    raise _data_type_error("/", left, right)
+
+
+def _mod(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        quotient = _int_div(left, right)
+        return _wrap_int(left - right * quotient)
+    if type(left) is float and type(right) is float:
+        if right == 0.0:
+            return float("nan")
+        return math.fmod(left, right)
+    raise _data_type_error("%", left, right)
+
+
+def _pow(left: Any, right: Any) -> Any:
+    if type(left) is int and type(right) is int:
+        if right < 0:
+            raise LarkinRuntimeError(
+                "R0008",
+                _type_error_args("**", "Int, Int", "negative exponent for `**`"),
+            )
+        return _wrap_int(pow(left, right, 1 << 64))
+    if type(left) is float and type(right) is float:
+        try:
+            return math.pow(left, right)
+        except OverflowError:
+            return math.inf
+        except ValueError:
+            return float("nan")
+    raise _data_type_error("**", left, right)
+
+
+def _neg(value: Any) -> Any:
+    if type(value) is int:
+        return _wrap_int(-value)
+    if type(value) is float:
+        return -value
+    raise _data_type_error("-", value)
+
+
+def _not(value: Any) -> bool:
+    if type(value) is not bool:
+        raise _data_type_error("!", value)
+    return not value
+
+
+def _bitnot(value: Any) -> int:
+    if type(value) is not int:
+        raise _data_type_error("~", value)
+    return _wrap_int(~value)
+
+
+def _bit_binary(op: str, left: Any, right: Any) -> int:
+    if type(left) is not int or type(right) is not int:
+        raise _data_type_error(op, left, right)
+    if op == "&":
+        return _wrap_int((left & _MASK64) & (right & _MASK64))
+    if op == "|":
+        return _wrap_int((left & _MASK64) | (right & _MASK64))
+    return _wrap_int((left & _MASK64) ^ (right & _MASK64))
+
+
+def _shift(op: str, left: Any, right: Any) -> int:
+    if type(left) is not int or type(right) is not int:
+        raise _data_type_error(op, left, right)
+    count = right & 63
+    if op == "<<":
+        return _wrap_int((left & _MASK64) << count)
+    return _wrap_int(left >> count)
+
+
+def _cast(kind: int, value: Any) -> Any:
+    if kind in (6, 12):  # subcategory / newtype: no runtime representation
+        return value
+    if kind == 7:  # Long -> Int (range-checked)
+        if type(value) is int:
+            if not MIN_I64 <= value <= MAX_I64:
+                raise LarkinRuntimeError("R0009", {"value": value})
+            return value
+    elif kind == 8:  # Int/Char -> Long
+        if type(value) is int:
+            return value
+    elif kind == 9:  # Long -> Long
+        if type(value) is int:
+            return value
+    elif kind == 10:  # Float -> Long
+        if type(value) is float:
+            if math.isnan(value) or math.isinf(value):
+                raise LarkinRuntimeError("R0008", {"msg": "cannot cast a non-finite Float to Long"})
+            return int(value)
+    elif kind == 11:  # Long -> Float
+        if type(value) is int:
+            return float(value)
+    if kind == 0:  # int -> float
+        if type(value) is int:
+            return float(value)
+    elif kind == 1:  # float -> int (truncate toward zero)
+        if type(value) is float:
+            if math.isnan(value) or math.isinf(value):
+                raise LarkinRuntimeError(
+                    "R0008",
+                    _type_error_args(
+                        "cast Float -> Int",
+                        "Float",
+                        "cannot cast a non-finite Float to Int",
+                    ),
+                )
+            return _wrap_int(int(value))
+    elif kind == 2:  # int -> char
+        if type(value) is int:
+            if not 0 <= value <= 0x10FFFF:
+                raise LarkinRuntimeError(
+                    "R0008",
+                    _type_error_args(
+                        "cast Int -> Char",
+                        "Int",
+                        "Char code point is outside the Unicode range",
+                    ),
+                )
+            return value
+    elif kind == 3:  # char -> int
+        if type(value) is int:
+            return value
+    elif kind == 4:  # int -> int
+        if type(value) is int:
+            return _wrap_int(value)
+    elif kind == 5:  # float -> float
+        if type(value) is float:
+            return value
+    else:
+        raise BytecodeError(f"invalid CAST kind {kind}")
+    raise LarkinRuntimeError(
+        "R0008",
+        _type_error_args(
+            f"cast {kind}", _type_name(value), f"cannot cast {_type_name(value)}"
+        ),
+    )
+
+
+def _index(obj: Any, index_value: Any) -> Any:
+    if type(index_value) is not int:
+        raise _data_type_error("index", obj, index_value)
+    if isinstance(obj, str):
+        if not 0 <= index_value < len(obj):
+            raise _bounds_error(index_value, len(obj))
+        return ord(obj[index_value])
+    if isinstance(obj, (list, tuple)):
+        if not 0 <= index_value < len(obj):
+            raise _bounds_error(index_value, len(obj))
+        return obj[index_value]
+    raise _data_type_error("index", obj)
+
+
+def _index_set(obj: Any, index_value: Any, value: Any) -> None:
+    if not isinstance(obj, list):
+        raise _data_type_error("index assignment", obj, value)
+    if type(index_value) is not int:
+        raise _data_type_error("index assignment", obj, index_value)
+    if not 0 <= index_value < len(obj):
+        raise _bounds_error(index_value, len(obj))
+    obj[index_value] = value
+
+
+def _slice(obj: Any, start: Any, end: Any) -> Any:
+    if isinstance(obj, str):
+        length = len(obj)
+    elif isinstance(obj, (list, tuple)):
+        length = len(obj)
+    else:
+        raise _data_type_error("slice", obj)
+    begin = 0 if start is None else start
+    finish = length if end is None else end
+    if type(begin) is not int or type(finish) is not int:
+        raise _data_type_error("slice", obj)
+    if not 0 <= begin <= finish <= length:
+        raise _slice_bounds_error(begin, finish, length)
+    if isinstance(obj, str):
+        return obj[begin:finish]
+    if isinstance(obj, list):
+        return list(obj[begin:finish])
+    return tuple(obj[begin:finish])
+
+
+def _iter_new(obj: Any) -> IteratorVal:
+    if isinstance(obj, list):
+        return IteratorVal("array", obj, 0)
+    if isinstance(obj, str):
+        return IteratorVal("str", obj, 0)
+    if isinstance(obj, RangeVal):
+        return IteratorVal("range", obj, obj.start)
+    raise _data_type_error("iterate", obj)
 
 
 def _wrap_int(value: int) -> int:
@@ -546,8 +923,27 @@ def _shift(op: str, left: Any, right: Any) -> int:
 
 
 def _cast(kind: int, value: Any) -> Any:
-    if kind == 6:  # subcategory <-> base (no runtime representation change)
+    if kind in (6, 12):  # subcategory / newtype: no runtime representation
         return value
+    if kind == 7:  # Long -> Int (range-checked)
+        if type(value) is int:
+            if not MIN_I64 <= value <= MAX_I64:
+                raise LarkinRuntimeError("R0009", {"value": value})
+            return value
+    elif kind == 8:  # Int/Char -> Long
+        if type(value) is int:
+            return value
+    elif kind == 9:  # Long -> Long
+        if type(value) is int:
+            return value
+    elif kind == 10:  # Float -> Long
+        if type(value) is float:
+            if math.isnan(value) or math.isinf(value):
+                raise LarkinRuntimeError("R0008", {"msg": "cannot cast a non-finite Float to Long"})
+            return int(value)
+    elif kind == 11:  # Long -> Float
+        if type(value) is int:
+            return float(value)
     if kind == 0:  # int -> float
         if type(value) is int:
             return float(value)
@@ -638,16 +1034,6 @@ def _slice(obj: Any, start: Any, end: Any) -> Any:
     return tuple(obj[begin:finish])
 
 
-def _iter_new(obj: Any) -> IteratorVal:
-    if isinstance(obj, list):
-        return IteratorVal("array", obj, 0)
-    if isinstance(obj, str):
-        return IteratorVal("str", obj, 0)
-    if isinstance(obj, RangeVal):
-        return IteratorVal("range", obj, obj.start)
-    raise _data_type_error("iterate", obj)
-
-
 def _decode_const(const: Mapping[str, Any]) -> Any:
     tag = const["t"]
     if tag == "nil":
@@ -657,6 +1043,8 @@ def _decode_const(const: Mapping[str, Any]) -> Any:
         return FnVal(value)
     if tag == "float":
         return float(value)
+    if tag == "long":
+        return int(value)
     return value
 
 
@@ -717,6 +1105,7 @@ class VM:
         *,
         stdout: Any = None,
         stderr: Any = None,
+        argv: Sequence[str] | None = None,
     ) -> None:
         self.bundle = bundle
         entry = bundle.get("entry") if isinstance(bundle, Mapping) else None
@@ -733,6 +1122,12 @@ class VM:
         self._global_meta: list[dict[str, Any]] = [
             dict(entry) for entry in (raw_globals or []) if isinstance(entry, Mapping)
         ]
+        raw_classes = bundle.get("classes") if isinstance(bundle, Mapping) else None
+        self.classes: dict[str, dict[str, Any]] = {
+            str(name): dict(layout)
+            for name, layout in (raw_classes or {}).items()
+            if isinstance(layout, Mapping)
+        }
         self.globals: dict[str, Any] = {}
         self._lazy_cells: dict[str, _LazyCell] = {}
         self._globals_ready = False
@@ -741,6 +1136,9 @@ class VM:
         self.max_call_depth = self.MAX_CALL_DEPTH
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
+        self.argv: list[str] = [str(item) for item in (argv or [])]
+        self._files: dict[int, Any] = {}
+        self._next_file = 1
         self._builtins: dict[str, Any] = {
             BUILTIN_PREFIX + name: getattr(self, "_builtin_" + name)
             for name in BUILTIN_ARITIES
@@ -766,7 +1164,14 @@ class VM:
                 f"program entry function {name!r} is missing from the bundle"
             )
         self._ensure_globals()
-        self._execute(function, [])
+        args: list[Any] = []
+        if function.params == 1:
+            args = [list(self.argv)]
+        elif function.params != 0:
+            raise BytecodeError(
+                f"entry function {name!r} must take no arguments or one [Str]"
+            )
+        self._execute(function, args)
         return 0
 
     def run_function(self, name: str, args: list[Any]) -> Any:
@@ -995,6 +1400,31 @@ class VM:
         stack.pop()
         frame.ip = target
 
+    def _dispatch_exception(self, frame: _Frame, error: BaseException) -> bool:
+        """Deliver ``error`` to the innermost handler covering the last ip.
+
+        Returns ``True`` when a handler was entered (the frame ip and stack are
+        updated); ``False`` when the exception must propagate to the caller.
+        """
+        if isinstance(error, LarkinThrown):
+            value: Any = error.error
+        else:
+            assert isinstance(error, LarkinRuntimeError)
+            value = ErrorVal(
+                "R",
+                error.code,
+                error.message or str(error),
+            )
+        handlers = getattr(frame.function, "handlers", None) or []
+        ip = frame.last_ip
+        for start, end, target, depth in handlers:
+            if start <= ip < end:
+                del frame.stack[depth:]
+                frame.stack.append(value)
+                frame.ip = target
+                return True
+        return False
+
     def _execute(self, function: Function, args: list[Any]) -> Any:
         call_stack = [self._make_frame(function, args)]
         while True:
@@ -1067,7 +1497,7 @@ class VM:
                     stack.append(StructVal(instruction[1], fields))
                 elif op == OP_FIELD_GET:
                     obj = self._pop(frame)
-                    if not isinstance(obj, StructVal):
+                    if not isinstance(obj, (StructVal, ClassVal)):
                         raise _data_type_error("field access", obj)
                     index_value = instruction[1]
                     if not 0 <= index_value < len(obj.fields):
@@ -1076,7 +1506,7 @@ class VM:
                 elif op == OP_FIELD_SET:
                     value = self._pop(frame)
                     obj = self._pop(frame)
-                    if not isinstance(obj, StructVal):
+                    if not isinstance(obj, (StructVal, ClassVal)):
                         raise _data_type_error("field assignment", obj, value)
                     index_value = instruction[1]
                     if not 0 <= index_value < len(obj.fields):
@@ -1226,10 +1656,167 @@ class VM:
                     value = self._pop(frame)
                     if value is NIL:
                         frame.ip = instruction[1]
+                elif op == OP_ADDR_LOCAL:
+                    stack.append(PtrVal("local", frame, instruction[1]))
+                elif op == OP_ADDR_GLOBAL:
+                    stack.append(PtrVal("global", self.globals, instruction[1]))
+                elif op == OP_LOAD_PTR:
+                    pointer = self._pop(frame)
+                    if not isinstance(pointer, PtrVal):
+                        raise _data_type_error("dereference", pointer)
+                    if pointer.kind == "local":
+                        stack.append(pointer.owner.locals[pointer.key])
+                    else:
+                        stack.append(pointer.owner.get(pointer.key, NIL))
+                elif op == OP_STORE_PTR:
+                    value = self._pop(frame)
+                    pointer = self._pop(frame)
+                    if not isinstance(pointer, PtrVal):
+                        raise _data_type_error("dereference assignment", pointer, value)
+                    if pointer.kind == "local":
+                        pointer.owner.locals[pointer.key] = value
+                    else:
+                        pointer.owner[pointer.key] = value
+                elif op == OP_NEW_CLASS:
+                    class_name = instruction[1]
+                    layout = self.classes.get(class_name)
+                    if layout is None:
+                        raise BytecodeError(f"unknown class {class_name!r}")
+                    fields = [NIL] * len(layout.get("fields") or [])
+                    stack.append(ClassVal(class_name, fields))
+                elif op == OP_CALL_METHOD:
+                    args = self._pop_n(frame, instruction[2])
+                    receiver = self._pop(frame)
+                    if not isinstance(receiver, ClassVal):
+                        raise _data_type_error("method call", receiver)
+                    target = self._resolve_method(receiver, instruction[1])
+                    function = self.functions.get(target)
+                    if function is None:
+                        raise BytecodeError(
+                            f"method {receiver.type_name}::{instruction[1]} "
+                            f"resolves to missing function {target!r}"
+                        )
+                    if function.params != len(args) + 1:
+                        raise BytecodeError(
+                            f"method {target!r} takes {function.params} argument(s), "
+                            f"got {len(args) + 1}"
+                        )
+                    self._push_frame(call_stack, function, [receiver, *args])
+                elif op in (
+                    OP_LADD, OP_LSUB, OP_LMUL, OP_LDIV, OP_LMOD, OP_LPOW,
+                    OP_LBITAND, OP_LBITOR, OP_LBITXOR, OP_LSHL, OP_LSHR,
+                ):
+                    right = self._pop(frame)
+                    left = self._pop(frame)
+                    if type(left) is not int or type(right) is not int:
+                        raise _data_type_error(bytecode.OPCODE_NAMES[op], left, right)
+                    if op == OP_LADD:
+                        stack.append(left + right)
+                    elif op == OP_LSUB:
+                        stack.append(left - right)
+                    elif op == OP_LMUL:
+                        stack.append(left * right)
+                    elif op == OP_LDIV:
+                        if right == 0:
+                            raise LarkinRuntimeError("R0003", {"op": "division"})
+                        quotient = abs(left) // abs(right)
+                        if (left < 0) != (right < 0):
+                            quotient = -quotient
+                        stack.append(quotient)
+                    elif op == OP_LMOD:
+                        if right == 0:
+                            raise LarkinRuntimeError("R0003", {"op": "modulo"})
+                        quotient = abs(left) // abs(right)
+                        if (left < 0) != (right < 0):
+                            quotient = -quotient
+                        stack.append(left - right * quotient)
+                    elif op == OP_LPOW:
+                        if right < 0:
+                            raise LarkinRuntimeError("R0008", {"msg": "negative exponent"})
+                        if right > 1_000_000:
+                            raise LarkinRuntimeError("R0008", {"msg": "exponent too large"})
+                        stack.append(left ** right)
+                    elif op == OP_LBITAND:
+                        stack.append(left & right)
+                    elif op == OP_LBITOR:
+                        stack.append(left | right)
+                    elif op == OP_LBITXOR:
+                        stack.append(left ^ right)
+                    elif op == OP_LSHL:
+                        if right < 0 or right > 1_000_000:
+                            raise LarkinRuntimeError("R0008", {"msg": "invalid shift count"})
+                        stack.append(left << right)
+                    elif op == OP_LSHR:
+                        if right < 0 or right > 1_000_000:
+                            raise LarkinRuntimeError("R0008", {"msg": "invalid shift count"})
+                        stack.append(left >> right)
+                elif op == OP_LNEG:
+                    value = self._pop(frame)
+                    if type(value) is not int:
+                        raise _data_type_error("negative long", value)
+                    stack.append(-value)
+                elif op == OP_LBITNOT:
+                    value = self._pop(frame)
+                    if type(value) is not int:
+                        raise _data_type_error("bitwise not", value)
+                    stack.append(~value)
+                elif op == OP_RAISE:
+                    value = self._pop(frame)
+                    if not isinstance(value, ErrorVal):
+                        raise _data_type_error("raise", value)
+                    raise LarkinThrown(value, frame.function.span_at(ip))
+                elif op == OP_ERROR_KIND:
+                    value = self._pop(frame)
+                    if not isinstance(value, ErrorVal):
+                        raise _data_type_error("error kind", value)
+                    stack.append(value.kind)
+                elif op == OP_ERROR_CODE:
+                    value = self._pop(frame)
+                    if not isinstance(value, ErrorVal):
+                        raise _data_type_error("error code", value)
+                    stack.append(value.code)
+                elif op == OP_ERROR_FIELD:
+                    value = self._pop(frame)
+                    if not isinstance(value, ErrorVal):
+                        raise _data_type_error("error field", value)
+                    name = instruction[1]
+                    if name == "kind":
+                        stack.append(value.kind)
+                    elif name == "code":
+                        stack.append(value.code)
+                    elif name == "message":
+                        stack.append(value.message)
+                    else:  # pragma: no cover - codegen only emits valid names
+                        raise BytecodeError(f"unknown error field {name!r}")
                 else:  # pragma: no cover - validation rejects unknown opcodes
                     raise BytecodeError(f"unhandled opcode {op!r}")
-            except LarkinRuntimeError as error:
-                self._attach_trace(error, call_stack, ip)
+            except (LarkinRuntimeError, LarkinThrown) as error:
+                frames = list(call_stack)
+                caught = False
+                while True:
+                    if self._dispatch_exception(frame, error):
+                        caught = True
+                        break
+                    if len(call_stack) > 1:
+                        call_stack.pop()
+                        frame = call_stack[-1]
+                        continue
+                    break
+                if caught:
+                    continue
+                if isinstance(error, LarkinRuntimeError):
+                    self._attach_trace(error, frames, ip)
+                else:
+                    error.trace = [
+                        RuntimeTraceFrame(
+                            item.function.name,
+                            item.function.span_at(item.last_ip),
+                        )
+                        for item in reversed(frames)
+                    ]
+                    error.span = error.span or frames[-1].function.span_at(
+                        frames[-1].last_ip
+                    )
                 raise
 
     # -- builtins ------------------------------------------------------
@@ -1305,6 +1892,241 @@ class VM:
             return _wrap_int(int(value))
         raise _data_type_error("int", value)
 
+    def _call_object_method(self, obj: Any, name: str, args: list[Any]) -> Any:
+        if isinstance(obj, ClassVal):
+            return self._invoke_method(obj, name, args)
+        method = getattr(obj, name, None)
+        if callable(method):
+            return method(*args)
+        raise _data_type_error(name, obj)
+
+    def _resolve_method(self, obj: ClassVal, name: str) -> str:
+        class_name = obj.type_name
+        seen: set[str] = set()
+        while class_name and class_name not in seen:
+            seen.add(class_name)
+            layout = self.classes.get(class_name)
+            if layout is None:
+                break
+            methods = layout.get("methods") or {}
+            if name in methods:
+                return str(methods[name])
+            class_name = layout.get("base") or ""
+        raise LarkinRuntimeError(
+            "R0008",
+            _type_error_args(
+                "method", f"Class({obj.type_name})", f"missing method {name!r}"
+            ),
+        )
+
+    def _invoke_method(self, obj: ClassVal, name: str, args: list[Any]) -> Any:
+        target = self._resolve_method(obj, name)
+        function = self.functions.get(target)
+        if function is None:
+            raise BytecodeError(f"missing method function {target!r}")
+        return self._execute(function, [obj, *args])
+
+    def _builtin___with_enter(self, args: list[Any]) -> Any:
+        return self._call_object_method(args[0], "enter", [])
+
+    def _builtin___with_exit(self, args: list[Any]) -> Any:
+        self._call_object_method(args[0], "exit", [])
+        return NIL
+
+    def _builtin__fs_open(self, args: list[Any]) -> Any:
+        path, mode = args
+        if type(path) is not str or type(mode) is not str:
+            raise _data_type_error("_fs_open", path, mode)
+        handle = self._next_file
+        self._next_file += 1
+        try:
+            stream = open(path, mode, encoding="utf-8")
+        except OSError as error:
+            raise LarkinRuntimeError("R0012", {"msg": str(error)}) from None
+        self._files[handle] = stream
+        return handle
+
+    def _builtin__fs_read(self, args: list[Any]) -> Any:
+        handle = args[0]
+        stream = self._files.get(handle) if type(handle) is int else None
+        if stream is None:
+            raise LarkinRuntimeError("R0012", {"msg": "invalid file handle"})
+        return stream.read()
+
+    def _builtin__fs_readline(self, args: list[Any]) -> Any:
+        handle = args[0]
+        stream = self._files.get(handle) if type(handle) is int else None
+        if stream is None:
+            raise LarkinRuntimeError("R0012", {"msg": "invalid file handle"})
+        return stream.readline()
+
+    def _builtin__fs_write(self, args: list[Any]) -> Any:
+        handle, text = args
+        stream = self._files.get(handle) if type(handle) is int else None
+        if stream is None or type(text) is not str:
+            raise LarkinRuntimeError("R0012", {"msg": "invalid file handle"})
+        stream.write(text)
+        stream.flush()
+        return NIL
+
+    def _builtin__fs_close(self, args: list[Any]) -> Any:
+        handle = args[0]
+        stream = self._files.pop(handle, None) if type(handle) is int else None
+        if stream is not None:
+            stream.close()
+        return NIL
+
+    def _builtin__fs_exists(self, args: list[Any]) -> Any:
+        return _os.path.exists(args[0])
+
+    def _builtin__fs_remove(self, args: list[Any]) -> Any:
+        try:
+            _os.remove(args[0])
+        except OSError as error:
+            raise LarkinRuntimeError("R0012", {"msg": str(error)}) from None
+        return NIL
+
+    def _builtin__fs_listdir(self, args: list[Any]) -> Any:
+        try:
+            return sorted(_os.listdir(args[0]))
+        except OSError as error:
+            raise LarkinRuntimeError("R0012", {"msg": str(error)}) from None
+
+    def _builtin__fs_mkdir(self, args: list[Any]) -> Any:
+        try:
+            _os.makedirs(args[0], exist_ok=True)
+        except OSError as error:
+            raise LarkinRuntimeError("R0012", {"msg": str(error)}) from None
+        return NIL
+
+    def _builtin__env(self, args: list[Any]) -> Any:
+        return _os.environ.get(str(args[0]), "")
+
+    def _builtin__setenv(self, args: list[Any]) -> Any:
+        _os.environ[str(args[0])] = str(args[1])
+        return NIL
+
+    def _builtin__cwd(self, args: list[Any]) -> Any:
+        return _os.getcwd()
+
+    def _builtin__chdir(self, args: list[Any]) -> Any:
+        try:
+            _os.chdir(args[0])
+        except OSError as error:
+            raise LarkinRuntimeError("R0012", {"msg": str(error)}) from None
+        return NIL
+
+    def _builtin__argv(self, args: list[Any]) -> Any:
+        return list(self.argv)
+
+    def _builtin__exit(self, args: list[Any]) -> Any:
+        code = args[0]
+        if type(code) is not int:
+            raise _data_type_error("_exit", code)
+        raise SystemExit(code)
+
+    def _builtin__http(self, args: list[Any]) -> Any:
+        url, method, headers_text, body = args
+        if type(url) is not str or type(method) is not str:
+            raise _data_type_error("_http", url, method)
+        headers: dict[str, str] = {}
+        if type(headers_text) is str and headers_text:
+            for line in headers_text.splitlines():
+                if ":" in line:
+                    key, value = line.split(":", 1)
+                    headers[key.strip()] = value.strip()
+        data = body.encode("utf-8") if type(body) is str and body else None
+        request = _urllib_request.Request(
+            url, data=data, headers=headers, method=method.upper()
+        )
+        try:
+            with _urllib_request.urlopen(request, timeout=20) as response:
+                payload = response.read().decode("utf-8", errors="replace")
+                header_text = "\n".join(
+                    f"{key}: {value}" for key, value in response.headers.items()
+                )
+                return f"{response.status}\n{header_text}\n{payload}"
+        except Exception as error:  # noqa: BLE001 - network failures become R0013
+            raise LarkinRuntimeError("R0013", {"msg": str(error)}) from None
+
+    def _builtin__str_split(self, args: list[Any]) -> Any:
+        text, sep = args
+        if type(text) is not str or type(sep) is not str:
+            raise _data_type_error("_str_split", text, sep)
+        if sep == "":
+            return list(text)
+        return text.split(sep)
+
+    def _builtin__str_index(self, args: list[Any]) -> Any:
+        text, sub = args
+        if type(text) is not str or type(sub) is not str:
+            raise _data_type_error("_str_index", text, sub)
+        return text.find(sub)
+
+    def _builtin__json_parse(self, args: list[Any]) -> Any:
+        try:
+            return _json.loads(args[0])
+        except (ValueError, TypeError) as error:
+            raise LarkinRuntimeError("R0014", {"msg": str(error)}) from None
+
+    def _builtin__json_stringify(self, args: list[Any]) -> Any:
+        value = args[0]
+        try:
+            return _json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError) as error:
+            raise LarkinRuntimeError("R0014", {"msg": str(error)}) from None
+
+    def _builtin__json_get(self, args: list[Any]) -> Any:
+        value, key = args
+        if isinstance(value, dict):
+            return value.get(key, NIL)
+        if isinstance(value, list) and type(key) is int:
+            return value[key] if 0 <= key < len(value) else NIL
+        return NIL
+
+    def _builtin__json_array_len(self, args: list[Any]) -> Any:
+        value = args[0]
+        return len(value) if isinstance(value, (list, dict, str)) else 0
+
+    def _builtin__json_array_get(self, args: list[Any]) -> Any:
+        value, index = args
+        if isinstance(value, list) and type(index) is int and 0 <= index < len(value):
+            return value[index]
+        return NIL
+
+    def _builtin__base64_encode(self, args: list[Any]) -> Any:
+        return _base64.b64encode(str(args[0]).encode("utf-8")).decode("ascii")
+
+    def _builtin__base64_decode(self, args: list[Any]) -> Any:
+        try:
+            return _base64.b64decode(str(args[0])).decode("utf-8", errors="replace")
+        except Exception as error:  # noqa: BLE001
+            raise LarkinRuntimeError("R0015", {"msg": str(error)}) from None
+
+    def _builtin__ast_dump(self, args: list[Any]) -> Any:
+        from .diag import DiagnosticBag
+        from .parser import parse_source
+        from .astdump import dump_ast_json
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_dump", source)
+        bag = DiagnosticBag()
+        module = parse_source(source, "<ast>", "ast", bag)
+        return dump_ast_json(module)
+
+    def _builtin_CustomError(self, args: list[Any]) -> Any:
+        kind, code, message = args
+        if type(kind) is not str or kind not in ("E", "W", "R"):
+            raise _data_type_error("CustomError", kind)
+        if type(code) is not int and type(code) is not str:
+            raise _data_type_error("CustomError", code)
+        if type(message) is not str:
+            raise _data_type_error("CustomError", message)
+        if type(code) is int and code < 0:
+            raise LarkinRuntimeError("R0008", {"msg": "negative custom error code"})
+        return ErrorVal(kind, code, message)
+
     def _builtin_float(self, args: list[Any]) -> Any:
         value = args[0]
         if type(value) is int:
@@ -1317,7 +2139,11 @@ class VM:
 __all__ = [
     "MAX_CALL_DEPTH",
     "NIL",
+    "ClassVal",
     "EnumVal",
+    "ErrorVal",
+    "PtrVal",
+    "LarkinThrown",
     "FnVal",
     "IteratorVal",
     "LarkinRuntimeError",

@@ -1,0 +1,12 @@
+/// Safe managed pointers: address-of, dereference and write-through.
+fn increment(pointer: &Int) -> Void {
+    *pointer = *pointer + 1
+}
+
+fn main() -> Void {
+    let mut value: Int = 41
+    let pointer: &Int = &value
+    println(str(*pointer))
+    increment(pointer)
+    println(str(value))
+}

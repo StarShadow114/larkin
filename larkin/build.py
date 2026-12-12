@@ -76,6 +76,16 @@ def entry_function(module: ast.Module, name: str = "main") -> ast.FnDecl | None:
     return None
 
 
+def _is_str_array_param(param: ast.Param) -> bool:
+    texpr = param.type
+    return (
+        isinstance(texpr, ast.TypeArray)
+        and isinstance(texpr.elem, ast.TypeName)
+        and texpr.elem.name == "Str"
+        and not texpr.elem.qualifier
+    )
+
+
 def main_function(module: ast.Module) -> ast.FnDecl | None:
     """Return the active ``fn main`` of a module, if any."""
     return entry_function(module, "main")
@@ -212,6 +222,10 @@ def _build_units(
                     loaded.entry.span,
                     module=loaded.entry_module,
                 )
+        elif len(entry_main.params) == 1 and _is_str_array_param(
+            entry_main.params[0]
+        ):
+            pass
         elif len(entry_main.params) > 0:
             bag.add(
                 "E2016",
@@ -394,14 +408,41 @@ def _changed_dep(old: Any, new: dict[str, str]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def run_program(bundle: dict[str, Any], bag: DiagnosticBag, i18n: Any) -> int:
+def render_custom_error(error: Any, i18n: Any) -> str:
+    """Render an uncaught ``raise`` error value as a diagnostic."""
+    value = error.error
+    kind = value.kind
+    prefix = "warning" if kind == "W" else "error"
+    lines = [f"{prefix}[{value.display_code()}]: {value.message}"]
+    span = getattr(error, "span", None)
+    if span is not None:
+        lines.append(f"  --> {span.file}:{span.start_line}:{span.start_col}")
+    for frame in getattr(error, "trace", []):
+        frame_span = getattr(frame, "span", None)
+        if frame_span is not None:
+            lines.append(
+                f"   in {frame.function} at {frame_span.start_line}:"
+                f"{frame_span.start_col}"
+            )
+    return "\n".join(lines)
+
+
+def run_program(
+    bundle: dict[str, Any],
+    bag: DiagnosticBag,
+    i18n: Any,
+    argv: list[str] | None = None,
+) -> int:
     """Run a linked bundle; render runtime errors with a full stack trace."""
     from .diag import Renderer
-    from .vm import VM, LarkinRuntimeError
+    from .vm import VM, LarkinRuntimeError, LarkinThrown
 
     renderer = Renderer(i18n)
     try:
-        return VM(bundle).run()
+        return VM(bundle, argv=argv).run()
+    except LarkinThrown as error:
+        print(render_custom_error(error, i18n), file=sys.stderr)
+        return 0 if error.error.kind == "W" else 1
     except LarkinRuntimeError as error:
         text = error.render(renderer)
         print(text, file=sys.stderr)
@@ -478,6 +519,18 @@ def main() -> int:
 if __name__ == "__main__":
     sys.exit(main())
 '''
+    payload = _zipapp_bytes(bundle, version, lang, main_source)
+    output.write_bytes(b"#!/usr/bin/env python3\n" + payload)
+    output.chmod(0o755)
+    return output
+
+
+def _zipapp_bytes(
+    bundle: dict[str, Any], version: str, lang: str, main_source: str
+) -> bytes:
+    """Build the zipapp payload shared by the native and ELF targets."""
+    package_dir = Path(__file__).resolve().parent
+    tables = _load_message_tables()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("__main__.py", main_source)
@@ -494,10 +547,113 @@ if __name__ == "__main__":
         for py_file in sorted(package_dir.glob("*.py")):
             archive.write(py_file, f"larkin/{py_file.name}")
         archive.writestr("larkin/VERSION", version)
-    payload = b"#!/usr/bin/env python3\n" + buffer.getvalue()
-    output.write_bytes(payload)
+    return buffer.getvalue()
+
+
+def write_elf_executable(
+    bundle: dict[str, Any], output: Path, version: str, lang: str = "en"
+) -> Path:
+    """Build a real ELF launcher with an embedded zipapp payload.
+
+    The launcher writes the payload to a temporary file and executes the system
+    ``python3``; the resulting file is an ELF executable but still depends on a
+    Python 3 interpreter (documented limitation of the v0.2 backend).
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    compiler = shutil.which("cc") or shutil.which("gcc")
+    if compiler is None:
+        raise RuntimeError("no C compiler found (need cc/gcc for target elf)")
+    main_source = _zipapp_main_source(lang)
+    payload = _zipapp_bytes(bundle, version, lang, main_source)
+    body = ",".join(str(byte) for byte in payload)
+    c_source = f"""#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+static const unsigned char payload[] = {{{body}}};
+static const size_t payload_len = {len(payload)};
+
+int main(int argc, char **argv) {{
+    char template[] = "/tmp/larkin-elf-XXXXXX";
+    int fd = mkstemp(template);
+    if (fd < 0) {{ perror("mkstemp"); return 127; }}
+    size_t written = 0;
+    while (written < payload_len) {{
+        ssize_t chunk = write(fd, payload + written, payload_len - written);
+        if (chunk <= 0) {{ perror("write"); close(fd); unlink(template); return 127; }}
+        written += (size_t)chunk;
+    }}
+    close(fd);
+    char **args = calloc((size_t)argc + 2, sizeof(char *));
+    if (args == NULL) {{ unlink(template); return 127; }}
+    args[0] = "python3";
+    args[1] = template;
+    for (int i = 1; i < argc; i++) args[i + 1] = argv[i];
+    args[argc + 1] = NULL;
+    pid_t pid = fork();
+    if (pid < 0) {{ perror("fork"); unlink(template); return 127; }}
+    if (pid == 0) {{ execvp("python3", args); perror("python3"); _exit(127); }}
+    int status = 0;
+    waitpid(pid, &status, 0);
+    unlink(template);
+    free(args);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}}
+"""
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as directory:
+        source_path = Path(directory) / "larkin_launcher.c"
+        source_path.write_text(c_source, encoding="utf-8")
+        result = subprocess.run(
+            [compiler, str(source_path), "-o", str(output), "-O2"],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                "ELF launcher build failed: " + (result.stderr or result.stdout)
+            )
     output.chmod(0o755)
     return output
+
+
+def _zipapp_main_source(lang: str) -> str:
+    return f'''# Larkin self-contained executable (route A: bytecode VM)
+import sys
+
+BAKED_LANG = {lang!r}
+
+from larkin.diag import Renderer
+from larkin.i18n import I18n, resolve_language
+from larkin.vm import LarkinRuntimeError, LarkinThrown, VM
+
+import larkin_messages
+import larkin_program
+
+
+def main() -> int:
+    lang = resolve_language(None, BAKED_LANG, None)
+    i18n = I18n.from_tables(lang, larkin_messages.TABLES)
+    renderer = Renderer(i18n, "auto", sys.stdout)
+    try:
+        return VM(larkin_program.BUNDLE, argv=sys.argv[1:]).run()
+    except LarkinThrown as error:
+        print(f"error[{{error.error.display_code()}}]: {{error.error.message}}", file=sys.stderr)
+        return 1
+    except LarkinRuntimeError as error:
+        print(error.render(renderer), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
 
 
 def package_program(
@@ -510,6 +666,10 @@ def package_program(
     target = getattr(config.compiler, "target", "vm")
     if target == "native":
         return write_native_executable(
+            bundle, output, version, getattr(config, "lang", "en")
+        )
+    if target == "elf":
+        return write_elf_executable(
             bundle, output, version, getattr(config, "lang", "en")
         )
     return write_vm_bundle(bundle, output)
@@ -555,7 +715,7 @@ def run_tests(
 ) -> int:
     """Compile and run every ``@test`` function in the configured test files."""
     from .diag import Renderer
-    from .vm import VM, LarkinRuntimeError
+    from .vm import VM, LarkinRuntimeError, LarkinThrown
 
     from . import __version__
 
@@ -626,6 +786,13 @@ def run_tests(
             )
             try:
                 VM(result.bundle).run_function(qualified, [])
+            except LarkinThrown as error:
+                if error.error.kind == "W":
+                    print(render_custom_error(error, i18n), file=sys.stderr)
+                else:
+                    failures += 1
+                    print(f"FAIL {test_file.name}::{function.name}", file=sys.stderr)
+                    print(render_custom_error(error, i18n), file=sys.stderr)
             except LarkinRuntimeError as error:
                 failures += 1
                 print(f"FAIL {test_file.name}::{function.name}", file=sys.stderr)

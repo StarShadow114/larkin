@@ -133,6 +133,13 @@ class Lexer:
     """
 
     def __init__(self, source: str, file: str, bag: DiagnosticBag) -> None:
+        # A shebang line is not part of the language; blank it out but keep
+        # line/column offsets stable by replacing characters with spaces.
+        if source.startswith("#!") and not source.startswith("#!["):
+            end = source.find("\n")
+            if end < 0:
+                end = len(source)
+            source = " " * end + source[end:]
         self.src = _Src(source, file)
         self.bag = bag
         self.tokens: list[Token] = []
@@ -371,7 +378,7 @@ class Lexer:
             else:
                 value = int(clean, 16)
                 self._check_int_range(value, line, col, offset)
-            self._emit("INT", src.text[start_i:src.i], value, line, col, offset)
+            self._emit_number("INT", start_i, value, line, col, offset)
             return
         if src.peek() == "0" and src.peek(1) in "bB":
             src.advance(); src.advance()
@@ -387,7 +394,7 @@ class Lexer:
             else:
                 value = int(clean, 2)
                 self._check_int_range(value, line, col, offset)
-            self._emit("INT", src.text[start_i:src.i], value, line, col, offset)
+            self._emit_number("INT", start_i, value, line, col, offset)
             return
 
         digits = []
@@ -431,8 +438,37 @@ class Lexer:
             self._emit("FLOAT", text, value, line, col, offset)
         else:
             value = int(clean)
-            self._check_int_range(value, line, col, offset)
-            self._emit("INT", text, value, line, col, offset)
+            if self._long_suffix_ahead():
+                self._emit_number("LONG", start_i, value, line, col, offset)
+            else:
+                self._check_int_range(value, line, col, offset)
+                self._emit("INT", text, value, line, col, offset)
+
+    def _long_suffix_ahead(self) -> bool:
+        src = self.src
+        return src.peek() in ("L", "l") and not (
+            src.peek(1).isalnum() or src.peek(1) == "_"
+        )
+
+    def _emit_number(
+        self,
+        kind: str,
+        start_i: int,
+        value: Any,
+        line: int,
+        col: int,
+        offset: int,
+    ) -> None:
+        """Emit a numeric token, consuming an optional trailing ``L`` suffix.
+
+        ``kind`` is ``INT``/``LONG``; ``LONG`` carries arbitrary precision and
+        is never range-checked.  Hex/binary literals may end in ``L`` too.
+        """
+        src = self.src
+        if self._long_suffix_ahead():
+            src.advance()
+            kind = "LONG"
+        self._emit(kind, src.text[start_i:src.i], value, line, col, offset)
 
     def _validate_digit_separators(
         self, raw: str, line: int, col: int, offset: int, kind: str

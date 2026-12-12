@@ -27,6 +27,7 @@ REQUIRED = [
     "getting-started.md",
     "language-reference.md",
     "type-system.md",
+    "v0.2.md",
     "generics.md",
     "brackets.md",
     "modules.md",

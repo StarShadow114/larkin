@@ -12,9 +12,9 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
   Snippets marked `error` / `warning` / `runtime` reproduce the diagnostic when
   compiled (or executed, for `R…` codes). Configuration snippets are YAML; cache
   snippets describe the cache state.
-* `E4xxx` is **reserved for a future borrow checker and not implemented**; Larkin
-  has no borrow checker, and unary `&` / `*` are rejected as unsupported
-  (**E3027**).
+* `E4xxx` is **reserved for a future borrow checker and not implemented**. v0.2
+  supports safe managed pointers (`&T`, `&x`, `*p`); raw-pointer casts and a
+  borrow checker remain unsupported.
 * Codes are never removed; a small number are reserved for planned functionality
   and marked as not reachable in v0.1. Such codes keep their catalog row and are
   documented honestly instead of showing a trigger that actually produces a
@@ -140,6 +140,15 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | R0006 | runtime | panic | panic |
 | R0007 | runtime | invalid slice bounds | 切片边界无效 |
 | R0008 | runtime | dynamic type error | 动态类型错误 |
+| R0009 | runtime | Long value does not fit in Int | Long 值超出 Int 范围 |
+| R0010 | runtime | dead pointer dereference | 解引用已失效指针 |
+| R0011 | runtime | invalid memory block access | 无效内存块访问 |
+| R0012 | runtime | file operation failed | 文件操作失败 |
+| R0013 | runtime | network request failed | 网络请求失败 |
+| R0014 | runtime | JSON conversion failed | JSON 转换失败 |
+| R0015 | runtime | Base64 decoding failed | Base64 解码失败 |
+| E0901 | error | macro expansion failed | 宏展开失败 |
+| E0910 | error | invalid inner attribute | 内部属性无效 |
 
 ## 2. Lexical errors (E0xxx)
 

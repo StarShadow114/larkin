@@ -10,6 +10,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [命令行界面](cli.md) | 所有子命令、参数、退出码与环境变量 |
 | [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）与 `cfg()` |
 | [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
+| [v0.2 新特性](v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
 
 ## 2. 学习语言
 
@@ -26,11 +27,12 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | 页面 | 内容 |
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
-| [错误码参考](error-codes.md) | 全部 118 个错误、警告与运行期码，含触发示例与修复方式 |
+| [错误码参考](error-codes.md) | 全部 127 个错误、警告与运行期码，含触发示例与修复方式 |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口
 
+* v0.2 全部语言特性 → [v0.2.md](v0.2.md)
 * 头定义与保留键 → [project-config.md](project-config.md#11-header-definitions-let)
 * 类型子类别 → [type-system.md](type-system.md#11-type-subcategories)
 * 导入形式与目录模块 → [modules.md](modules.md#9-import-forms-directory-modules-and-headers)

@@ -1,0 +1,41 @@
+/// HTTP/HTTPS client helpers.
+
+export class Response {
+    let status: Str
+    let headers: Str
+    let body: Str
+
+    fn init(status: Str, headers: Str, body: Str) -> Void {
+        self.status = status
+        self.headers = headers
+        self.body = body
+    }
+
+    fn text(self) -> Str { return self.body }
+}
+
+fn parse_response(raw: Str) -> Response {
+    let first = _str_index(raw, "\n")
+    let status = raw[0..first]
+    let rest = raw[first + 1..]
+    let separator = _str_index(rest, "\n\n")
+    let headers = rest[0..separator]
+    let body = rest[separator + 2..]
+    return Response(status, headers, body)
+}
+
+export fn request(method: Str, url: Str, headers: Str, body: Str) -> Response {
+    return parse_response(_http(url, method, headers, body))
+}
+
+export fn get(url: Str) -> Response {
+    return request("GET", url, "", "")
+}
+
+export fn post(url: Str, body: Str) -> Response {
+    return request("POST", url, "", body)
+}
+
+export fn get_with_headers(url: Str, headers: Str) -> Response {
+    return request("GET", url, headers, "")
+}

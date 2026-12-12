@@ -93,6 +93,29 @@ OP_JUMP_IF_NOT_NIL = 51
 OP_GLOBAL_GET = 52
 OP_GLOBAL_SET = 53
 OP_LAZY_GET = 54
+OP_RAISE = 55
+OP_ERROR_KIND = 56
+OP_ERROR_CODE = 57
+OP_ERROR_FIELD = 58
+OP_NEW_CLASS = 59
+OP_CALL_METHOD = 60
+OP_LADD = 61
+OP_LSUB = 62
+OP_LMUL = 63
+OP_LDIV = 64
+OP_LMOD = 65
+OP_LPOW = 66
+OP_LNEG = 67
+OP_LBITAND = 68
+OP_LBITOR = 69
+OP_LBITXOR = 70
+OP_LSHL = 71
+OP_LSHR = 72
+OP_LBITNOT = 73
+OP_ADDR_LOCAL = 74
+OP_ADDR_GLOBAL = 75
+OP_LOAD_PTR = 76
+OP_STORE_PTR = 77
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -150,6 +173,29 @@ OPCODE_NAMES: dict[int, str] = {
     OP_GLOBAL_GET: "GLOBAL_GET",
     OP_GLOBAL_SET: "GLOBAL_SET",
     OP_LAZY_GET: "LAZY_GET",
+    OP_RAISE: "RAISE",
+    OP_ERROR_KIND: "ERROR_KIND",
+    OP_ERROR_CODE: "ERROR_CODE",
+    OP_ERROR_FIELD: "ERROR_FIELD",
+    OP_NEW_CLASS: "NEW_CLASS",
+    OP_CALL_METHOD: "CALL_METHOD",
+    OP_LADD: "LADD",
+    OP_LSUB: "LSUB",
+    OP_LMUL: "LMUL",
+    OP_LDIV: "LDIV",
+    OP_LMOD: "LMOD",
+    OP_LPOW: "LPOW",
+    OP_LNEG: "LNEG",
+    OP_LBITAND: "LBITAND",
+    OP_LBITOR: "LBITOR",
+    OP_LBITXOR: "LBITXOR",
+    OP_LSHL: "LSHL",
+    OP_LSHR: "LSHR",
+    OP_LBITNOT: "LBITNOT",
+    OP_ADDR_LOCAL: "ADDR_LOCAL",
+    OP_ADDR_GLOBAL: "ADDR_GLOBAL",
+    OP_LOAD_PTR: "LOAD_PTR",
+    OP_STORE_PTR: "STORE_PTR",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -219,6 +265,29 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_GLOBAL_GET: ("call",),
     OP_GLOBAL_SET: ("call",),
     OP_LAZY_GET: ("call", "call"),
+    OP_RAISE: (),
+    OP_ERROR_KIND: (),
+    OP_ERROR_CODE: (),
+    OP_ERROR_FIELD: ("call",),
+    OP_NEW_CLASS: ("name",),
+    OP_CALL_METHOD: ("call", "u"),
+    OP_LADD: (),
+    OP_LSUB: (),
+    OP_LMUL: (),
+    OP_LDIV: (),
+    OP_LMOD: (),
+    OP_LPOW: (),
+    OP_LNEG: (),
+    OP_LBITAND: (),
+    OP_LBITOR: (),
+    OP_LBITXOR: (),
+    OP_LSHL: (),
+    OP_LSHR: (),
+    OP_LBITNOT: (),
+    OP_ADDR_LOCAL: ("local",),
+    OP_ADDR_GLOBAL: ("call",),
+    OP_LOAD_PTR: (),
+    OP_STORE_PTR: (),
 }
 
 CAST_INT_TO_FLOAT = 0
@@ -247,6 +316,36 @@ BUILTIN_SHORT_NAMES: frozenset[str] = frozenset(
         "str",
         "int",
         "float",
+        "CustomError",
+        "CustomError",
+        "__with_enter",
+        "__with_exit",
+        "_fs_open",
+        "_fs_read",
+        "_fs_readline",
+        "_fs_write",
+        "_fs_close",
+        "_fs_exists",
+        "_fs_remove",
+        "_fs_listdir",
+        "_fs_mkdir",
+        "_env",
+        "_setenv",
+        "_cwd",
+        "_chdir",
+        "_argv",
+        "_exit",
+        "_http",
+        "_str_split",
+        "_str_index",
+        "_json_parse",
+        "_json_stringify",
+        "_json_get",
+        "_json_array_len",
+        "_json_array_get",
+        "_base64_encode",
+        "_base64_decode",
+        "_ast_dump",
     }
 )
 
@@ -267,6 +366,35 @@ BUILTIN_ARITIES: dict[str, tuple[int, int]] = {
     "str": (1, 1),
     "int": (1, 1),
     "float": (1, 1),
+    "CustomError": (3, 3),
+    "__with_enter": (1, 1),
+    "__with_exit": (1, 1),
+    "_fs_open": (2, 2),
+    "_fs_read": (1, 1),
+    "_fs_readline": (1, 1),
+    "_fs_write": (2, 2),
+    "_fs_close": (1, 1),
+    "_fs_exists": (1, 1),
+    "_fs_remove": (1, 1),
+    "_fs_listdir": (1, 1),
+    "_fs_mkdir": (1, 1),
+    "_env": (1, 1),
+    "_setenv": (2, 2),
+    "_cwd": (0, 0),
+    "_chdir": (1, 1),
+    "_argv": (0, 0),
+    "_exit": (1, 1),
+    "_http": (4, 4),
+    "_str_split": (2, 2),
+    "_str_index": (2, 2),
+    "_json_parse": (1, 1),
+    "_json_stringify": (1, 1),
+    "_json_get": (2, 2),
+    "_json_array_len": (1, 1),
+    "_json_array_get": (2, 2),
+    "_base64_encode": (1, 1),
+    "_base64_decode": (1, 1),
+    "_ast_dump": (1, 1),
 }
 
 #: Bundle format version written by :func:`program_bundle`.
@@ -275,7 +403,16 @@ BUNDLE_FORMAT = 1
 #: Fallback compiler version when the package does not expose ``__version__``.
 DEFAULT_COMPILER_VERSION = "0.1.0"
 
-CONST_KINDS: tuple[str, ...] = ("int", "float", "str", "char", "bool", "fn", "nil")
+CONST_KINDS: tuple[str, ...] = (
+    "int",
+    "long",
+    "float",
+    "str",
+    "char",
+    "bool",
+    "fn",
+    "nil",
+)
 
 #: Smallest/largest signed 64-bit integer (integer constants must fit).
 MIN_I64 = -(1 << 63)
@@ -374,6 +511,18 @@ def _normalise_const(const: Any) -> dict[str, Any]:
         if not MIN_I64 <= value <= MAX_I64:
             raise BytecodeError(f"int constant {value} does not fit in a signed 64-bit integer")
         return {"t": "int", "v": value}
+    if tag == "long":
+        if isinstance(value, str):
+            try:
+                value = int(value, 10)
+            except ValueError:
+                raise BytecodeError(f"invalid long constant {value!r}") from None
+        if not _is_int(value):
+            raise BytecodeError(
+                f"long constant value must be int or decimal string, got "
+                f"{type(value).__name__}"
+            )
+        return {"t": "long", "v": str(value)}
     if tag == "float":
         if type(value) is bool or not isinstance(value, (int, float)):
             raise BytecodeError(
@@ -456,6 +605,18 @@ def const_to_value(const: Any) -> Any:
     if tag == "nil":
         return None
     value = data["v"]
+    if tag == "long":
+        if isinstance(value, str):
+            try:
+                value = int(value, 10)
+            except ValueError:
+                raise BytecodeError(f"invalid long constant {value!r}") from None
+        if not _is_int(value):
+            raise BytecodeError(
+                f"long constant value must be int or decimal string, got "
+                f"{type(value).__name__}"
+            )
+        return {"t": "long", "v": str(value)}
     if tag == "float":
         return float(value)
     return value
@@ -479,6 +640,18 @@ def format_const(const: Any) -> str:
     if tag == "nil":
         return "nil"
     value = data["v"]
+    if tag == "long":
+        if isinstance(value, str):
+            try:
+                value = int(value, 10)
+            except ValueError:
+                raise BytecodeError(f"invalid long constant {value!r}") from None
+        if not _is_int(value):
+            raise BytecodeError(
+                f"long constant value must be int or decimal string, got "
+                f"{type(value).__name__}"
+            )
+        return {"t": "long", "v": str(value)}
     if tag == "float":
         return f"float {_format_float(float(value))}"
     if tag == "str":
@@ -513,6 +686,7 @@ class Function:
     consts: list[dict[str, Any]] = field(default_factory=list)
     code: list[list[Any]] = field(default_factory=list)
     lines: list[list[int]] = field(default_factory=list)
+    handlers: list[list[int]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -528,6 +702,7 @@ class Function:
         self.consts = self._normalise_consts()
         self.code = self._normalise_code()
         self.lines = self._normalise_lines()
+        self.handlers = self._normalise_handlers()
         self._validate(strict=False)
 
     # -- normalisation -------------------------------------------------
@@ -546,6 +721,21 @@ class Function:
             else:
                 instructions.append(item)
         return instructions
+
+    def _normalise_handlers(self) -> list[list[int]]:
+        if not self.handlers:
+            return []
+        if not isinstance(self.handlers, (list, tuple)):
+            raise BytecodeError(f"function {self.name!r}: handlers must be a list")
+        result: list[list[int]] = []
+        for entry in self.handlers:
+            if not isinstance(entry, (list, tuple)) or len(entry) != 4:
+                raise BytecodeError(
+                    f"function {self.name!r}: handler entries must be "
+                    "[start, end, target, depth]"
+                )
+            result.append([int(value) for value in entry])
+        return result
 
     def _normalise_lines(self) -> list[list[int]]:
         if self.lines is None:
@@ -582,6 +772,20 @@ class Function:
                     f"got {type(instruction).__name__}"
                 )
             self._validate_instruction(index, instruction)
+        if self.handlers:
+            for start, end, target, depth in self.handlers:
+                if not 0 <= start <= end <= len(self.code):
+                    raise BytecodeError(
+                        f"{label}: handler range {start}..{end} is invalid"
+                    )
+                if not 0 <= target < len(self.code):
+                    raise BytecodeError(
+                        f"{label}: handler target {target} is out of range"
+                    )
+                if depth < 0 or depth > self.locals:
+                    raise BytecodeError(
+                        f"{label}: handler depth {depth} is out of range"
+                    )
         if self.lines:
             if len(self.lines) != len(self.code):
                 raise BytecodeError(
@@ -631,8 +835,8 @@ class Function:
                 )
             if kind == "flags" and not 0 <= value <= 3:
                 raise BytecodeError(f"{label}: SLICE flags must be 0..3, got {value}")
-            if kind == "cast" and not 0 <= value <= 6:
-                raise BytecodeError(f"{label}: CAST kind must be 0..6, got {value}")
+            if kind == "cast" and not 0 <= value <= 12:
+                raise BytecodeError(f"{label}: CAST kind must be 0..12, got {value}")
             if kind == "tag" and value < 0:
                 raise BytecodeError(f"{label}: enum tag must be non-negative, got {value}")
             return
@@ -664,6 +868,7 @@ class Function:
             "consts": [dict(const) for const in self.consts],
             "code": [list(instruction) for instruction in self.code],
             "lines": [list(pair) for pair in self.lines],
+            "handlers": [list(entry) for entry in self.handlers],
         }
 
     @classmethod
@@ -682,6 +887,7 @@ class Function:
             consts=data.get("consts") or [],
             code=data.get("code") or [],
             lines=data.get("lines") or [],
+            handlers=data.get("handlers") or [],
         )
 
 
@@ -693,6 +899,7 @@ def make_function(
     code: Iterable[Iterable[Any]],
     lines: Iterable[Iterable[int]],
     locals: int = 0,
+    handlers: Iterable[Iterable[int]] = (),
 ) -> Function:
     """Convenience constructor used by codegen.
 
@@ -707,6 +914,7 @@ def make_function(
         consts=list(consts),
         code=[list(instruction) for instruction in code],
         lines=[list(pair) for pair in lines],
+        handlers=[list(entry) for entry in handlers],
     )
 
 
@@ -791,6 +999,41 @@ def _normalise_enums(enums: Any) -> dict[str, dict[str, Any]]:
     return normalised
 
 
+def _normalise_classes(value: Any) -> dict[str, dict[str, Any]]:
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise BytecodeError("classes must be a mapping")
+    result: dict[str, dict[str, Any]] = {}
+    for name, layout in value.items():
+        if not isinstance(name, str) or not name:
+            raise BytecodeError("class names must be non-empty strings")
+        if not isinstance(layout, Mapping):
+            raise BytecodeError(f"class {name!r}: layout must be a mapping")
+        base = layout.get("base")
+        methods = layout.get("methods") or {}
+        fields = layout.get("fields") or []
+        if base is not None and not isinstance(base, str):
+            raise BytecodeError(f"class {name!r}: base must be a string or null")
+        if not isinstance(methods, Mapping):
+            raise BytecodeError(f"class {name!r}: methods must be a mapping")
+        if not isinstance(fields, list) or not all(
+            isinstance(item, str) for item in fields
+        ):
+            raise BytecodeError(f"class {name!r}: fields must be a list of names")
+        clean_methods: dict[str, str] = {}
+        for method_name, target in methods.items():
+            if not isinstance(method_name, str) or not isinstance(target, str):
+                raise BytecodeError(f"class {name!r}: method names/targets must be strings")
+            clean_methods[method_name] = target
+        result[name] = {
+            "base": base,
+            "fields": list(fields),
+            "methods": clean_methods,
+        }
+    return result
+
+
 @dataclass
 class UnitObject:
     """One compiled module (a unit of the incremental cache)."""
@@ -799,6 +1042,7 @@ class UnitObject:
     functions: list[Function] = field(default_factory=list)
     structs: dict[str, list[str]] = field(default_factory=dict)
     enums: dict[str, dict[str, Any]] = field(default_factory=dict)
+    classes: dict[str, dict[str, Any]] = field(default_factory=dict)
     deps: list[str] = field(default_factory=list)
     interface_json: dict[str, Any] | None = None
     globals: list[dict[str, Any]] = field(default_factory=list)
@@ -822,6 +1066,7 @@ class UnitObject:
         self.functions = functions
         self.structs = _normalise_structs(self.structs)
         self.enums = _normalise_enums(self.enums)
+        self.classes = _normalise_classes(self.classes)
         if self.deps is None:
             self.deps = []
         if not isinstance(self.deps, (list, tuple)):
@@ -907,6 +1152,7 @@ class UnitObject:
             "functions": [function.to_json() for function in self.functions],
             "structs": {name: list(fields) for name, fields in self.structs.items()},
             "enums": enums,
+            "classes": {name: dict(layout) for name, layout in self.classes.items()},
             "deps": list(self.deps),
             "interface": self.interface_json,
             "globals": [dict(entry) for entry in self.globals],
@@ -929,6 +1175,7 @@ class UnitObject:
             ],
             structs=data.get("structs") or {},
             enums=data.get("enums") or {},
+            classes=data.get("classes") or {},
             deps=list(data.get("deps") or []),
             interface_json=interface,
             globals=list(data.get("globals") or []),
@@ -1043,6 +1290,11 @@ def program_bundle(
             for entry in unit.globals
         ],
         "modules": [unit.to_json() for unit in unit_list],
+        "classes": {
+            name: dict(layout)
+            for unit in unit_list
+            for name, layout in unit.classes.items()
+        },
     }
 
 

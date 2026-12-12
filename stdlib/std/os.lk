@@ -1,0 +1,10 @@
+/// Operating-system helpers.
+export fn getenv(name: Str) -> Str { return _env(name) }
+export fn setenv(name: Str, value: Str) -> Void { _setenv(name, value) }
+export fn getcwd() -> Str { return _cwd() }
+export fn chdir(path: Str) -> Void { _chdir(path) }
+export fn listdir(path: Str) -> [Str] { return _fs_listdir(path) }
+export fn exists(path: Str) -> Bool { return _fs_exists(path) }
+export fn mkdir(path: Str) -> Void { _fs_mkdir(path) }
+export fn remove(path: Str) -> Void { _fs_remove(path) }
+export fn args() -> [Str] { return _argv() }

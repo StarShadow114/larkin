@@ -1,0 +1,15 @@
+error[R0012]: 文件操作失败：[Errno 2] No such file or directory: '/nonexistent/larkin-diag-path'
+  --> /root/Larkin/stdlib/std/io.lk:6:23
+  |
+6 |         self.handle = _fs_open(path, mode)
+  |                       ^
+  |
+  = explanation:
+    打开、读取、写入、删除、列目录或切换目录等文件系统操作失败。
+  = help:
+    确认路径存在且进程有权限访问。
+
+stack trace:
+  0  std::io::File::init at /root/Larkin/stdlib/std/io.lk:6:23
+  1  std::io::read_file at /root/Larkin/stdlib/std/io.lk:22:16
+  2  main::main at <file>:4:13

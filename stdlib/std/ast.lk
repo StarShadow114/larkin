@@ -1,0 +1,3 @@
+/// Parse Larkin source and return its AST as JSON.
+export fn dump(source: Str) -> Str { return _ast_dump(source) }
+export fn json(source: Str) -> Str { return _ast_dump(source) }

@@ -1,8 +1,22 @@
-error[E3027]: Unsupported feature
-  --> <file>:4:14
+warning[W0001]: Unused variable `callback`
+  --> <file>:7:5
   |
-4 |     let _r = &x
-  |              ^~
+7 |     let callback = identity
+  |     ^~~~~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    The binding is never read after it is created. It may be a leftover from
+    refactoring, or a value that was meant to be used.
+  = help:
+    Remove the binding, or use it. Prefixing with an underscore silences the
+    warning when the value is intentionally discarded:
+      let _unused = compute()
+
+error[E3027]: Unsupported feature
+  --> <file>:7:20
+  |
+7 |     let callback = identity
+  |                    ^~~~~~~~
   |
   = explanation:
     The construct is not part of the implemented Larkin subset. Examples include
@@ -14,4 +28,4 @@ error[E3027]: Unsupported feature
     Restructure with the supported features: plain generic parameters, static
     trait dispatch through `impl`, and named functions.
 
-aborting due to 1 error(s)
+aborting due to 1 error(s)  1 warning(s)

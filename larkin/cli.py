@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("path", nargs="?", default=".", help="project root or .lk file")
     build.add_argument("--release", action="store_true",
                        help="optimisation level 3")
-    build.add_argument("--target", choices=("vm", "native"),
+    build.add_argument("--target", choices=("vm", "native", "elf"),
                        help="output target override")
 
     run = subparsers.add_parser("run", parents=[common],
@@ -78,8 +78,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("path", nargs="?", default=".", help="project root or .lk file")
     run.add_argument("--release", action="store_true",
                      help="optimisation level 3")
-    run.add_argument("--target", choices=("vm", "native"),
+    run.add_argument("--target", choices=("vm", "native", "elf"),
                      help="output target override")
+    run.add_argument("argv", nargs=argparse.REMAINDER,
+                     help="arguments passed to main(argv)")
 
     check = subparsers.add_parser("check", parents=[common],
                                   help="type-check without generating code")
@@ -115,6 +117,15 @@ def build_parser() -> argparse.ArgumentParser:
     ast_parser = subparsers.add_parser("dump-ast", parents=[common],
                                        help="print the AST of a file as JSON")
     ast_parser.add_argument("file", help=".lk source file")
+
+    lsp = subparsers.add_parser(
+        "lsp", help="run the language server on stdin/stdout (for editors)"
+    )
+    lsp.add_argument(
+        "--stdio",
+        action="store_true",
+        help="communicate over stdin/stdout (the only supported transport)",
+    )
     return parser
 
 
@@ -246,7 +257,13 @@ def _cmd_build(args: argparse.Namespace) -> int:
     if not result.ok or result.bundle is None:
         return 1
     output = build_mod.package_program(result.bundle, config, __version__)
-    kind = "executable" if config.compiler.target == "native" else "bytecode bundle"
+    kind = (
+        "ELF executable"
+        if config.compiler.target == "elf"
+        else "executable"
+        if config.compiler.target == "native"
+        else "bytecode bundle"
+    )
     print(f"built {output} ({kind}, target={config.compiler.target})")
     return 0
 
@@ -278,7 +295,16 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 1
     if not result.ok or result.bundle is None:
         return 1
-    return build_mod.run_program(result.bundle, bag, i18n)
+    program_args = list(getattr(args, "argv", []) or [])
+    if program_args and program_args[0] == "--":
+        program_args = program_args[1:]
+    return build_mod.run_program(result.bundle, bag, i18n, argv=program_args)
+
+
+def _cmd_lsp(args: argparse.Namespace) -> int:
+    from .lsp import main as lsp_main
+
+    return lsp_main([])
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
@@ -488,6 +514,7 @@ _COMMANDS = {
     "build": _cmd_build,
     "run": _cmd_run,
     "check": _cmd_check,
+    "lsp": _cmd_lsp,
     "fmt": _cmd_fmt,
     "test": _cmd_test,
     "new": _cmd_new,

@@ -1,0 +1,10 @@
+/// Arbitrary-precision Long integers and explicit conversions.
+fn main() -> Void {
+    let a: Long = 12345678901234567890L
+    let b: Long = 10000000000000000000L
+    println(str(a + b))
+    println(str(a * 2L))
+    println(str(a / 3L))
+    let small = 42 as Long
+    println(str(small as Int))
+}

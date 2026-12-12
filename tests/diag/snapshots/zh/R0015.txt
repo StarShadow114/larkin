@@ -1,0 +1,14 @@
+error[R0015]: Base64 解码失败：Incorrect padding
+  --> /root/Larkin/stdlib/std/base64.lk:3:45
+  |
+3 | export fn decode(text: Str) -> Str { return _base64_decode(text) }
+  |                                             ^
+  |
+  = explanation:
+    输入文本不是合法的 Base64 编码，无法解码为 UTF-8 文本，请检查输入或先做校验。
+  = help:
+    使用 `base64::encode` 生成的文本，或先校验输入。
+
+stack trace:
+  0  std::base64::decode at /root/Larkin/stdlib/std/base64.lk:3:45
+  1  main::main at <file>:4:13

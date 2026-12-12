@@ -1,0 +1,14 @@
+error[R0009]: Long value does not fit in Int
+  --> <file>:4:22
+  |
+4 |     let small: Int = huge as Int
+  |                      ^
+  |
+  = explanation:
+    An explicit `as Int` cast was applied to a `Long` value outside the signed
+    64-bit range.
+  = help:
+    Keep the value as `Long` or narrow it explicitly after checking its range.
+
+stack trace:
+  0  main::main at <file>:4:22

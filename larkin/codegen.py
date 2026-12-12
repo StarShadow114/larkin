@@ -59,6 +59,25 @@ _UNARY_OPS = {
     "~": bytecode.OP_BITNOT,
 }
 
+_LONG_UNARY_OPS = {
+    "-": bytecode.OP_LNEG,
+    "~": bytecode.OP_LBITNOT,
+}
+
+_LONG_BINARY_OPS = {
+    "+": bytecode.OP_LADD,
+    "-": bytecode.OP_LSUB,
+    "*": bytecode.OP_LMUL,
+    "/": bytecode.OP_LDIV,
+    "%": bytecode.OP_LMOD,
+    "**": bytecode.OP_LPOW,
+    "&": bytecode.OP_LBITAND,
+    "|": bytecode.OP_LBITOR,
+    "^": bytecode.OP_LBITXOR,
+    "<<": bytecode.OP_LSHL,
+    ">>": bytecode.OP_LSHR,
+}
+
 _CAST_CODES = {
     "int_float": 0,
     "float_int": 1,
@@ -67,6 +86,12 @@ _CAST_CODES = {
     "int_int": 4,
     "float_float": 5,
     "subtype": 6,
+    "long_int": 7,
+    "int_long": 8,
+    "long_long": 9,
+    "float_long": 10,
+    "long_float": 11,
+    "newtype": 12,
 }
 
 _PLATFORM_TARGET = (
@@ -107,7 +132,9 @@ def _const_tag(value: Any) -> str:
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):
-        return "int"
+        if bytecode.MIN_I64 <= value <= bytecode.MAX_I64:
+            return "int"
+        return "long"
     if isinstance(value, float):
         return "float"
     if isinstance(value, str):
@@ -143,6 +170,7 @@ class _FunctionCompiler:
         self._current_span: Span = decl.span
         self.loop_stack: list[dict[str, Any]] = []
         self._pattern_fail_jumps: list[int] = []
+        self.function_handlers: list[list[int]] = []
 
     # -- symbol handling ----------------------------------------------
     def push_scope(self) -> None:
@@ -249,6 +277,7 @@ class _FunctionCompiler:
             consts=self.consts,
             code=self.code,
             lines=self.lines,
+            handlers=self.function_handlers,
         )
 
     # -- blocks / statements -------------------------------------------
@@ -295,6 +324,9 @@ class _FunctionCompiler:
     def _gen_IntLit(self, node: ast.IntLit) -> None:
         self.push_const(int(node.value), "int")
 
+    def _gen_LongLit(self, node: ast.LongLit) -> None:
+        self.push_const(int(node.value), "long")
+
     def _gen_FloatLit(self, node: ast.FloatLit) -> None:
         self.push_const(float(node.value), "float")
 
@@ -313,12 +345,19 @@ class _FunctionCompiler:
     def _gen_StrLit(self, node: ast.StrLit) -> None:
         self.push_const(str(node.value), "str")
 
+    def _gen_SuperExpr(self, node: ast.SuperExpr) -> None:
+        self.emit(bytecode.OP_LOAD_LOCAL, self.lookup("self"), pops=0, pushes=1,
+                  span=node.span)
+
     def _gen_NilLit(self, node: ast.NilLit) -> None:
         self.emit(bytecode.OP_NIL, span=node.span)
 
     # names ------------------------------------------------------------
     def _gen_Var(self, node: ast.Var) -> None:
         kind = getattr(node, "binding_kind", "local")
+        if kind == "error_kind":
+            self.push_const(str(getattr(node, "error_kind", "E")), "str")
+            return
         if kind == "local":
             self.emit(bytecode.OP_LOAD_LOCAL, self.lookup(node.name), span=node.span)
             return
@@ -404,12 +443,44 @@ class _FunctionCompiler:
             target = getattr(node, "mono_key", None) or getattr(
                 node, "target_name", None
             )
+            if getattr(node, "virtual_method", False):
+                method_name = getattr(node, "method_name", None)
+                if not method_name:
+                    raise CodegenError(f"missing virtual method name at {node.span}")
+                self.emit(
+                    bytecode.OP_CALL_METHOD, method_name, len(node.args),
+                    pops=len(node.args) + 1, pushes=1, span=node.span,
+                )
+                return
             if not target:
                 raise CodegenError(f"unresolved method at {node.span}")
             self.emit(
                 bytecode.OP_CALL, target, len(node.args) + 1,
                 pops=len(node.args) + 1, pushes=1, span=node.span,
             )
+            return
+        if kind == "newtype":
+            for arg in node.args:
+                self.compile_expr(arg)
+            return
+        if kind == "construct":
+            class_name = getattr(node, "class_name", None)
+            if not class_name:
+                raise CodegenError(f"unresolved class construction at {node.span}")
+            self.emit(
+                bytecode.OP_NEW_CLASS, class_name,
+                pops=0, pushes=1, span=node.span,
+            )
+            init_target = getattr(node, "init_target", "") or ""
+            if init_target:
+                self.emit(bytecode.OP_DUP, pops=1, pushes=2, span=node.span)
+                for arg in node.args:
+                    self.compile_expr(arg)
+                self.emit(
+                    bytecode.OP_CALL, init_target, len(node.args) + 1,
+                    pops=len(node.args) + 1, pushes=1, span=node.span,
+                )
+                self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
             return
         if kind == "builtin":
             name = getattr(node, "target_name", None) or "?"
@@ -478,7 +549,151 @@ class _FunctionCompiler:
             pops=len(node.args), pushes=1, span=node.span,
         )
 
+    def _gen_RaiseExpr(self, node: ast.RaiseExpr) -> None:
+        self.compile_expr(node.error)
+        self.emit(bytecode.OP_RAISE, pops=1, pushes=0, span=node.span)
+        # Unreachable, but the enclosing block still expects a value.
+        self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
+
+    def _gen_TryExpr(self, node: ast.TryExpr) -> None:
+        entry_depth = self.depth
+        result_slot = self.new_temp()
+        body_start = len(self.code)
+        self.compile_block(node.body)
+        self.emit(
+            bytecode.OP_STORE_LOCAL, result_slot, pops=1, pushes=0,
+            span=node.span,
+        )
+        body_end = len(self.code)
+        normal_jumps: list[int] = [self.emit_jump_placeholder(bytecode.OP_JUMP)]
+
+        dispatch_start = len(self.code)
+        self.depth = entry_depth + 1
+        fail_jumps: list[int] = []
+        for handler in node.handlers:
+            self.depth = entry_depth + 1
+            pattern = handler.pattern
+            if pattern.kind is not None:
+                self.emit(bytecode.OP_DUP, pops=1, pushes=2, span=pattern.span)
+                self.emit(bytecode.OP_ERROR_KIND, pops=1, pushes=1,
+                          span=pattern.span)
+                self.push_const(pattern.kind, "str")
+                self.emit(bytecode.OP_EQ, pops=2, pushes=1, span=pattern.span)
+                fail_jumps.append(
+                    self.emit_jump_placeholder(bytecode.OP_JUMP_IF_FALSE)
+                )
+            if pattern.code is not None:
+                self.emit(bytecode.OP_DUP, pops=1, pushes=2, span=pattern.span)
+                self.emit(bytecode.OP_ERROR_CODE, pops=1, pushes=1,
+                          span=pattern.span)
+                if isinstance(pattern.code, ast.IntLit):
+                    self.push_const(int(pattern.code.value), "int")
+                elif isinstance(pattern.code, ast.StrLit):
+                    self.push_const(str(pattern.code.value), "str")
+                else:  # pragma: no cover - checker restricts patterns
+                    raise CodegenError("non-literal error code pattern")
+                self.emit(bytecode.OP_EQ, pops=2, pushes=1, span=pattern.span)
+                fail_jumps.append(
+                    self.emit_jump_placeholder(bytecode.OP_JUMP_IF_FALSE)
+                )
+            if pattern.name is not None:
+                slot = self.declare(pattern.name)
+                self.emit(bytecode.OP_STORE_LOCAL, slot, pops=1, pushes=0,
+                          span=pattern.span)
+            else:
+                self.emit(bytecode.OP_POP, pops=1, pushes=0, span=pattern.span)
+            self.compile_block(handler.body)
+            self.emit(bytecode.OP_STORE_LOCAL, result_slot, pops=1, pushes=0,
+                      span=handler.span)
+            normal_jumps.append(self.emit_jump_placeholder(bytecode.OP_JUMP))
+            target = len(self.code)
+            for jump in fail_jumps:
+                self.patch_to(jump, target)
+            fail_jumps = []
+        # Unmatched error remains on the stack here.
+        self.depth = entry_depth + 1
+        if node.finally_body is not None:
+            error_slot = self.new_temp()
+            self.emit(bytecode.OP_STORE_LOCAL, error_slot, pops=1, pushes=0,
+                      span=node.span)
+            raise_jump = self.emit_jump_placeholder(bytecode.OP_JUMP)
+        else:
+            self.emit(bytecode.OP_RAISE, pops=1, pushes=0, span=node.span)
+            error_slot = -1
+            raise_jump = -1
+        dispatch_end = len(self.code)
+
+        finally_normal = len(self.code)
+        if node.finally_body is not None:
+            self.compile_block(node.finally_body)
+            self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.finally_body.span)
+        self.emit(bytecode.OP_LOAD_LOCAL, result_slot, pops=0, pushes=1,
+                  span=node.span)
+        end_jump = self.emit_jump_placeholder(bytecode.OP_JUMP)
+
+        if node.finally_body is not None:
+            finally_raise = len(self.code)
+            self.compile_block(node.finally_body)
+            self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.finally_body.span)
+            self.emit(bytecode.OP_LOAD_LOCAL, error_slot, pops=0, pushes=1,
+                      span=node.span)
+            self.emit(bytecode.OP_RAISE, pops=1, pushes=0, span=node.span)
+            self.patch_to(raise_jump, finally_raise)
+            self.function_handlers.append(
+                [body_start, body_end, dispatch_start, entry_depth]
+            )
+            self.function_handlers.append(
+                [dispatch_start, dispatch_end, finally_raise, entry_depth]
+            )
+        else:
+            self.function_handlers.append(
+                [body_start, body_end, dispatch_start, entry_depth]
+            )
+        end = len(self.code)
+        for jump in normal_jumps:
+            self.patch_to(jump, finally_normal)
+        self.patch_to(end_jump, end)
+        self.depth = entry_depth + 1
+
+    def _gen_WithExpr(self, node: ast.WithExpr) -> None:
+        # Lower managers inside-out.  Exceptions in the body are not yet routed
+        # through ``exit`` in the first v0.2 increment; enter/exit still run on
+        # the normal path (tracked in PROJECT_LOG.md).
+        manager_slots: list[int] = []
+        for binding in node.managers:
+            self.compile_expr(binding.manager)
+            slot = self.new_temp()
+            self.emit(bytecode.OP_STORE_LOCAL, slot, pops=1, pushes=0,
+                      span=binding.span)
+            manager_slots.append(slot)
+            self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1,
+                      span=binding.span)
+            self.emit(
+                bytecode.OP_CALL, "builtin::__with_enter", 1,
+                pops=1, pushes=1, span=binding.span,
+            )
+            if binding.name is not None:
+                name_slot = self.declare(binding.name)
+                self.emit(bytecode.OP_STORE_LOCAL, name_slot, pops=1, pushes=0,
+                          span=binding.span)
+            else:
+                self.emit(bytecode.OP_POP, pops=1, pushes=0, span=binding.span)
+        self.compile_block(node.body)
+        for slot in reversed(manager_slots):
+            self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1,
+                      span=node.span)
+            self.emit(
+                bytecode.OP_CALL, "builtin::__with_exit", 1,
+                pops=1, pushes=1, span=node.span,
+            )
+            self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
+
     def _gen_FieldAccess(self, node: ast.FieldAccess) -> None:
+        error_field = getattr(node, "error_field", None)
+        if error_field is not None:
+            self.compile_expr(node.obj)
+            self.emit(bytecode.OP_ERROR_FIELD, error_field, pops=1, pushes=1, span=node.span)
+            return
         if getattr(node, "method_name", None) is not None:
             raise CodegenError(
                 f"method reference used as a value at {node.span} (unsupported)"
@@ -514,7 +729,37 @@ class _FunctionCompiler:
 
     # operators --------------------------------------------------------
     def _gen_Unary(self, node: ast.Unary) -> None:
-        opcode = _UNARY_OPS.get(node.op)
+        if node.op == "&":
+            target = node.operand
+            if isinstance(target, ast.Var):
+                if getattr(target, "binding_kind", "local") == "global":
+                    self.emit(
+                        bytecode.OP_ADDR_GLOBAL,
+                        getattr(target, "global_name", target.name),
+                        pops=0, pushes=1, span=node.span,
+                    )
+                else:
+                    self.emit(
+                        bytecode.OP_ADDR_LOCAL, self.lookup(target.name),
+                        pops=0, pushes=1, span=node.span,
+                    )
+                return
+            raise CodegenError(
+                f"address-of is only supported for variables at {node.span}"
+            )
+        if node.op == "*":
+            self.compile_expr(node.operand)
+            self.emit(bytecode.OP_LOAD_PTR, pops=1, pushes=1, span=node.span)
+            return
+        operand_type = getattr(node.operand, "type", None)
+        is_long = isinstance(operand_type, typesys.PrimType) and (
+            operand_type.name == "Long"
+        )
+        opcode = (
+            _LONG_UNARY_OPS.get(node.op)
+            if is_long and node.op in _LONG_UNARY_OPS
+            else _UNARY_OPS.get(node.op)
+        )
         if opcode is None:
             raise CodegenError(f"unsupported unary operator `{node.op}` at {node.span}")
         self.compile_expr(node.operand)
@@ -545,7 +790,12 @@ class _FunctionCompiler:
             self.patch(end)
             self.depth = base + 1
             return
-        opcode = _BINARY_OPS.get(node.op)
+        node_type = getattr(node, "type", None)
+        is_long = isinstance(node_type, typesys.PrimType) and (
+            node_type.name == "Long"
+        )
+        long_code = _LONG_BINARY_OPS.get(node.op) if is_long else None
+        opcode = long_code if long_code is not None else _BINARY_OPS.get(node.op)
         if opcode is None:
             raise CodegenError(
                 f"unsupported binary operator `{node.op}` at {node.span}"
@@ -588,6 +838,23 @@ class _FunctionCompiler:
                                f"{node.span}")
         # Evaluate the lvalue components exactly once, then compute
         # old <op> value and store the result.
+        if isinstance(target, ast.Unary) and target.op == "*":
+            self.compile_expr(target.operand)
+            ptr_slot = self.new_temp()
+            result_slot = self.new_temp()
+            self.emit(bytecode.OP_STORE_LOCAL, ptr_slot, pops=1, pushes=0,
+                      span=node.span)
+            self.emit(bytecode.OP_LOAD_LOCAL, ptr_slot, span=node.span)
+            self.emit(bytecode.OP_LOAD_PTR, pops=1, pushes=1, span=node.span)
+            self.compile_expr(node.value)
+            self.emit(opcode, pops=2, pushes=1, span=node.span)
+            self.emit(bytecode.OP_STORE_LOCAL, result_slot, pops=1, pushes=0,
+                      span=node.span)
+            self.emit(bytecode.OP_LOAD_LOCAL, ptr_slot, span=node.span)
+            self.emit(bytecode.OP_LOAD_LOCAL, result_slot, span=node.span)
+            self.emit(bytecode.OP_STORE_PTR, pops=2, pushes=0, span=node.span)
+            self.emit(bytecode.OP_LOAD_LOCAL, result_slot, span=node.span)
+            return
         if isinstance(target, ast.Var):
             if getattr(target, "binding_kind", "local") == "global":
                 global_name = getattr(target, "global_name", target.name)
@@ -680,6 +947,17 @@ class _FunctionCompiler:
                 )
             return
         temp = self.new_temp()
+        if isinstance(target, ast.Unary) and target.op == "*":
+            self.compile_expr(target.operand)
+            ptr_slot = self.new_temp()
+            self.emit(bytecode.OP_STORE_LOCAL, ptr_slot, pops=1, pushes=0, span=span)
+            self.compile_expr(value)
+            self.emit(bytecode.OP_STORE_LOCAL, temp, pops=1, pushes=0, span=span)
+            self.emit(bytecode.OP_LOAD_LOCAL, ptr_slot, span=span)
+            self.emit(bytecode.OP_LOAD_LOCAL, temp, span=span)
+            self.emit(bytecode.OP_STORE_PTR, pops=2, pushes=0, span=span)
+            self.emit(bytecode.OP_LOAD_LOCAL, temp, span=span)
+            return
         if isinstance(target, ast.Index):
             self.compile_expr(target.obj)
             obj_slot = self.new_temp()
@@ -1012,6 +1290,7 @@ class ModuleCompiler:
         self.functions: list[Any] = []
         self.structs: dict[str, list[str]] = {}
         self.enums: dict[str, dict[str, Any]] = {}
+        self.classes: dict[str, dict[str, Any]] = {}
         self.global_meta: dict[str, dict[str, Any]] = {}
         self.global_order: list[str] = []
         self._collect_layouts()
@@ -1039,6 +1318,31 @@ class ModuleCompiler:
                         "payload": len(variant.payload),
                     }
                 self.enums[name] = {"variants": variants}
+        for decl in self.module.decls:
+            if isinstance(decl, ast.ClassDecl):
+                name = _decl_name(self.module_path, decl)
+                fields = list(getattr(decl, "field_names", None) or [
+                    f.name for f in decl.fields
+                ])
+                methods: dict[str, str] = {}
+                for method in decl.methods:
+                    target = getattr(method, "qualified_name", None) or (
+                        f"{name}::{method.name}"
+                    )
+                    methods[method.name] = target
+                base = getattr(decl, "base", None)
+                base_name: str | None = None
+                if base is not None:
+                    base_name = getattr(base, "resolved_type", None)
+                    if isinstance(base_name, typesys.NamedType):
+                        base_name = base_name.name
+                    else:
+                        base_name = _type_expr_name(base)
+                self.classes[name] = {
+                    "base": base_name,
+                    "fields": fields,
+                    "methods": methods,
+                }
         # Dependencies' layouts are needed by the linker/VM registry.
         for module_name, iface in self.dep_interfaces.items():
             for name, sig in getattr(iface, "structs", {}).items():
@@ -1047,6 +1351,25 @@ class ModuleCompiler:
             for name, sig in getattr(iface, "enums", {}).items():
                 qualified = name if "::" in name else _qualify(module_name, name)
                 self.enums.setdefault(qualified, _enum_layout(sig))
+            for name, sig in getattr(iface, "classes", {}).items():
+                qualified = name if "::" in name else _qualify(module_name, name)
+                method_map: dict[str, str] = {}
+                for method in getattr(sig, "methods", ()):
+                    receiver = getattr(method, "receiver_type", None)
+                    owner = (
+                        receiver.name
+                        if isinstance(receiver, typesys.NamedType)
+                        else qualified
+                    )
+                    method_map[method.name] = f"{owner}::{method.name}"
+                self.classes.setdefault(
+                    qualified,
+                    {
+                        "base": getattr(sig, "base", None),
+                        "fields": list(sig.field_names),
+                        "methods": method_map,
+                    },
+                )
 
     def _collect_globals(self) -> None:
         for decl in self.module.decls:
@@ -1120,6 +1443,12 @@ class ModuleCompiler:
             if isinstance(decl, ast.FnDecl):
                 name = _decl_name(self.module_path, decl)
                 self._compile_function(decl, name)
+            elif isinstance(decl, ast.ClassDecl):
+                for method in decl.methods:
+                    name = getattr(method, "qualified_name", None) or (
+                        f"{self.module_path}::{decl.name}::{method.name}"
+                    )
+                    self._compile_function(method, name)
             elif isinstance(decl, ast.ImplDecl):
                 for method in decl.methods:
                     name = getattr(method, "qualified_name", None) or (
@@ -1146,6 +1475,7 @@ class ModuleCompiler:
                 functions=self.functions,
                 structs=self.structs,
                 enums=self.enums,
+                classes=self.classes,
                 deps=self.deps,
                 interface_json=interface_json,
                 globals=self.global_meta.values(),

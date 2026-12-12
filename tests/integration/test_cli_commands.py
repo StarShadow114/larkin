@@ -35,7 +35,7 @@ class CommandBasicsTests(unittest.TestCase):
     def test_version(self) -> None:
         result = run_cli("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("larkin 0.1.0", result.stdout)
+        self.assertIn("larkin 0.2.0", result.stdout)
 
     def test_help(self) -> None:
         result = run_cli("--help")

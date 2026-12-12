@@ -61,14 +61,14 @@ __all__ = [
 
 CONFIG_FILENAME = "project.yml"
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.1.0"
+DEFAULT_VERSION = "0.2.0"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"
 DEFAULT_TEST_PATTERN = "*_test.lk"
 
 SUPPORTED_LANGS: tuple[str, ...] = ("en", "zh")
-SUPPORTED_TARGETS: tuple[str, ...] = ("vm", "native")
+SUPPORTED_TARGETS: tuple[str, ...] = ("vm", "native", "elf")
 
 _MIN_OPTIMIZATION = 0
 _MAX_OPTIMIZATION = 3
@@ -497,7 +497,7 @@ class _ConfigValidator:
                 "compiler.target",
                 path="compiler.target",
                 value=target,
-                expected="`vm` or `native`",
+                expected="`vm`, `native` or `elf`",
             )
             target = "vm"
         return CompilerOptions(

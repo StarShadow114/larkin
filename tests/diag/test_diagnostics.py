@@ -64,6 +64,15 @@ UNREACHABLE: dict[str, str] = {
         "E0503 (`not exported by module`) at the import site, so E2013 is no "
         "longer emitted by v0.1. Reserved."
     ),
+    "R0010": (
+        "dead pointer dereference: v0.2 managed pointers keep their storage "
+        "alive, so a dangling pointer cannot be constructed from safe Larkin "
+        "code; the diagnostic is reserved for the future raw-memory API."
+    ),
+    "R0011": (
+        "invalid memory-block access: the memory-block API (mem_alloc and "
+        "friends) is not implemented in v0.2. Reserved."
+    ),
     "E5001": (
         "module not found: import resolution reports E0502 (`module not found`) "
         "in v0.1. E5001 remains only for unreadable source files (OS errors), "
@@ -102,7 +111,12 @@ UNREACHABLE: dict[str, str] = {
 #: Codes for which the target diagnostic is not the first rendered block.
 #: Each entry must explain why: a prerequisite diagnostic from an earlier
 #: compiler phase can legitimately sort before the target one.
-FIRST_LINE_EXCEPTIONS: dict[str, str] = {}
+FIRST_LINE_EXCEPTIONS: dict[str, str] = {
+    "E3027": (
+        "the generic-function-value case also leaves an unused local, so the "
+        "W0001 warning sorts before the target E3027 diagnostic."
+    ),
+}
 
 #: Codes whose span has no readable source (no excerpt, no ``-->``/caret).
 SOURCE_LESS_CODES: dict[str, str] = {

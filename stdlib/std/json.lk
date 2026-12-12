@@ -1,0 +1,9 @@
+/// Dynamic JSON values. Parsed values are opaque `Any` values queried with
+/// the helper functions below; `stringify` accepts any JSON-compatible value.
+export fn parse(text: Str) -> Any { return _json_parse(text) }
+export fn stringify(value: Any) -> Str { return _json_stringify(value) }
+export fn get(value: Any, key: Str) -> Any { return _json_get(value, key) }
+export fn array_len(value: Any) -> Int { return _json_array_len(value) }
+export fn array_get(value: Any, index: Int) -> Any { return _json_array_get(value, index) }
+export fn as_str(value: Any) -> Str { return str(value) }
+export fn as_int(value: Any) -> Int { return int(value) }

@@ -123,3 +123,23 @@ Pointers/references and a borrow checker (E4xxx reserved), lambdas/closures,
 dynamic traits (`dyn Trait`), trait bounds/`where`, program argv, multi-line flow
 YAML, machine-code native backend (`native` is a self-contained zipapp), and
 true run-time lazy compilation of function bodies/imports (see FAQ §14).
+
+
+## Phase 3 — v0.2 application language
+
+Implemented: `try`/`except`/`finally`, `raise`, `CustomError(E|W|R, code,
+message)`, `with` (desugared to `try`/`finally` over `enter`/`exit`), `class`
+with fields, inheritance, virtual dispatch, `init` and `super`, `Long`
+arbitrary-precision integers, `type` aliases and `newtype`, safe managed
+pointers (`&T`, `&x`, `*p`, `*p = ...`), standard library (`std::io`, `std::os`,
+`std::sys`, `std::json`, `std::base64`, `std::ast`, `std::network`,
+`std::crawler`), file I/O, `main(argv: [Str])`, executable shebang scripts,
+`#![...]` inner attributes and declarative token macros, `larkin lsp` with a
+LazyVim extension, and an `elf` build target produced by `cc` around an
+embedded zipapp payload.
+
+Verification: unit 481 tests, integration 93 tests, examples 21/21, messages and
+docs checks. Known gaps documented in `docs/en/v0.2.md` and `docs/zh/v0.2.md`:
+memory-block APIs, generic classes, multiple inheritance/dyn traits/closures,
+cross-module LSP definition, and the ELF launcher's dependency on system
+`python3`.

@@ -150,7 +150,7 @@ class ConstantTests(unittest.TestCase):
         self.assertEqual(bc.OP_HALT, 0)
         self.assertEqual(bc.OP_CONST, 1)
         self.assertEqual(bc.OP_JUMP_IF_NOT_NIL, 51)
-        self.assertEqual(len(bc.OPCODE_NAMES), 55)
+        self.assertEqual(len(bc.OPCODE_NAMES), 78)
         self.assertEqual(bc.opcode_name(bc.OP_ADD), "ADD")
         self.assertEqual(bc.OPCODE_NAMES[bc.OP_ITER_NEXT], "ITER_NEXT")
         with self.assertRaises(BytecodeError):

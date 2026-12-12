@@ -1,0 +1,31 @@
+/// User classes: fields, methods, inheritance, virtual dispatch and super.
+class Animal {
+    let name: Str
+    mut energy: Int
+
+    fn init(name: Str) -> Void {
+        self.name = name
+        self.energy = 100
+    }
+
+    fn speak(self) -> Str { return "..." }
+    fn describe(self) -> Str {
+        return self.name + " says " + self.speak()
+    }
+}
+
+class Dog(Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+        self.energy = 120
+    }
+    fn speak(self) -> Str { return "woof" }
+}
+
+fn main() -> Void {
+    let animal = Animal("cat")
+    let dog = Dog("rex")
+    println(animal.describe())
+    println(dog.describe())
+    println(str(dog.energy))
+}

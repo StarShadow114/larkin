@@ -1,0 +1,27 @@
+/// Standard library: json, base64, ast and file I/O.
+import std::io
+
+import std::json
+
+import std::base64
+
+import std::ast
+
+import std::os
+
+fn main() -> Void {
+    let documents = json::parse("[1, 2, 3]")
+    println(str(json::array_len(documents)))
+    println(str(json::array_get(documents, 1)))
+
+    let encoded = base64::encode("larkin")
+    println(encoded)
+    println(base64::decode(encoded))
+
+    let tree = ast::dump("fn answer() -> Int { return 42 }")
+    println(str(len(tree) > 0))
+
+    io::write_file("/tmp/larkin-example.txt", "file io works")
+    println(io::read_file("/tmp/larkin-example.txt"))
+    os::remove("/tmp/larkin-example.txt")
+}
