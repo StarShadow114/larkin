@@ -1,0 +1,22 @@
+/// Managed memory blocks and pointers to class fields.
+class Box {
+    mut value: Int
+    fn init(value: Int) -> Void { self.value = value }
+}
+
+fn main() -> Void {
+    let block = mem_alloc(4)
+    println(str(mem_len(block)))
+    mem_write(block, 0, 65)
+    mem_write(block, 3, 255)
+    println(str(mem_read(block, 0)))
+    println(str(mem_read(block, 3)))
+    * block = 66
+    println(str(mem_read(block, 0)))
+    mem_free(block)
+
+    let box = Box(10)
+    let pointer: &Int = &box.value
+    * pointer = 42
+    println(str(box.value))
+}

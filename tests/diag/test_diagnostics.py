@@ -69,10 +69,6 @@ UNREACHABLE: dict[str, str] = {
         "alive, so a dangling pointer cannot be constructed from safe Larkin "
         "code; the diagnostic is reserved for the future raw-memory API."
     ),
-    "R0011": (
-        "invalid memory-block access: the memory-block API (mem_alloc and "
-        "friends) is not implemented in v0.2. Reserved."
-    ),
     "E5001": (
         "module not found: import resolution reports E0502 (`module not found`) "
         "in v0.1. E5001 remains only for unreadable source files (OS errors), "

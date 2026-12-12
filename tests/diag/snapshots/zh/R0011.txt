@@ -1,0 +1,13 @@
+error[R0011]: 无效的内存块访问
+  --> <file>:5:17
+  |
+5 |     println(str(mem_read(block, 0)))
+  |                 ^
+  |
+  = explanation:
+    对已释放的内存块读写，或偏移超出块长度，运行时拒绝该访问以避免越界。
+  = help:
+    读写前用 `mem_len` 检查长度，不要使用已释放的块。
+
+stack trace:
+  0  main::main at <file>:5:17

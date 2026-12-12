@@ -744,8 +744,20 @@ class _FunctionCompiler:
                         pops=0, pushes=1, span=node.span,
                     )
                 return
+            if isinstance(target, ast.FieldAccess):
+                index = getattr(target, "field_index", None)
+                if index is None:
+                    raise CodegenError(
+                        f"address-of unresolved field at {node.span}"
+                    )
+                self.compile_expr(target.obj)
+                self.emit(
+                    bytecode.OP_ADDR_FIELD, index,
+                    pops=1, pushes=1, span=node.span,
+                )
+                return
             raise CodegenError(
-                f"address-of is only supported for variables at {node.span}"
+                f"address-of is only supported for variables and fields at {node.span}"
             )
         if node.op == "*":
             self.compile_expr(node.operand)

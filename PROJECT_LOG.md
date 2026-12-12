@@ -139,7 +139,10 @@ LazyVim extension, and an `elf` build target produced by `cc` around an
 embedded zipapp payload.
 
 Verification: unit 481 tests, integration 93 tests, examples 21/21, messages and
-docs checks. Known gaps documented in `docs/en/v0.2.md` and `docs/zh/v0.2.md`:
-memory-block APIs, generic classes, multiple inheritance/dyn traits/closures,
-cross-module LSP definition, and the ELF launcher's dependency on system
-`python3`.
+docs checks. Follow-up in the same phase added the managed memory-block API (`mem_alloc`,
+`mem_read`, `mem_write`, `mem_len`, `mem_free`), pointers to class fields
+(`&obj.field`) and the `memory` example; `R0011` is now reachable and
+snapshotted, while `R0010` remains reserved for raw memory. Remaining gaps are
+documented in `docs/en/v0.2.md` and `docs/zh/v0.2.md`: generic classes, multiple
+inheritance/dyn traits/closures, cross-module LSP definition, and the ELF
+launcher's dependency on system `python3`.

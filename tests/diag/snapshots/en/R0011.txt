@@ -1,0 +1,14 @@
+error[R0011]: Invalid memory block access
+  --> <file>:5:17
+  |
+5 |     println(str(mem_read(block, 0)))
+  |                 ^
+  |
+  = explanation:
+    A memory-block operation used a freed block or an out-of-bounds offset;
+    the VM rejects the access instead of reading or writing invalid memory.
+  = help:
+    Check `mem_len` before reading or writing, and never use a freed block.
+
+stack trace:
+  0  main::main at <file>:5:17

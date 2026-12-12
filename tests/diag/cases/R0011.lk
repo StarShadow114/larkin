@@ -1,0 +1,6 @@
+// @mode: run
+fn main() -> Void {
+    let block = mem_alloc(4)
+    mem_free(block)
+    println(str(mem_read(block, 0)))
+}

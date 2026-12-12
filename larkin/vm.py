@@ -34,6 +34,7 @@ from typing import Any, Mapping, Sequence
 from .bytecode import (
     BUILTIN_ARITIES,
     BUILTIN_PREFIX,
+    OP_ADDR_FIELD,
     OP_ADDR_GLOBAL,
     OP_ADDR_LOCAL,
     OP_ADD,
@@ -207,11 +208,17 @@ class ClassVal:
 
 @dataclass
 class PtrVal:
-    """A safe managed pointer to a local slot or a module global."""
+    """A safe managed pointer.
 
-    kind: str  # "local" | "global"
+    ``kind`` is ``local``, ``global``, ``field`` or ``block``.  Memory-block
+    pointers own a byte array; ``freed`` tracks explicit ``mem_free`` calls.
+    """
+
+    kind: str  # "local" | "global" | "field" | "block"
     owner: Any
     key: Any
+    block: Any = None
+    freed: bool = False
 
 
 @dataclass
@@ -1660,14 +1667,31 @@ class VM:
                     stack.append(PtrVal("local", frame, instruction[1]))
                 elif op == OP_ADDR_GLOBAL:
                     stack.append(PtrVal("global", self.globals, instruction[1]))
+                elif op == OP_ADDR_FIELD:
+                    obj = self._pop(frame)
+                    if not isinstance(obj, (ClassVal, StructVal)):
+                        raise _data_type_error("address of field", obj)
+                    index_value = instruction[1]
+                    if not 0 <= index_value < len(obj.fields):
+                        raise _bounds_error(index_value, len(obj.fields))
+                    stack.append(PtrVal("field", obj, index_value))
                 elif op == OP_LOAD_PTR:
                     pointer = self._pop(frame)
                     if not isinstance(pointer, PtrVal):
                         raise _data_type_error("dereference", pointer)
                     if pointer.kind == "local":
                         stack.append(pointer.owner.locals[pointer.key])
-                    else:
+                    elif pointer.kind == "global":
                         stack.append(pointer.owner.get(pointer.key, NIL))
+                    elif pointer.kind == "field":
+                        stack.append(pointer.owner.fields[pointer.key])
+                    else:
+                        block = self._memory_block(pointer)
+                        if not block:
+                            raise LarkinRuntimeError(
+                                "R0011", {"msg": "dereference of an empty block"}
+                            )
+                        stack.append(block[0])
                 elif op == OP_STORE_PTR:
                     value = self._pop(frame)
                     pointer = self._pop(frame)
@@ -1675,8 +1699,21 @@ class VM:
                         raise _data_type_error("dereference assignment", pointer, value)
                     if pointer.kind == "local":
                         pointer.owner.locals[pointer.key] = value
-                    else:
+                    elif pointer.kind == "global":
                         pointer.owner[pointer.key] = value
+                    elif pointer.kind == "field":
+                        pointer.owner.fields[pointer.key] = value
+                    else:
+                        block = self._memory_block(pointer)
+                        if not block:
+                            raise LarkinRuntimeError(
+                                "R0011", {"msg": "write to an empty block"}
+                            )
+                        if type(value) is not int or not 0 <= value <= 255:
+                            raise LarkinRuntimeError(
+                                "R0008", {"msg": "memory values must be bytes"}
+                            )
+                        block[0] = value
                 elif op == OP_NEW_CLASS:
                     class_name = instruction[1]
                     layout = self.classes.get(class_name)
@@ -1932,6 +1969,56 @@ class VM:
     def _builtin___with_exit(self, args: list[Any]) -> Any:
         self._call_object_method(args[0], "exit", [])
         return NIL
+
+    def _memory_block(self, pointer: PtrVal) -> Any:
+        if pointer.kind != "block" or pointer.block is None or pointer.freed:
+            raise LarkinRuntimeError("R0011", {"msg": "invalid memory block"})
+        return pointer.block
+
+    def _builtin_mem_alloc(self, args: list[Any]) -> Any:
+        size = args[0]
+        if type(size) is not int or size < 0:
+            raise LarkinRuntimeError("R0011", {"msg": "invalid allocation size"})
+        if size > 16 * 1024 * 1024:
+            raise LarkinRuntimeError("R0011", {"msg": "allocation too large"})
+        return PtrVal("block", None, None, bytearray(size))
+
+    def _builtin_mem_free(self, args: list[Any]) -> Any:
+        pointer = args[0]
+        if not isinstance(pointer, PtrVal) or pointer.kind != "block":
+            raise LarkinRuntimeError("R0011", {"msg": "not a memory block"})
+        if pointer.freed:
+            raise LarkinRuntimeError("R0011", {"msg": "double free"})
+        pointer.freed = True
+        pointer.block = None
+        return NIL
+
+    def _builtin_mem_read(self, args: list[Any]) -> Any:
+        pointer, offset = args
+        if not isinstance(pointer, PtrVal):
+            raise LarkinRuntimeError("R0011", {"msg": "not a memory block"})
+        block = self._memory_block(pointer)
+        if type(offset) is not int or not 0 <= offset < len(block):
+            raise LarkinRuntimeError("R0011", {"msg": "memory offset out of bounds"})
+        return block[offset]
+
+    def _builtin_mem_write(self, args: list[Any]) -> Any:
+        pointer, offset, value = args
+        if not isinstance(pointer, PtrVal):
+            raise LarkinRuntimeError("R0011", {"msg": "not a memory block"})
+        block = self._memory_block(pointer)
+        if type(offset) is not int or not 0 <= offset < len(block):
+            raise LarkinRuntimeError("R0011", {"msg": "memory offset out of bounds"})
+        if type(value) is not int or not 0 <= value <= 255:
+            raise LarkinRuntimeError("R0008", {"msg": "memory values must be bytes"})
+        block[offset] = value
+        return NIL
+
+    def _builtin_mem_len(self, args: list[Any]) -> Any:
+        pointer = args[0]
+        if not isinstance(pointer, PtrVal):
+            raise LarkinRuntimeError("R0011", {"msg": "not a memory block"})
+        return len(self._memory_block(pointer))
 
     def _builtin__fs_open(self, args: list[Any]) -> Any:
         path, mode = args

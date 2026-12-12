@@ -172,6 +172,11 @@ _BUILTIN_NAMES = frozenset(
         "_base64_encode",
         "_base64_decode",
         "_ast_dump",
+        "mem_alloc",
+        "mem_free",
+        "mem_read",
+        "mem_write",
+        "mem_len",
     }
 )
 
@@ -214,6 +219,11 @@ _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "_base64_encode": (1, 1),
     "_base64_decode": (1, 1),
     "_ast_dump": (1, 1),
+    "mem_alloc": (1, 1),
+    "mem_free": (1, 1),
+    "mem_read": (2, 2),
+    "mem_write": (3, 3),
+    "mem_len": (1, 1),
 }
 
 _BUILTIN_RETS: dict[str, Type] = {
@@ -255,6 +265,11 @@ _BUILTIN_RETS: dict[str, Type] = {
     "_base64_encode": STR,
     "_base64_decode": STR,
     "_ast_dump": STR,
+    "mem_alloc": PtrType(INT),
+    "mem_free": VOID,
+    "mem_read": INT,
+    "mem_write": VOID,
+    "mem_len": INT,
 }
 
 _LABEL_PREVIOUS = "previous_definition"
@@ -2485,6 +2500,16 @@ class Checker:
             return FnType((ANY,), FLOAT)
         if name == "CustomError":
             return FnType((ANY, ANY, STR), ERROR)
+        if name == "mem_alloc":
+            return FnType((INT,), PtrType(INT))
+        if name == "mem_free":
+            return FnType((PtrType(INT),), VOID)
+        if name == "mem_read":
+            return FnType((PtrType(INT), INT), INT)
+        if name == "mem_write":
+            return FnType((PtrType(INT), INT, INT), VOID)
+        if name == "mem_len":
+            return FnType((PtrType(INT),), INT)
         arity = _BUILTIN_ARITY.get(name)
         if arity is not None:
             count = arity[1] if arity[0] == arity[1] else arity[1]

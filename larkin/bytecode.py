@@ -116,6 +116,7 @@ OP_ADDR_LOCAL = 74
 OP_ADDR_GLOBAL = 75
 OP_LOAD_PTR = 76
 OP_STORE_PTR = 77
+OP_ADDR_FIELD = 78
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -196,6 +197,7 @@ OPCODE_NAMES: dict[int, str] = {
     OP_ADDR_GLOBAL: "ADDR_GLOBAL",
     OP_LOAD_PTR: "LOAD_PTR",
     OP_STORE_PTR: "STORE_PTR",
+    OP_ADDR_FIELD: "ADDR_FIELD",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -288,6 +290,7 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_ADDR_GLOBAL: ("call",),
     OP_LOAD_PTR: (),
     OP_STORE_PTR: (),
+    OP_ADDR_FIELD: ("u",),
 }
 
 CAST_INT_TO_FLOAT = 0
@@ -346,6 +349,11 @@ BUILTIN_SHORT_NAMES: frozenset[str] = frozenset(
         "_base64_encode",
         "_base64_decode",
         "_ast_dump",
+        "mem_alloc",
+        "mem_free",
+        "mem_read",
+        "mem_write",
+        "mem_len",
     }
 )
 
@@ -395,6 +403,11 @@ BUILTIN_ARITIES: dict[str, tuple[int, int]] = {
     "_base64_encode": (1, 1),
     "_base64_decode": (1, 1),
     "_ast_dump": (1, 1),
+    "mem_alloc": (1, 1),
+    "mem_free": (1, 1),
+    "mem_read": (2, 2),
+    "mem_write": (3, 3),
+    "mem_len": (1, 1),
 }
 
 #: Bundle format version written by :func:`program_bundle`.
