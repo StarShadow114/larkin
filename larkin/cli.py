@@ -10,6 +10,9 @@ Diagnostics always go to stderr; program output and status messages to stdout.
 from __future__ import annotations
 
 import argparse
+import faulthandler
+import os
+import signal
 import sys
 import traceback
 from pathlib import Path
@@ -209,14 +212,21 @@ def _load_config(target: Path, bag: DiagnosticBag) -> Any:
     if target.is_file():
         root = project.find_project(target.parent)
         if root is not None:
-            return project.load_project_for_target(target, bag)
-        # Standalone single-file mode: no project.yml is required for
-        # build/run/check on one file (project-root commands still report
-        # E0601 for directories without project.yml).
-        config = project.default_config(target.parent)
-        config.entry = target.resolve()
-        return config
-    return project.load_project_for_target(target, bag)
+            config = project.load_project_for_target(target, bag)
+        else:
+            # Standalone single-file mode: no project.yml is required for
+            # build/run/check on one file (project-root commands still report
+            # E0601 for directories without project.yml).
+            config = project.default_config(target.parent)
+            config.entry = target.resolve()
+    else:
+        config = project.load_project_for_target(target, bag)
+    if os.environ.get("LARKIN_SAFE") == "1":
+        try:
+            config.incremental.enabled = False
+        except AttributeError:  # pragma: no cover - defensive
+            pass
+    return config
 
 
 def _make_i18n(cli_lang: str | None, config: Any = None) -> I18n:
@@ -854,8 +864,37 @@ _COMMANDS = {
 }
 
 
+def _install_watchdog() -> None:
+    """Dump a Python stack trace if ``LARKIN_WATCHDOG`` seconds pass.
+
+    This turns an unexplained hang into actionable evidence without changing
+    normal behaviour; set e.g. ``LARKIN_WATCHDOG=10``.  ``SIGUSR1`` also dumps
+    the current stack at any time when faulthandler is available.
+    """
+    raw = os.environ.get("LARKIN_WATCHDOG")
+    if not raw:
+        return
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = 10.0
+    if seconds <= 0:
+        return
+    faulthandler.enable()
+    faulthandler.dump_traceback_later(seconds, repeat=True)
+    for name in ("SIGUSR1", "SIGUSR2"):
+        number = getattr(signal, name, None)
+        if number is None:
+            continue
+        try:
+            faulthandler.register(number, all_threads=True)
+        except (RuntimeError, OSError):  # pragma: no cover - platform specific
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
+    _install_watchdog()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
@@ -877,6 +916,11 @@ def main(argv: list[str] | None = None) -> int:
         raise
     except Exception as exc:  # noqa: BLE001 - top-level guard
         return _internal_error(exc)
+    finally:
+        try:
+            faulthandler.cancel_dump_traceback_later()
+        except Exception:  # pragma: no cover - defensive
+            pass
 
 
 if __name__ == "__main__":  # pragma: no cover

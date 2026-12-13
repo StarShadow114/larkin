@@ -1724,13 +1724,13 @@ class Parser:
                     merge_spans(belief_start, self._prev_span()) or belief_start,
                 )
             )
-            self._skip_newlines()
             if self.at(";"):
                 self.advance()
                 continue
-            if self.at("}"):
-                continue
             if self.at("NEWLINE"):
+                self._skip_newlines()
+                continue
+            if self.at("}"):
                 continue
             self._error(
                 "E1001", self.current.span, expected="`;` or `}`",

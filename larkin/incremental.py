@@ -157,6 +157,17 @@ class ProjectLock:
                 if owner is not None and not _pid_alive(owner):
                     self._remove_stale(owner, raw)
                     continue
+                if (
+                    owner is not None
+                    and _pid_alive(owner)
+                    and _pid_looks_like_larkin(owner) is False
+                    and _lock_stealing_enabled()
+                ):
+                    # PID reuse: the lock owner is alive but is not a Larkin
+                    # process.  Android/32-bit systems reuse PIDs aggressively,
+                    # so waiting for the full timeout looks like a hang.
+                    self._remove_stale(owner, raw)
+                    continue
                 if owner is None and self._lock_is_abandoned():
                     # Crashed between O_EXCL creation and writing the payload
                     # (or a truncated file): after a grace period it is stale.
@@ -236,6 +247,29 @@ class ProjectLock:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.release()
+
+
+def _lock_stealing_enabled() -> bool:
+    # Deliberately opt-in: a live PID may be a legitimate long-running
+    # compiler whose command line differs (wrappers, embedded hosts).
+    return os.environ.get("LARKIN_LOCK_STEAL") == "1"
+
+
+def _pid_looks_like_larkin(pid: int) -> bool | None:
+    """Best-effort check of ``/proc/<pid>/cmdline``.
+
+    Returns ``None`` when the command line cannot be inspected (conservative),
+    ``True`` for Larkin/Python module processes, and ``False`` for a reused PID
+    that clearly belongs to another program.
+    """
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return None
+    if not raw:
+        return None
+    command = raw.replace(b"\x00", b" ").decode("utf-8", errors="replace")
+    return "larkin" in command.lower()
 
 
 def _pid_alive(pid: int) -> bool:

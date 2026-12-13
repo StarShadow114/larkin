@@ -38,6 +38,29 @@ def _run(args: list[str], source: str | None = None, stdin: str | None = None) -
         )
 
 
+class BelieveTests(unittest.TestCase):
+    def test_multiple_beliefs_are_parsed_line_by_line(self) -> None:
+        result = _run(
+            ["run"],
+            source=(
+                "class Box {\n"
+                "    let value: Int\n"
+                "    fn init(value: Int) -> Void { self.value = value }\n"
+                "    fn doubled(self) -> Int {\n"
+                "        believe {\n"
+                "            self.value = 10\n"
+                "            1 + 1 = 4\n"
+                "        }\n"
+                "        return self.value + (1 + 1)\n"
+                "    }\n"
+                "}\n"
+                "fn main() -> Void { println(str(Box(2).doubled())) }\n"
+            ),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "14\n")
+
+
 class InputTests(unittest.TestCase):
     def test_input_reads_stdin_with_prompt(self) -> None:
         result = _run(

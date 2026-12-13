@@ -122,7 +122,16 @@ def build_project(
             pass
 
     stream = verbose_stream if verbose_stream is not None else sys.stderr
+    if verbose:
+        print("[build] discovering modules...", file=stream, flush=True)
     loaded = modules.discover(config, bag)
+    if verbose:
+        print(
+            f"[build] discovered {len(loaded.modules)} module(s), "
+            f"{len(loaded.order)} in link order",
+            file=stream,
+            flush=True,
+        )
     context = loaded.merged_context(bag)
     loaded.context = context
     is_script = str(getattr(config, "entry", "")).lower().endswith(".lks")
@@ -237,6 +246,8 @@ def _build_units(
     for module_path in loaded.order:
         module = loaded.modules[module_path]
         source_path = loaded.paths[module_path]
+        if verbose:
+            print(f"[build] checking {module_path}...", file=sys.stderr, flush=True)
         try:
             source_digest = modules.source_hash(source_path)
         except OSError:  # pragma: no cover - vanished file
@@ -352,6 +363,8 @@ def _build_units(
         result.ok = True
         return result
 
+    if verbose:
+        print("[build] linking bytecode...", file=sys.stderr, flush=True)
     try:
         bundle = codegen.link(
             [units[name] for name in loaded.order if name in units],
