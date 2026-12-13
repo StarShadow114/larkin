@@ -10,13 +10,18 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from larkin.lsp import (
     JsonRpcError,
     Server,
     analyze_document,
     completion_items,
+    folding_ranges,
+    signature_help,
     definition_at,
     document_symbols,
     encode_message,
@@ -142,6 +147,8 @@ class DispatchTests(unittest.TestCase):
         self.assertTrue(capabilities["hoverProvider"])
         self.assertTrue(capabilities["definitionProvider"])
         self.assertTrue(capabilities["documentSymbolProvider"])
+        self.assertTrue(capabilities["signatureHelpProvider"])
+        self.assertTrue(capabilities["foldingRangeProvider"])
 
     def test_unknown_method_returns_method_not_found(self) -> None:
         server, _sent = make_server()
@@ -371,6 +378,65 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(response["id"], 9)
         labels = {item["label"] for item in response["result"]}
         self.assertIn("helper", labels)
+
+
+class SignatureAndFoldingTests(unittest.TestCase):
+    def test_signature_help_for_user_function(self) -> None:
+        result = signature_help(SIMPLE, None, {"line": 6, "character": 22})
+        self.assertIsNotNone(result)
+        signature = result["signatures"][0]
+        self.assertIn("fn helper", signature["label"])
+        self.assertEqual(signature["parameters"][0]["label"], "value")
+
+    def test_signature_help_for_builtin(self) -> None:
+        source = 'fn main() -> Void { println(1) }\n'
+        result = signature_help(source, None, {"line": 0, "character": 24})
+        self.assertIsNotNone(result)
+        self.assertIn("println", result["signatures"][0]["label"])
+
+    def test_folding_ranges_include_functions(self) -> None:
+        ranges = folding_ranges(SIMPLE, None)
+        self.assertTrue(any(item["startLine"] == 0 and item["endLine"] >= 1 for item in ranges))
+
+    def test_script_analysis_does_not_require_main(self) -> None:
+        self.assertEqual(analyze_document("let x = 1\nprintln(str(x))\n", Path("script.lks")), [])
+
+
+class LowMemoryTests(unittest.TestCase):
+    def test_termux_default_is_save_only_standalone(self) -> None:
+        with patch.dict(os.environ, {"TERMUX_VERSION": "0.118", "PREFIX": "/data/data/com.termux/files/usr"}):
+            server, sent = make_server()
+            server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+            self.assertFalse(server.overrides["diagnostics_on_change"])
+            self.assertFalse(server.overrides["project_analysis"])
+            uri = "file:///tmp/termux.lk"
+            server.handle({
+                "jsonrpc": "2.0", "method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri, "languageId": "larkin", "version": 1, "text": SIMPLE}},
+            })
+            opened = len(published(sent))
+            server.handle({
+                "jsonrpc": "2.0", "method": "textDocument/didChange",
+                "params": {
+                    "textDocument": {"uri": uri, "version": 2},
+                    "contentChanges": [{"text": SIMPLE + "\n"}],
+                },
+            })
+            self.assertEqual(len(published(sent)), opened)
+            server.handle({
+                "jsonrpc": "2.0", "method": "textDocument/didSave",
+                "params": {"textDocument": {"uri": uri}, "text": SIMPLE + "\n"},
+            })
+            self.assertGreater(len(published(sent)), opened)
+
+    def test_light_setting_disables_project_analysis(self) -> None:
+        server, _sent = make_server()
+        server.handle({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"initializationOptions": {"larkin": {"light": True}}},
+        })
+        self.assertFalse(server.overrides["project_analysis"])
+        self.assertFalse(server.overrides["diagnostics_on_change"])
 
 
 if __name__ == "__main__":  # pragma: no cover

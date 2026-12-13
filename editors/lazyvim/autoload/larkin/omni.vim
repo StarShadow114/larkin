@@ -27,7 +27,7 @@ let s:builtins = [
 let s:modules = [
       \ 'std::io', 'std::os', 'std::sys', 'std::json', 'std::base64',
       \ 'std::ast', 'std::network', 'std::crawler', 'std::py', 'std::time',
-      \ 'std::random', 'std::path', 'std::hash',
+      \ 'std::random', 'std::path', 'std::hash', 'std::isyu', 'std::thread',
       \ ]
 
 function! s:collect_words() abort

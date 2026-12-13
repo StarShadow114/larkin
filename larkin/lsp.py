@@ -47,7 +47,7 @@ _SKIP_DIRS = frozenset({
     ".git", ".hg", ".svn", "build", "dist", "target", "node_modules",
     ".larkin-cache", "__pycache__", ".venv", "venv", ".idea", ".vscode",
 })
-_SOURCE_SUFFIXES = (".lk", ".lki")
+_SOURCE_SUFFIXES = (".lk", ".lks", ".lki")
 
 
 # --------------------------------------------------------------------------
@@ -309,7 +309,7 @@ _BUILTINS = (
 _STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
     "std::network", "std::crawler", "std::py", "std::time", "std::random",
-    "std::path", "std::hash",
+    "std::path", "std::hash", "std::isyu", "std::thread",
 )
 
 _KEYWORD_HELP: dict[str, str] = {
@@ -404,6 +404,8 @@ _STDLIB_HELP: dict[str, str] = {
     "std::random": "Pseudo-random numbers: `seed`, `int`, `float`, `choice`, `shuffle`.",
     "std::path": "Path helpers: `join`, `basename`, `dirname`, `extname`, `abspath`, `normpath`, `exists`.",
     "std::hash": "Digests: `sha256`, `sha1`, `md5` and `crc32`.",
+    "std::isyu": "ISYU (I'm Starting You Up): run another Larkin/.lks script with `run`, `run_code`, `capture`.",
+    "std::thread": "OS threads on the shared VM: `spawn(fn, args)`, `Thread.join`, `count`.",
 }
 _KIND_HELP: dict[str, str] = {
     "E": "Error kind `E`: a user-defined error raised via `CustomError(E, code, message)`.",
@@ -443,7 +445,10 @@ def _parse_buffer(source: str, path: Path | None) -> tuple[ast.Module | None, An
     context: Any = None
     try:
         cleaned, context = header.preprocess_source(source, file_label, bag)
-        module = parser.parse_source(cleaned, file_label, module_name, bag)
+        if path is not None and path.suffix.lower() == ".lks":
+            module = parser.parse_script(cleaned, file_label, module_name, bag)
+        else:
+            module = parser.parse_source(cleaned, file_label, module_name, bag)
         module.header_context = context
         return module, context, bag
     except Exception:  # pragma: no cover - parser is defensive
@@ -663,18 +668,44 @@ def _diagnostics_from_bag(
     return result
 
 
-def _copy_project_tree(source_root: Path, destination: Path) -> None:
-    """Copy ``*.lk``/``*.lki``/``project.yml`` files, preserving layout."""
+def _copy_project_tree(
+    source_root: Path,
+    destination: Path,
+    *,
+    max_files: int | None = None,
+    max_bytes: int | None = None,
+) -> bool:
+    """Copy ``*.lk``/``*.lki``/``project.yml`` files, preserving layout.
+
+    Returns ``False`` when the copy would exceed ``max_files``/``max_bytes``;
+    this keeps the language server from allocating a huge temporary project on
+    low-memory devices.
+    """
+    copied = 0
+    total_bytes = 0
     for directory, dirnames, filenames in os.walk(source_root):
         dirnames[:] = sorted(n for n in dirnames if n not in _SKIP_DIRS and not n.startswith("."))
         target = destination / Path(directory).relative_to(source_root)
         target.mkdir(parents=True, exist_ok=True)
         for name in filenames:
-            if name.endswith(_SOURCE_SUFFIXES) or name == "project.yml":
-                try:
-                    shutil.copyfile(Path(directory) / name, target / name)
-                except OSError:  # pragma: no cover - unreadable source file
-                    continue
+            if not (name.endswith(_SOURCE_SUFFIXES) or name == "project.yml"):
+                continue
+            source = Path(directory) / name
+            try:
+                size = source.stat().st_size
+            except OSError:
+                continue
+            copied += 1
+            total_bytes += size
+            if max_files is not None and copied > max_files:
+                return False
+            if max_bytes is not None and total_bytes > max_bytes:
+                return False
+            try:
+                shutil.copyfile(source, target / name)
+            except OSError:  # pragma: no cover - unreadable source file
+                continue
+    return True
 
 
 def _analyze_standalone(source: str, path: Path | None, lang: str | None) -> list[dict[str, Any]]:
@@ -686,10 +717,16 @@ def _analyze_standalone(source: str, path: Path | None, lang: str | None) -> lis
     context: Any = None
     try:
         cleaned, context = header.preprocess_source(source, file_label, bag)
-        module = parser.parse_source(cleaned, file_label, path.stem if path is not None else "main", bag)
+        module_name = path.stem if path is not None else "main"
+        if path is not None and path.suffix.lower() == ".lks":
+            module = parser.parse_script(cleaned, file_label, module_name, bag)
+            entry = "__script"
+        else:
+            module = parser.parse_source(cleaned, file_label, module_name, bag)
+            entry = getattr(context, "entry_name", "main")
         module.header_context = context
         if not bag.has_errors:
-            checker.check_module(module, {}, bag, entry_function=getattr(context, "entry_name", "main"),
+            checker.check_module(module, {}, bag, entry_function=entry,
                                  compile_context=context)
     except Exception:
         _log_exception(sys.stderr, "standalone analysis failed")
@@ -697,15 +734,28 @@ def _analyze_standalone(source: str, path: Path | None, lang: str | None) -> lis
     return _diagnostics_from_bag(bag, source, only_file=file_label, lang=resolved)
 
 
-def _analyze_project(project_root: Path, source: str, path: Path,
-                     lang: str | None) -> list[dict[str, Any]] | None:
+def _analyze_project(
+    project_root: Path,
+    source: str,
+    path: Path,
+    lang: str | None,
+    *,
+    max_files: int | None = None,
+    max_bytes: int | None = None,
+) -> list[dict[str, Any]] | None:
     """Check a buffer inside a temporary copy of its project; ``None`` on failure."""
     from . import build, project
 
     try:
         with tempfile.TemporaryDirectory(prefix="larkin-lsp-") as temporary:
             temporary_root = Path(temporary)
-            _copy_project_tree(project_root, temporary_root)
+            if not _copy_project_tree(
+                project_root,
+                temporary_root,
+                max_files=max_files,
+                max_bytes=max_bytes,
+            ):
+                return None
             try:
                 temporary_file = temporary_root / path.resolve().relative_to(project_root.resolve())
             except (ValueError, OSError):
@@ -747,12 +797,31 @@ def _project_root_for(path: Path | None, workspace_root: Path | None) -> Path | 
     return None
 
 
-def analyze_document(source: str, path: Path | None = None, lang: str | None = None,
-                     workspace_root: Path | None = None) -> list[dict[str, Any]]:
-    """Run the compiler pipeline over ``source`` and return LSP diagnostics."""
+def analyze_document(
+    source: str,
+    path: Path | None = None,
+    lang: str | None = None,
+    workspace_root: Path | None = None,
+    *,
+    project_analysis: bool = True,
+    max_project_files: int | None = None,
+    max_project_bytes: int | None = None,
+) -> list[dict[str, Any]]:
+    """Run the compiler pipeline over ``source`` and return LSP diagnostics.
+
+    ``project_analysis=False`` checks only the buffer, which avoids copying and
+    building the whole project — important on ARM32/low-memory Termux devices.
+    """
     project_root = _project_root_for(path, workspace_root)
-    if project_root is not None and path is not None:
-        result = _analyze_project(project_root, source, path, lang)
+    if project_analysis and project_root is not None and path is not None:
+        result = _analyze_project(
+            project_root,
+            source,
+            path,
+            lang,
+            max_files=max_project_files,
+            max_bytes=max_project_bytes,
+        )
         if result is not None:
             return result
     return _analyze_standalone(source, path, lang)
@@ -979,6 +1048,120 @@ class Document:
     path: Path | None = None
 
 
+def _callee_name(call: Any) -> str:
+    callee = getattr(call, "callee", None)
+    kind = type(callee).__name__
+    if kind == "Var":
+        return str(getattr(callee, "name", ""))
+    if kind == "Path":
+        segments = getattr(callee, "segments", None) or getattr(callee, "parts", None) or []
+        return str(segments[-1]) if segments else ""
+    if kind == "FieldAccess":
+        return str(getattr(callee, "name", ""))
+    return ""
+
+
+def signature_help(source: str, path: Path | None, position: dict[str, Any]) -> dict[str, Any] | None:
+    """Return LSP ``SignatureHelp`` for the call surrounding ``position``."""
+    module, _context, _bag = _parse_buffer(source, path)
+    if module is None:
+        return None
+    offset = position_to_offset(source, position)
+    best = None
+    best_width = None
+    for node in _walk(module):
+        if type(node).__name__ != "Call":
+            continue
+        span = getattr(node, "span", None)
+        if span is None:
+            continue
+        if span.start_offset <= offset <= span.end_offset:
+            width = span.end_offset - span.start_offset
+            if best_width is None or width < best_width:
+                best, best_width = node, width
+    if best is None:
+        return None
+    name = _callee_name(best)
+    signature_label = ""
+    parameter_labels: list[str] = []
+    for node in _walk(module):
+        if type(node).__name__ == "FnDecl" and getattr(node, "name", None) == name:
+            signature_label = _fn_signature(node)
+            parameter_labels = [
+                getattr(param, "name", "arg")
+                for param in getattr(node, "params", []) or []
+                if getattr(param, "name", None) != "self"
+            ]
+            break
+    if not signature_label:
+        help_entry = _BUILTIN_HELP.get(name)
+        if help_entry is None:
+            return None
+        signature_label = help_entry[0]
+        inside = signature_label.split("(", 1)
+        if len(inside) == 2:
+            raw = inside[1].split(")", 1)[0]
+            parameter_labels = [
+                item.strip().split(":", 1)[0].strip()
+                for item in raw.split(",")
+                if item.strip()
+            ]
+    active = 0
+    for index, argument in enumerate(getattr(best, "args", []) or []):
+        span = getattr(argument, "span", None)
+        if span is None:
+            continue
+        if span.end_offset <= offset:
+            active = index + 1
+        elif span.start_offset <= offset <= span.end_offset:
+            active = index
+            break
+    if parameter_labels:
+        active = max(0, min(active, len(parameter_labels) - 1))
+    else:
+        active = 0
+    return {
+        "signatures": [
+            {
+                "label": signature_label,
+                "parameters": [{"label": label} for label in parameter_labels],
+            }
+        ],
+        "activeSignature": 0,
+        "activeParameter": active,
+    }
+
+
+def folding_ranges(source: str, path: Path | None) -> list[dict[str, Any]]:
+    """Return brace/block folding ranges for a buffer."""
+    module, _context, _bag = _parse_buffer(source, path)
+    if module is None:
+        return []
+    ranges: list[dict[str, Any]] = []
+    seen: set[tuple[int, int]] = set()
+    for node in _walk(module):
+        span = getattr(node, "span", None)
+        if span is None:
+            continue
+        start_line = max(0, span.start_line - 1)
+        end_line = max(0, span.end_line - 1)
+        if end_line <= start_line:
+            continue
+        key = (start_line, end_line)
+        if key in seen:
+            continue
+        seen.add(key)
+        ranges.append(
+            {
+                "startLine": start_line,
+                "endLine": end_line,
+                "kind": "region",
+            }
+        )
+    ranges.sort(key=lambda item: (item["startLine"], item["endLine"]))
+    return ranges
+
+
 def _server_capabilities() -> dict[str, Any]:
     return {
         "textDocumentSync": {"openClose": True, "change": 2, "save": {"includeText": True}},
@@ -986,6 +1169,8 @@ def _server_capabilities() -> dict[str, Any]:
         "hoverProvider": True,
         "definitionProvider": True,
         "documentSymbolProvider": True,
+        "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
+        "foldingRangeProvider": True,
         "workspace": {"workspaceFolders": {"supported": True, "changeNotifications": False}},
     }
 
@@ -1002,7 +1187,20 @@ class Server:
         self.send = send if send is not None else (lambda message: None)
         self.stderr = stderr if stderr is not None else sys.stderr
         self.documents: dict[str, Document] = {}
-        self.overrides: dict[str, Any] = {"lang": None, "diagnostics": True}
+        termux = bool(os.environ.get("TERMUX_VERSION")) or (
+            "com.termux" in os.environ.get("PREFIX", "")
+        )
+        light_env = os.environ.get("LARKIN_LSP_LIGHT") == "1"
+        low_memory = termux or light_env
+        self.overrides: dict[str, Any] = {
+            "lang": None,
+            "diagnostics": True,
+            "diagnostics_on_change": not low_memory,
+            "project_analysis": not low_memory,
+            "max_project_files": 300 if low_memory else 2000,
+            "max_project_bytes": 4 * 1024 * 1024 if low_memory else 32 * 1024 * 1024,
+            "low_memory": low_memory,
+        }
         self.workspace_root: Path | None = None
         self.initialized = False
         self.shutdown_received = False
@@ -1015,6 +1213,8 @@ class Server:
             "textDocument/hover": self._on_hover,
             "textDocument/definition": self._on_definition,
             "textDocument/documentSymbol": self._on_document_symbol,
+            "textDocument/signatureHelp": self._on_signature_help,
+            "textDocument/foldingRange": self._on_folding_range,
         }
         self._notifications: dict[str, Callable[[dict[str, Any]], None]] = {
             "initialized": self._on_initialized,
@@ -1102,6 +1302,8 @@ class Server:
         elif isinstance(root_path, str) and root_path:
             self.workspace_root = Path(root_path)
         options = params.get("initializationOptions")
+        if not isinstance(options, dict):
+            options = params.get("init_options")
         if isinstance(options, dict):
             self._apply_settings(options)
         self.initialized = True
@@ -1136,6 +1338,19 @@ class Server:
             self.overrides["lang"] = config.get("lang")
         if isinstance(config.get("diagnostics"), bool):
             self.overrides["diagnostics"] = config["diagnostics"]
+        if config.get("light") is True:
+            self.overrides["low_memory"] = True
+            self.overrides["diagnostics_on_change"] = False
+            self.overrides["project_analysis"] = False
+            self.overrides["max_project_files"] = 300
+            self.overrides["max_project_bytes"] = 4 * 1024 * 1024
+        for key in ("diagnostics_on_change", "project_analysis"):
+            if isinstance(config.get(key), bool):
+                self.overrides[key] = config[key]
+        for key in ("max_project_files", "max_project_bytes"):
+            value = config.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                self.overrides[key] = value
 
     def _on_did_change_configuration(self, params: dict[str, Any]) -> None:
         settings = params.get("settings")
@@ -1174,7 +1389,8 @@ class Server:
         changes = params.get("contentChanges")
         for change in (changes if isinstance(changes, list) else []):
             self._apply_change(document, change)
-        self._publish_diagnostics(document)
+        if self.overrides.get("diagnostics_on_change", True):
+            self._publish_diagnostics(document)
 
     def _apply_change(self, document: Document, change: Any) -> None:
         if not isinstance(change, dict) or not isinstance(change.get("text"), str):
@@ -1218,9 +1434,15 @@ class Server:
         diagnostics: list[dict[str, Any]] = []
         if self.overrides.get("diagnostics", True):
             try:
-                diagnostics = analyze_document(document.text, document.path,
-                                               lang=self.overrides.get("lang"),
-                                               workspace_root=self.workspace_root)
+                diagnostics = analyze_document(
+                    document.text,
+                    document.path,
+                    lang=self.overrides.get("lang"),
+                    workspace_root=self.workspace_root,
+                    project_analysis=bool(self.overrides.get("project_analysis", True)),
+                    max_project_files=self.overrides.get("max_project_files"),
+                    max_project_bytes=self.overrides.get("max_project_bytes"),
+                )
             except Exception:
                 _log_exception(self.stderr, "diagnostics failed")
         params: dict[str, Any] = {"uri": document.uri, "diagnostics": diagnostics}
@@ -1247,6 +1469,15 @@ class Server:
     def _on_document_symbol(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
         return [] if document is None else document_symbols(document.text, document.path)
+
+    def _on_signature_help(self, params: dict[str, Any]) -> dict[str, Any] | None:
+        document = self._document_for(params)
+        position = self._require_position(params)
+        return None if document is None else signature_help(document.text, document.path, position)
+
+    def _on_folding_range(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        document = self._document_for(params)
+        return [] if document is None else folding_ranges(document.text, document.path)
 
 
 # --------------------------------------------------------------------------

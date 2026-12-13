@@ -1,0 +1,18 @@
+/// OS threads running Larkin functions on the shared VM.
+///
+/// Each thread has its own call stack and locals; module globals and lazy
+/// values are shared. Call `join` before the program exits to observe failures.
+export class Thread {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn join(self) -> Void { _thread_join(self.handle) }
+    fn is_alive(self) -> Bool { return _thread_alive(self.handle) }
+}
+
+export fn spawn(function: Any, args: [Any]) -> Thread {
+    return Thread(_thread_spawn(function, args))
+}
+
+export fn count() -> Int { return _thread_count() }
+export fn current_id() -> Int { return _thread_current_id() }

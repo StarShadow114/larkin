@@ -13,9 +13,21 @@ return {
       -- `init` runs at startup, before the FileType event of the first buffer.
       -- `.lko` is a compiled bytecode artifact, not source: do not attach the
       -- language server to it.  Only `.lk` files are Larkin source.
-      vim.filetype.add({ extension = { lk = "larkin" } })
+      vim.filetype.add({ extension = { lk = "larkin", lks = "larkin" } })
     end,
     opts = function(_, opts)
+      -- Low-memory / Termux mode.  Set `vim.g.larkin_lsp` before the plugin
+      -- loads: "auto" (default), "full", "light" or "off".
+      --   light: diagnostics only on save, no project-wide analysis/copy
+      --   off:   no language server at all (syntax/ftplugin still work)
+      local requested = vim.g.larkin_lsp or "auto"
+      if requested == "off" then
+        return opts
+      end
+      local is_termux = (vim.env.TERMUX_VERSION ~= nil)
+        or ((vim.env.PREFIX or ""):find("com.termux", 1, true) ~= nil)
+      local light = requested == "light" or (requested == "auto" and is_termux)
+
       -- Merge nvim-cmp's LSP capabilities into the client capabilities that
       -- LazyVim passes to every server.  No hard dependency: if nvim-cmp is
       -- not installed we fall back to Neovim's built-in defaults.
@@ -39,6 +51,20 @@ return {
           larkin = {
             -- "en" or "zh"; `larkin lsp` falls back to project.yml's `lang`.
             lang = "en",
+            -- Termux defaults: never copy/build the whole project on each
+            -- keystroke; check the buffer standalone and publish on save.
+            light = light,
+            diagnostics_on_change = not light,
+            project_analysis = not light,
+            max_project_files = light and 300 or 2000,
+            max_project_bytes = light and (4 * 1024 * 1024) or (32 * 1024 * 1024),
+          },
+        },
+        init_options = {
+          larkin = {
+            light = light,
+            diagnostics_on_change = not light,
+            project_analysis = not light,
           },
         },
       })

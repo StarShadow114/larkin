@@ -125,7 +125,8 @@ def build_project(
     loaded = modules.discover(config, bag)
     context = loaded.merged_context(bag)
     loaded.context = context
-    loaded.entry_function = context.entry_name
+    is_script = str(getattr(config, "entry", "")).lower().endswith(".lks")
+    loaded.entry_function = "__script" if is_script else context.entry_name
     loaded.is_test = context.is_test
     result = BuildResult(ok=False, loaded=loaded, config=config)
     statuses: list[UnitStatus] = []

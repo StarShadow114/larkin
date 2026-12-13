@@ -31,7 +31,7 @@ use the links below to jump straight to the page you need.
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
 | [Diagnostic code reference](error-codes.md) | All 128 error, warning and runtime codes, with triggers and fixes |
-| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path and hash |
+| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path, hash, isyu and thread |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links

@@ -228,6 +228,71 @@ class Parser:
     # ------------------------------------------------------------------
     # Module
     # ------------------------------------------------------------------
+    def parse_script(self) -> ast.Module:
+        """Parse a ``.lks`` script: declarations plus top-level statements.
+
+        Scripts execute top-down inside a synthetic ``__script`` function, so
+        they do not need a ``fn main`` or a ``project.yml``.  Top-level
+        ``fn``/``struct``/``enum``/``class``/``type``/``import`` declarations
+        are lifted to module declarations; every other top-level statement is
+        kept in source order.
+        """
+        decls: list[ast.Decl] = []
+        items: list[ast.Node] = []
+        module_doc: str | None = None
+        declaration_starters = {
+            "fn", "struct", "enum", "trait", "impl", "class", "type",
+            "newtype", "import", "from", "export", "lazy", "@", "#",
+        }
+        while not self.at("EOF"):
+            if self.at("NEWLINE") or self.at(";"):
+                self.advance()
+                continue
+            if self.at("COMMENT"):
+                self.advance()
+                continue
+            if self.at("DOC_COMMENT"):
+                # Documentation comments are only meaningful for declarations;
+                # ignore them in the synthetic statement stream.
+                self.advance()
+                self._skip_newlines()
+                continue
+            before = self.index
+            if self.current.kind in declaration_starters or self.current.text in (
+                "@", "#",
+            ):
+                decl = self._parse_decl(None)
+                if decl is not None:
+                    decls.append(decl)
+            else:
+                item = self._parse_statement()
+                items.append(item)
+                if self.at(";"):
+                    self.advance()
+                self._skip_newlines()
+            if self.index == before:
+                self.advance()
+        if items:
+            first = getattr(items[0], "span", None)
+            last = getattr(items[-1], "span", None)
+            body_span = merge_spans(first, last) if first and last else synthetic_span(self.file)
+            script = ast.FnDecl(
+                "__script", [], [], None,
+                ast.Block(items, body_span), [], None, False, body_span,
+            )
+            decls.append(script)
+        else:
+            empty = synthetic_span(self.file)
+            decls.append(
+                ast.FnDecl("__script", [], [], None, ast.Block([], empty),
+                           [], None, False, empty)
+            )
+        if decls:
+            span = merge_spans(decls[0].span, decls[-1].span) or synthetic_span(self.file)
+        else:
+            span = synthetic_span(self.file)
+        return ast.Module(self.module_path, decls, module_doc, span)
+
     def parse_module(self) -> ast.Module:
         """Parse the whole token stream into an :class:`ast.Module`."""
         decls: list[ast.Decl] = []
@@ -2225,6 +2290,20 @@ def parse_source(
     tokens = tokenize(cleaned, file, bag)
     tokens = macros.expand_tokens(tokens, inner.macros, bag, file)
     module = Parser(tokens, file, module_path, bag).parse_module()
+    module.inner_attributes = inner
+    return module
+
+
+def parse_script(
+    source: str, file: str, module_path: str, bag: DiagnosticBag
+) -> ast.Module:
+    """Tokenize and parse a ``.lks`` script (declarations + top-level statements)."""
+    from . import macros
+
+    cleaned, inner = macros.preprocess(source, file, bag)
+    tokens = tokenize(cleaned, file, bag)
+    tokens = macros.expand_tokens(tokens, inner.macros, bag, file)
+    module = Parser(tokens, file, module_path, bag).parse_script()
     module.inner_attributes = inner
     return module
 

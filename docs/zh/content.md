@@ -30,7 +30,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
 | [错误码参考](error-codes.md) | 全部 127 个错误、警告与运行期码，含触发示例与修复方式 |
-| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path 与 hash 的 API 参考 |
+| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path、hash、isyu 与 thread 的 API 参考 |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口

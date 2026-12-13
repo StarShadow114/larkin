@@ -1255,6 +1255,9 @@ class VM:
         self._files: dict[int, Any] = {}
         self._next_file = 1
         self._network_backend: Any = None
+        self._network_lock = threading.Lock()
+        self._threads_backend: Any = None
+        self._threads_lock = threading.Lock()
         self._builtins: dict[str, Any] = {
             BUILTIN_PREFIX + name: getattr(self, "_builtin_" + name)
             for name in BUILTIN_ARITIES
@@ -1559,7 +1562,9 @@ class VM:
             op = instruction[0]
             frame.last_ip = ip
             frame.ip = ip + 1
-            if self.debugger is not None:
+            if self.debugger is not None and not getattr(
+                self._tls, "worker_thread", False
+            ):
                 self.debugger.tick(self, call_stack, frame, ip)
             stack = frame.stack
             try:
@@ -2400,10 +2405,111 @@ class VM:
 
     def _network(self) -> Any:
         if self._network_backend is None:
-            from .network_backend import NetworkBackend
+            with self._network_lock:
+                if self._network_backend is None:
+                    from .network_backend import NetworkBackend
 
-            self._network_backend = NetworkBackend()
+                    self._network_backend = NetworkBackend()
         return self._network_backend
+
+    def _threads(self) -> Any:
+        if self._threads_backend is None:
+            with self._threads_lock:
+                if self._threads_backend is None:
+                    from .thread_backend import ThreadBackend
+
+                    self._threads_backend = ThreadBackend()
+        return self._threads_backend
+
+    def _builtin__isyu_run(self, args: list[Any]) -> Any:
+        from .script_runner import run_target
+
+        path = args[0]
+        if type(path) is not str:
+            raise _data_type_error("_isyu_run", path)
+        return run_target(
+            path,
+            stdout=self._stdout,
+            stderr=self._stderr,
+            stdin=self._stdin,
+        )
+
+    def _builtin__isyu_run_code(self, args: list[Any]) -> Any:
+        from .script_runner import run_source
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_isyu_run_code", source)
+        return run_source(
+            source,
+            stdout=self._stdout,
+            stderr=self._stderr,
+            stdin=self._stdin,
+        )
+
+    def _builtin__isyu_capture(self, args: list[Any]) -> Any:
+        from .script_runner import capture_target
+
+        path = args[0]
+        if type(path) is not str:
+            raise _data_type_error("_isyu_capture", path)
+        return capture_target(path)
+
+    def _builtin__isyu_capture_code(self, args: list[Any]) -> Any:
+        from .script_runner import capture_source
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_isyu_capture_code", source)
+        return capture_source(source)
+
+    def _builtin__thread_spawn(self, args: list[Any]) -> Any:
+        function, arguments = args
+        if not isinstance(function, FnVal):
+            raise _data_type_error("_thread_spawn", function)
+        if not isinstance(arguments, list):
+            raise _data_type_error("_thread_spawn", arguments)
+        target_name = function.name
+        call_args = list(arguments)
+
+        def target() -> None:
+            self._tls.worker_thread = True
+            try:
+                self.run_function(target_name, call_args)
+            finally:
+                self._tls.worker_thread = False
+
+        try:
+            return self._threads().spawn(target)
+        except ValueError as error:
+            raise LarkinRuntimeError("R0017", {"msg": str(error)}) from None
+
+    def _builtin__thread_join(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_thread_join", handle)
+        try:
+            self._threads().join(handle)
+        except BaseException as error:  # noqa: BLE001 - thread failures become R0017
+            raise LarkinRuntimeError(
+                "R0017", {"msg": f"{type(error).__name__}: {error}"}
+            ) from None
+        return NIL
+
+    def _builtin__thread_alive(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_thread_alive", handle)
+        try:
+            return self._threads().is_alive(handle)
+        except ValueError as error:
+            raise LarkinRuntimeError("R0017", {"msg": str(error)}) from None
+
+    def _builtin__thread_count(self, args: list[Any]) -> Any:
+        return self._threads().count()
+
+    def _builtin__thread_current_id(self, args: list[Any]) -> Any:
+        return self._threads().current_id()
 
     def _network_error(self, operation: str, error: BaseException) -> LarkinRuntimeError:
         return LarkinRuntimeError("R0013", {"msg": f"{operation}: {error}"})

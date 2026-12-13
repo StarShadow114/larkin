@@ -1,0 +1,28 @@
+/// ISYU — "I'm Starting You Up".
+///
+/// Run another Larkin program or `.lks` script from Larkin, in the style of
+/// Python's `runpy`: top-level script code executes top-down and needs neither
+/// `fn main` nor a `project.yml`.
+export fn run(path: Str) -> Int {
+    return _isyu_run(path)
+}
+
+export fn start(path: Str) -> Int {
+    return _isyu_run(path)
+}
+
+export fn run_code(source: Str) -> Int {
+    return _isyu_run_code(source)
+}
+
+export fn start_code(source: Str) -> Int {
+    return _isyu_run_code(source)
+}
+
+export fn capture(path: Str) -> Str {
+    return _isyu_capture(path)
+}
+
+export fn capture_code(source: Str) -> Str {
+    return _isyu_capture_code(source)
+}

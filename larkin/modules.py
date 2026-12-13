@@ -282,10 +282,13 @@ class _Discoverer:
     def load(self, path: Path, module_path: str, root: Path | None = None) -> ast.Module:
         if module_path in self.modules:
             return self.modules[module_path]
-        from .parser import parse_source
+        from .parser import parse_script, parse_source
 
         cleaned, context = header.preprocess_file(path, self.bag)
-        module = parse_source(cleaned, str(path), module_path, self.bag)
+        if str(path).lower().endswith(".lks"):
+            module = parse_script(cleaned, str(path), module_path, self.bag)
+        else:
+            module = parse_source(cleaned, str(path), module_path, self.bag)
         module.header_context = context
         self.contexts[module_path] = context
         self.modules[module_path] = module

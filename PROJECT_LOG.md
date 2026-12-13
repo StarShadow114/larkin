@@ -204,3 +204,27 @@ bilingual `docs/{en,zh}/v0.2.1.md`, and version bump to 0.2.1.
   text and Base64 binary payloads.
 * New example `examples/stdlib-extras`, integration tests for AST/stdlib/network
   and project-config-driven Nestle; LazyVim/LSP tables updated for all modules.
+
+## Phase 7 — v0.2.2 scripts, ISYU, VM threads and LSP enhancements
+
+* `.lks` standalone scripts: parser script mode lifts declarations and executes
+  top-level statements top-down in a synthetic `__script` function; no `main`
+  or `project.yml` required. `.lk` files keep the `main`/E2016 rule.
+* `std::isyu` ("I'm Starting You Up"): `run`, `start`, `run_code`,
+  `start_code`, `capture`, `capture_code` launch another Larkin program or
+  `.lks` script via `larkin/script_runner.py`; output inherits the current
+  streams and failures return exit code 1.
+* `std::thread`: `spawn(fn, args)`, `Thread.join`/`is_alive`, `count`,
+  `current_id`; `larkin/thread_backend.py` runs functions on the shared VM with
+  per-thread call stacks. Thread failures surface as `R0017` on join; debugger
+  stops only the main thread.
+* LSP: `.lks` buffers, signature help (`textDocument/signatureHelp`) and folding
+  ranges (`textDocument/foldingRange`); new stdlib modules added to
+  completion/hover. LazyVim registers `.lks` and documents signature/folding.
+* Low-memory guard: Termux/ARM32 defaults to light mode (diagnostics on save,
+  buffer-only standalone analysis, project file/byte limits); LazyVim exposes
+  `vim.g.larkin_lsp` = `auto`/`full`/`light`/`off` and the server honours
+  `LARKIN_LSP_LIGHT=1`. Large projects fall back to standalone analysis instead
+  of copying/building the whole tree.
+* Tests: script mode (standalone and project), ISYU run/capture, thread
+  spawn/join/failure and LSP signature/folding/script analysis.

@@ -1385,6 +1385,15 @@ R0016:
     Check the module/function name and the argument types, and catch or avoid
     Python exceptions. Only trusted programs should use the Python bridge.
 
+R0017:
+  title: "Thread failed: {msg}"
+  explain: |
+    A function running on a spawned thread raised a Larkin error or a VM
+    failure, and the error was surfaced when the thread was joined.
+  help: |
+    Handle errors inside the thread function, or call `join` and expect the
+    thread's failure. Only join threads that were successfully spawned.
+
 E0901:
   title: "Macro expansion failed for `{name}`"
   explain: |

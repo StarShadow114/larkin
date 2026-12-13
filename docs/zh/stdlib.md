@@ -413,3 +413,79 @@ v0.2 的限制：
 
 哈希是单向的，作用于 UTF-8 字节。MD5/SHA-1 供互操作与校验，不应用于新的
 安全设计。
+
+
+## 17. `std::isyu` —— 在 Larkin 中运行另一个 Larkin/`.lks` 脚本
+
+ISYU 是 **“I'm Starting You Up”** 的缩写。它像 Python 的 `runpy` 一样，在
+Larkin 内部运行另一个 Larkin 程序或独立 `.lks` 脚本。
+
+`.lks` 脚本的顶层语句**从上到下**执行；不要求 `fn main`，也不要求
+`project.yml`。顶层的 `fn`/`struct`/`enum`/`class`/`type`/`import` 声明会
+提升为模块声明，其他顶层语句按顺序放进合成的 `__script` 函数执行。顶层
+`let`/`mut` 绑定是该脚本的局部变量（函数不会自动看到它们，除非作为参数传入）。
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `run` / `start` | `fn run(path: Str) -> Int` | 运行 `.lks`、`.lk` 或项目，返回退出码。 |
+| `run_code` / `start_code` | `fn run_code(source: Str) -> Int` | 从上到下运行脚本源码。 |
+| `capture` | `fn capture(path: Str) -> Str` | 运行路径并返回 stdout（失败时含 stderr）。 |
+| `capture_code` | `fn capture_code(source: Str) -> Str` | 运行源码并返回 stdout。 |
+
+嵌套脚本的输出写到当前进程的 stdout/stderr。编译/运行失败会打印错误并通过
+返回码 `1` 反映；ISYU 不会中止调用者。嵌套脚本本身也可以导入 `std::isyu`。
+
+```larkin
+import std::isyu
+
+fn main() -> Void {
+    let code = "let x = 2\nprintln(str(x * 3))"
+    println("exit " + str(isyu::run_code(code)))   // 输出 6，然后 exit 0
+    println(isyu::capture_code("println(\"captured\")"))
+}
+```
+
+```larkin
+# tool.lks —— 不需要 fn main，也不需要 project.yml
+println("hello from a script")
+```
+
+```sh
+larkin run tool.lks
+```
+
+## 18. `std::thread` —— VM 多线程
+
+线程在**同一个 VM**上运行 Larkin 函数。每个线程有自己的调用栈与局部变量；
+模块全局变量与 lazy 单元共享。全局变量是普通值，并发写不是原子的；目前没有
+内置 mutex。
+
+| 项目 | 签名 | 说明 |
+|---|---|---|
+| `spawn` | `fn spawn(function: Any, args: [Any]) -> Thread` | 在新守护线程上启动函数。 |
+| `Thread.join` | `fn join(self) -> Void` | 等待线程；失败以 `R0017` 抛出。 |
+| `Thread.is_alive` | `fn is_alive(self) -> Bool` | 线程是否仍在运行。 |
+| `count` | `fn count() -> Int` | 存活的派生线程数。 |
+| `current_id` | `fn current_id() -> Int` | OS 线程标识。 |
+
+```larkin
+import std::thread
+
+fn worker(n: Int) -> Void {
+    mut sum = 0
+    mut i = 0
+    while i < n { sum += i; i += 1 }
+    println("worker " + str(n) + " " + str(sum))
+}
+
+fn main() -> Void {
+    let a = thread::spawn(worker, [4])
+    let b = thread::spawn(worker, [6])
+    a.join()
+    b.join()
+    println("remaining " + str(thread::count()))
+}
+```
+
+程序退出前应 `join` 线程，以观察失败并避免丢失输出。调试器只单步主线程；
+工作线程不会触发调试器停止。

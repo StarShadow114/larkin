@@ -4,7 +4,8 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin v0.2.2**:
-`believe` blocks, the `input` builtin, the `std::py` Python bridge and the new
+`believe` blocks, the `input` builtin, the `std::py` Python bridge, `.lks`
+scripts, ISYU (`std::isyu`), `std::thread` and the new
 `std::ast`/`std::time`/`std::random`/`std::path`/`std::hash`/`std::network` APIs
 are recognised by syntax, completion and the language server.  `.lko` bytecode
 artifacts are not source files and are intentionally kept out of the LSP.
@@ -84,11 +85,15 @@ needed.  Option A is simpler and recommended.
 
 ## 3. Filetype detection
 
-The plugin spec registers the extension in `init` (runs at startup):
+The plugin spec registers the extensions in `init` (runs at startup):
 
 ```lua
-vim.filetype.add({ extension = { lk = "larkin" } })
+vim.filetype.add({ extension = { lk = "larkin", lks = "larkin" } })
 ```
+
+`.lks` files are standalone scripts: they execute top-down and do not need
+`fn main` or a `project.yml`. The language server treats them like normal Larkin
+source for diagnostics, completion and hover.
 
 Check it worked:
 
@@ -130,6 +135,8 @@ header `#let head_define::lang` → English.
 | Hover | Markdown help for keywords (`believe` included), types, builtins (`input` included), stdlib modules (`std::py` included), error kinds (`E`/`W`/`R`) and declared symbols. |
 | Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants). |
 | Document symbols | Outline for `fn`, `let`/`mut`, `struct`, `enum`, `trait`, `impl`, `class`, `newtype`, `type` declarations and their members. |
+| Signature help | Function/builtin signatures and the active parameter while typing a call. |
+| Folding | Collapsible function/block/type ranges. |
 | Fallback | Vim `syntax/larkin.vim` highlights without any LSP; `omnifunc=larkin#omni#complete` provides buffer keyword completion when the server is unavailable. |
 
 The buffer is type-checked in a throw-away copy of the project (only `*.lk`,

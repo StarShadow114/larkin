@@ -143,6 +143,7 @@
 | R0014 | runtime | JSON conversion failed | JSON 转换失败 |
 | R0015 | runtime | Base64 decoding failed | Base64 解码失败 |
 | R0016 | runtime | Python 桥接错误 | Python bridge error |
+| R0017 | runtime | 线程失败 | thread failed |
 | E0901 | error | macro expansion failed | 宏展开失败 |
 | E0910 | error | invalid inner attribute | 内部属性无效 |
 

@@ -56,7 +56,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (701, 702),    # header definition warnings (phase 2)
     ],
     "R": [
-        (1, 16),       # runtime (v0.2 adds R0009-R0015; v0.2.2 adds R0016)
+        (1, 17),       # runtime (v0.2 adds R0009-R0015; v0.2.2 adds R0016-R0017)
     ],
 }
 

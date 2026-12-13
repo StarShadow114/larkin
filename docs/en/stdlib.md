@@ -433,3 +433,84 @@ produce different strings.
 
 Hashes are one-way and operate on UTF-8 bytes. MD5/SHA-1 are provided for
 interoperability and checksums, not for new security designs.
+
+
+## 17. `std::isyu` — run another Larkin or `.lks` script
+
+ISYU stands for **"I'm Starting You Up"**. It runs another Larkin program or a
+standalone `.lks` script from inside Larkin, similar to Python's `runpy`.
+
+A `.lks` script executes its top-level statements **top-down**; it does not need
+`fn main` and does not need a `project.yml`. Top-level `fn`/`struct`/`enum`/
+`class`/`type`/`import` declarations are lifted to module declarations, while
+other top-level statements run in order inside a synthetic `__script` function.
+Top-level `let`/`mut` bindings are local to that script (functions do not see
+them unless passed as arguments).
+
+| Function | Signature | Description |
+|---|---|---|
+| `run` / `start` | `fn run(path: Str) -> Int` | Run a `.lks` file, `.lk` file or project; return its exit code. |
+| `run_code` / `start_code` | `fn run_code(source: Str) -> Int` | Run script source top-down. |
+| `capture` | `fn capture(path: Str) -> Str` | Run a path and return its stdout (plus stderr on failure). |
+| `capture_code` | `fn capture_code(source: Str) -> Str` | Run source and return its stdout. |
+
+Output of nested scripts is written to the current process's stdout/stderr.
+Compilation/runtime failures are printed and reflected by the returned exit
+code (`1`); ISYU does not abort the caller. Nested runs may themselves import
+`std::isyu`.
+
+```larkin
+import std::isyu
+
+fn main() -> Void {
+    let code = "let x = 2\nprintln(str(x * 3))"
+    println("exit " + str(isyu::run_code(code)))   // prints 6, then exit 0
+    println(isyu::capture_code("println(\"captured\")"))
+}
+```
+
+```larkin
+# tool.lks — no fn main, no project.yml
+println("hello from a script")
+```
+
+```sh
+larkin run tool.lks
+```
+
+## 18. `std::thread` — VM threads
+
+Threads run Larkin functions on the **same VM**. Each thread has its own call
+stack and locals; module globals and lazy cells are shared. Globals are plain
+values, so concurrent writes are not atomic; there is no built-in mutex yet.
+
+| Item | Signature | Description |
+|---|---|---|
+| `spawn` | `fn spawn(function: Any, args: [Any]) -> Thread` | Start a function on a new daemon thread. |
+| `Thread.join` | `fn join(self) -> Void` | Wait for the thread; surfaces its failure as `R0017`. |
+| `Thread.is_alive` | `fn is_alive(self) -> Bool` | Whether the thread is still running. |
+| `count` | `fn count() -> Int` | Number of live spawned threads. |
+| `current_id` | `fn current_id() -> Int` | OS thread identifier. |
+
+```larkin
+import std::thread
+
+fn worker(n: Int) -> Void {
+    mut sum = 0
+    mut i = 0
+    while i < n { sum += i; i += 1 }
+    println("worker " + str(n) + " " + str(sum))
+}
+
+fn main() -> Void {
+    let a = thread::spawn(worker, [4])
+    let b = thread::spawn(worker, [6])
+    a.join()
+    b.join()
+    println("remaining " + str(thread::count()))
+}
+```
+
+Always `join` threads before the program exits to observe failures and avoid
+losing output. The debugger only steps the main thread; worker threads run
+without debugger stops.

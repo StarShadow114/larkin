@@ -1,0 +1,7 @@
+import std::isyu
+
+fn main() -> Void {
+    let code = "let values = [1, 2, 3]\nmut total = 0\nfor value in values {\n    total += value\n}\nprintln(\"total \" + str(total))"
+    println("exit " + str(isyu::run_code(code)))
+    println(isyu::capture_code("println(\"captured\")"))
+}

@@ -1,0 +1,12 @@
+// @mode: run
+import std::thread
+
+fn fail() -> Void {
+    panic("thread boom")
+}
+
+fn main() -> Void {
+    let worker = thread::spawn(fail, [])
+    worker.join()
+    println("unreachable")
+}

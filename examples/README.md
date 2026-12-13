@@ -38,6 +38,7 @@ diagnostics to stderr. Exit code `0` means success.
 | `believe/` | The v0.2.1 `believe` block: a compile-time expression rewrite. |
 | `python-bridge/` | v0.2.2 `std::py`: call Python `math`/`json` from Larkin. |
 | `stdlib-extras/` | v0.2.2 `std::ast`, `std::path` and `std::hash` extensions. |
+| `isyu/` | ISYU: run another Larkin/.lks script from Larkin (`std::isyu`). |
 | `optionals-traits/` | Optional types (`T?`, `nil`, postfix `!`), exhaustive matching over optionals, and traits with `impl Trait for Type` and static dispatch. |
 
 ## Conventions used by the examples

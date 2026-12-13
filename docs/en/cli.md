@@ -93,6 +93,9 @@ Compiles the project (using the incremental cache) and immediately executes it
 in the VM. When `PATH` is an `.lko` file, or starts with the `LKO1` magic, the
 already-linked bytecode is executed directly without compiling (see section 10).
 
+A `.lks` file is a standalone script: it runs top-down and needs neither
+`fn main` nor `project.yml`. A `.lk` file still must define `main` (**E2016**).
+
 `main` may take either no parameters or one `[Str]` parameter. Everything after
 `--` is forwarded to that parameter (and is also available through
 `std::sys::args()`):

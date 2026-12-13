@@ -1,0 +1,4 @@
+total 6
+exit 0
+captured
+

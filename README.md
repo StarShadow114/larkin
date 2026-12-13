@@ -127,8 +127,11 @@ stated honestly in the docs rather than pretending to be an LLVM backend.
   decompiler. `std::ast` gains tokens/validation/formatting/symbols; new
   `std::time`, `std::random`, `std::path` and `std::hash` modules; `std::network`
   is rebuilt on a Python backend and can start TCP servers and exchange custom
-  text/binary payloads. LazyVim support covers the new keywords, builtins and
-  modules.
+  text/binary payloads. `.lks` scripts run top-down without `main` or a
+  package, ISYU (`std::isyu`) starts other Larkin scripts, and `std::thread`
+  provides multi-threaded VM execution. LazyVim support covers the new keywords,
+  builtins and modules, plus signature help, folding ranges and a low-memory
+  Termux/ARM32 mode (`vim.g.larkin_lsp`).
 
 ## Documentation
 

@@ -61,7 +61,7 @@ the empty-collection defaults.
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
-| `entry` | path (string) | `src/main.lk` | The root module. Must exist (**E0604**). |
+| `entry` | path (string) | `src/main.lk` | The root module. Must exist (**E0604**). It may be a `.lks` script, which runs top-down without `main`. |
 | `output` | path (string) | `build/<name>` | Output file path. Must be usable as a file (**E0605**). |
 | `dependencies` | mapping | `{}` | External source dependencies, see below; omit the field when there are none. |
 | `compiler` | mapping | see table | Code generation options. |
