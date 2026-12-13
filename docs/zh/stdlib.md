@@ -107,7 +107,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.1"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.2"`）。 |
 
 ### 示例
 
@@ -178,10 +178,10 @@ fn main() -> Void {
 }
 ```
 
-## 7. `std::ast` —— 解析 Larkin 源码
+## 7. `std::ast` —— 解析与格式化 Larkin 源码
 
-AST 模块在运行期暴露编译器解析器。两个函数都接受 Larkin 源码文本并返回
-AST 的 JSON 字符串。
+AST 模块在运行期暴露编译器前端。所有函数接受源码文本；JSON 结果是稳定的
+机器可读字符串。
 
 ### API
 
@@ -189,6 +189,11 @@ AST 的 JSON 字符串。
 |---|---|---|
 | `dump` | `fn dump(source: Str) -> Str` | 解析 `source` 并返回 AST 的 JSON。 |
 | `json` | `fn json(source: Str) -> Str` | `dump` 的别名。 |
+| `tokens` | `fn tokens(source: Str) -> Str` | 词法分析；返回 `{tokens:[{kind,text,value,line,column}],ok}` JSON。 |
+| `validate` | `fn validate(source: Str) -> Bool` | 源码无词法/语法错误时返回 true。 |
+| `format` | `fn format(source: Str) -> Str` | 用编译器格式化器格式化；非法输入原样返回。 |
+| `symbols` | `fn symbols(source: Str) -> Str` | 返回顶层声明大纲 JSON。 |
+| `diagnostics` | `fn diagnostics(source: Str) -> Str` | 返回词法/语法诊断 JSON（`code`、`line`、`column`、`message`）。 |
 
 ### 示例
 
@@ -196,34 +201,51 @@ AST 的 JSON 字符串。
 import std::ast
 
 fn main() -> Void {
-    let tree = ast::dump("fn answer() -> Int { return 42 }")
-    println(str(len(tree) > 0))
+    let source = "fn answer() -> Int { return 42 }"
+    println(str(ast::validate(source)))       // true
+    println(ast::symbols(source))              // {"symbols":[...],"ok":true}
+    println(ast::format("fn  x()->Void{}"))    // fn x() -> Void { }
+    println(ast::tokens(source))               // token JSON
 }
 ```
 
-`ast::dump` 是尽力而为的：v0.2 不会把语法错误报告给调用者，返回的 JSON
-描述解析器实际读到的内容。
+`validate`/`diagnostics` 覆盖词法与语法；对片段做类型检查仍需要项目上下文
+（`larkin check`）。
 
-## 8. `std::network` —— HTTP/HTTPS 客户端
+## 8. `std::network` —— HTTP 客户端与 TCP 客户端/服务器
 
-基于 Python 标准库实现的客户端 HTTP/HTTPS 库。它从不启动服务器，也不
-管理 cookie，重定向等行为沿用底层库默认值。
+运行期实现位于 Python 的 `larkin/network_backend.py`。模块保留 v0.2 的
+HTTP 客户端 API，并新增原始 TCP 服务器/连接，用于自定义文本或二进制 payload。
 
 ### API
 
 | 项目 | 签名 | 说明 |
 |---|---|---|
-| `Response` | `class Response { let status: Str; let headers: Str; let body: Str }` | 响应值。 |
-| `Response.text` | `fn text(self) -> Str` | 返回 `body`。 |
-| `request` | `fn request(method: Str, url: Str, headers: Str, body: Str) -> Response` | 执行一次请求。 |
-| `get` | `fn get(url: Str) -> Response` | 不带请求头的 `GET`。 |
-| `post` | `fn post(url: Str, body: Str) -> Response` | 不带请求头的 `POST`。 |
-| `get_with_headers` | `fn get_with_headers(url: Str, headers: Str) -> Response` | 带请求头的 `GET`。 |
+| `Response` | `class Response { status, headers, body: Str }` | HTTP 文本响应。 |
+| `BinaryResponse` | `class BinaryResponse { status, headers, body_base64: Str }` | Base64 body 的 HTTP 响应。 |
+| `request` | `fn request(method: Str, url: Str, headers: Str, body: Str) -> Response` | 一次 HTTP 请求。 |
+| `request_timeout` | `fn request_timeout(method, url, headers, body, timeout_ms: Int) -> Response` | 带超时的 HTTP 请求。 |
+| `request_bytes` | `fn request_bytes(method, url, headers, body_base64: Str, timeout_ms: Int) -> BinaryResponse` | Base64 body 的 HTTP 请求；响应 body 为 Base64。 |
+| `get` / `post` / `get_with_headers` | 同 v0.2 | HTTP 便捷封装。 |
+| `Server` | `class Server { handle: Int }` | 已绑定监听 socket。 |
+| `Server.port` | `fn port(self) -> Int` | 实际绑定端口（端口 `0` 表示临时端口）。 |
+| `Server.accept` | `fn accept(self) -> Connection` | 阻塞直到一个连接到达。 |
+| `Server.settimeout` | `fn settimeout(self, milliseconds: Int) -> Void` | accept 超时；`0` 表示阻塞。 |
+| `Server.close` | `fn close(self) -> Void` | 关闭监听器。 |
+| `Connection` | `class Connection { handle: Int }` | 已接受或主动发起的连接。 |
+| `Connection.send` | `fn send(self, text: Str) -> Void` | 发送 UTF-8 文本。 |
+| `Connection.send_base64` | `fn send_base64(self, data: Str) -> Void` | 发送 Base64 解码后的原始字节。 |
+| `Connection.recv` | `fn recv(self, limit: Int) -> Str` | 接收最多 `limit` 字节，按 UTF-8 解码。 |
+| `Connection.recv_base64` | `fn recv_base64(self, limit: Int) -> Str` | 接收原始字节并以 Base64 返回。 |
+| `Connection.settimeout` / `close` | `fn settimeout(self, ms) -> Void` / `fn close(self) -> Void` | socket 选项/关闭。 |
+| `listen` | `fn listen(host: Str, port: Int) -> Server` | 绑定并监听 TCP。 |
+| `connect` | `fn connect(host: Str, port: Int) -> Connection` | 打开 TCP 连接。 |
 
-`headers` 是换行分隔的 `Name: value` 字符串；`status` 是字符串（如
-`"200"`）。网络失败（URL 非法、DNS 失败、连接错误、超时等）抛 `R0013`。
+headers 使用换行分隔的 `Name: value`。网络失败抛 `R0013`。VM 是单线程的：
+`accept`/`recv` 会阻塞直到数据或超时；一次处理一个连接，需要多线程服务器时
+可结合 Python 桥接。
 
-### 示例
+### 示例 —— HTTP 客户端
 
 ```larkin
 import std::network
@@ -235,6 +257,23 @@ fn main() -> Void {
 }
 ```
 
+### 示例 —— TCP 服务器与自定义 payload
+
+```larkin
+import std::network
+
+fn main() -> Void {
+    let server = network::listen("127.0.0.1", 0)
+    println(str(server.port()))       // 告诉客户端连接端口
+    let conn = server.accept()
+    let payload = conn.recv(4096)
+    conn.send("echo:" + payload)
+    conn.close()
+    server.close()
+}
+```
+
+## 9. `std::crawler` —— 简单链接提取
 ## 9. `std::crawler` —— 简单链接提取
 
 ### API
@@ -262,7 +301,45 @@ fn main() -> Void {
 }
 ```
 
-## 10. 错误与限制
+## 10. `std::py` —— Python 桥接
+
+Python 桥接是可选的；不导入它的程序无需关心。它不是沙箱：导入的 Python 代码
+在同一进程中以完整 Python 内建能力运行。只使用可信代码。
+
+### API
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `import_module` | `fn import_module(name: Str) -> Any` | 导入模块并返回不透明句柄。 |
+| `call` | `fn call(target: Any, name: Str, args: [Any]) -> Any` | 调用 `target.name(*args)`。 |
+| `call_value` | `fn call_value(function: Any, args: [Any]) -> Any` | 调用不透明可调用值。 |
+| `getattr` | `fn getattr(target: Any, name: Str) -> Any` | 读取模块/对象属性。 |
+| `setattr` | `fn setattr(target: Any, name: Str, value: Any) -> Void` | 设置属性。 |
+| `eval` | `fn eval(code: Str) -> Any` | 求值 Python 表达式。 |
+| `run_code` | `fn run_code(code: Str) -> Void` | 执行 Python 语句。 |
+| `to_str` | `fn to_str(value: Any) -> Str` | Python `str(value)`。 |
+| `to_int` | `fn to_int(value: Any) -> Int` | Python `int(value)`。 |
+| `to_float` | `fn to_float(value: Any) -> Float` | Python `float(value)`。 |
+| `to_bool` | `fn to_bool(value: Any) -> Bool` | Python `bool(value)`。 |
+| `is_none` | `fn is_none(value: Any) -> Bool` | 是否为 Python `None`。 |
+| `type_name` | `fn type_name(value: Any) -> Str` | Python 类型名。 |
+
+原始值、数组与类 JSON 映射自动跨界；其他 Python 对象保持为 `Any` 不透明句柄。
+失败抛出 **R0016**。完整映射与 Python 嵌入 API 见 [v0.2.2](v0.2.2.md)。
+
+### 示例
+
+```larkin
+import std::py
+
+fn main() -> Void {
+    let math = py::import_module("math")
+    println(str(py::call(math, "sqrt", [81.0])))   // 9.0
+    println(str(py::eval("6 * 7")))                 // 42
+}
+```
+
+## 11. 错误与限制
 
 | 错误码 | 抛出方 | 含义 |
 |---|---|---|
@@ -270,6 +347,7 @@ fn main() -> Void {
 | `R0013` | `std::network`、`std::crawler` | HTTP/HTTPS 请求失败。 |
 | `R0014` | `std::json` | JSON 解析/序列化失败。 |
 | `R0015` | `std::base64` | Base64 解码失败。 |
+| `R0016` | `std::py` | Python 桥接调用、转换或导入失败。 |
 
 v0.2 的限制：
 
@@ -279,9 +357,59 @@ v0.2 的限制：
 * 爬虫不解析相对链接，也不递归。
 * 标准库模块与用户模块一样按需编译；首次构建会写入常规增量缓存条目。
 
-## 11. 运行时辅助（指针与内存）
+## 12. 运行时辅助（指针与内存）
 
 指针与内存块是语言运行时特性，不属于 `std` 模块：`&x`、`*p`、
 `mem_alloc`、`mem_read`、`mem_write`、`mem_len` 和 `mem_free` 无需导入即可
 使用。语义与安全规则（`R0010`/`R0011`）见
 [v0.2 新特性](v0.2.md)。
+
+
+## 13. `std::time` —— 时钟与休眠
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `now` | `fn now() -> Float` | 当前 Unix 时间（秒，含小数）。 |
+| `unix_ms` | `fn unix_ms() -> Int` | 当前 Unix 时间（毫秒）。 |
+| `sleep_ms` | `fn sleep_ms(milliseconds: Int) -> Void` | 休眠；负值抛 `R0008`。 |
+| `format` | `fn format(unix: Float, format: Str) -> Str` | 本地时间 `strftime` 格式化。 |
+| `iso8601` | `fn iso8601(unix: Float) -> Str` | 本地 ISO-8601 时间戳（秒精度）。 |
+
+时间基于系统墙钟，会受时钟调整影响；它不是单调计时器。
+
+## 14. `std::random` —— 伪随机数
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `seed` | `fn seed(value: Int) -> Void` | 为进程级生成器设种子。 |
+| `int` | `fn int(low: Int, high: Int) -> Int` | 闭区间随机整数。 |
+| `float` | `fn float() -> Float` | `[0, 1)` 均匀浮点数。 |
+| `choice` | `fn choice(values: [Any]) -> Any` | 随机一个元素（空数组抛 `R0008`）。 |
+| `shuffle` | `fn shuffle(values: [Any]) -> [Any]` | 返回打乱后的副本。 |
+
+设置种子后可复现，但**不是密码学安全**的；安全敏感场景请用 `std::hash`
+或 Python `secrets`。
+
+## 15. `std::path` —— 路径字符串辅助
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `join` | `fn join(left: Str, right: Str) -> Str` | 拼接两段路径。 |
+| `basename` | `fn basename(path: Str) -> Str` | 最后一段。 |
+| `dirname` | `fn dirname(path: Str) -> Str` | 父目录。 |
+| `extname` | `fn extname(path: Str) -> Str` | 扩展名（含点）。 |
+| `abspath` | `fn abspath(path: Str) -> Str` | 绝对路径。 |
+| `normpath` | `fn normpath(path: Str) -> Str` | 规范化 `..`/`.`。 |
+| `exists` | `fn exists(path: Str) -> Bool` | 路径存在时为 true。 |
+
+路径使用宿主 OS 分隔符；Windows 与 POSIX 项目可能产生不同字符串。
+
+## 16. `std::hash` —— UTF-8 文本哈希
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `sha256` / `sha1` / `md5` | `fn ...(text: Str) -> Str` | 小写十六进制摘要。 |
+| `crc32` | `fn crc32(text: Str) -> Int` | 无符号 32 位 CRC。 |
+
+哈希是单向的，作用于 UTF-8 字节。MD5/SHA-1 供互操作与校验，不应用于新的
+安全设计。

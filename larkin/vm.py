@@ -22,6 +22,8 @@ at 64 bits (two's complement); ``Int`` division by zero raises ``R0003`` while
 from __future__ import annotations
 
 import base64 as _base64
+import builtins as _py_builtins
+import importlib as _importlib
 import json as _json
 import math
 import os as _os
@@ -250,6 +252,14 @@ class LarkinThrown(Exception):
 
 
 @dataclass
+class PyVal:
+    """Opaque handle to an arbitrary Python object crossing the bridge."""
+
+    value: Any
+    label: str = "python"
+
+
+@dataclass
 class FnVal:
     """A first-class function value wrapping a qualified function/builtin name."""
 
@@ -350,6 +360,8 @@ def _type_name(value: Any) -> str:
         return f"Error({value.display_code()})"
     if kind is PtrVal:
         return "Ptr"
+    if kind is PyVal:
+        return f"Python({value.label})"
     return kind.__name__
 
 
@@ -399,6 +411,8 @@ def _display(value: Any, nested: bool = False) -> str:
         return f"<iterator {value.kind}>"
     if kind is FnVal:
         return f"<fn {value.name}>"
+    if kind is PyVal:
+        return f"<python {value.label}: {value.value!r}>"
     return str(value)
 
 
@@ -444,6 +458,51 @@ def _slice_bounds_error(start: int, end: int, length: int) -> LarkinRuntimeError
     """R0007 with the ``{start}``/``{end}``/``{len}`` placeholders."""
     return LarkinRuntimeError(
         "R0007", {"start": start, "end": end, "len": length}
+    )
+
+
+def _py_to_larkin(value: Any) -> Any:
+    """Convert a Python value into the closest Larkin runtime value."""
+    if isinstance(value, PyVal):
+        return value.value
+    if value is None:
+        return NIL
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float or type(value) is str:
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_py_to_larkin(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _py_to_larkin(item) for key, item in value.items()}
+    return PyVal(value, type(value).__name__)
+
+
+def _larkin_to_py(value: Any) -> Any:
+    """Convert a Larkin value into a Python object for the bridge."""
+    if isinstance(value, PyVal):
+        return value.value
+    if value is NIL:
+        return None
+    if type(value) in (bool, int, float, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_larkin_to_py(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _larkin_to_py(item) for key, item in value.items()}
+    raise LarkinRuntimeError(
+        "R0016",
+        {
+            "msg": f"cannot pass {_type_name(value)} to Python; convert it first",
+        },
+    )
+
+
+def _py_error(operation: str, error: BaseException) -> LarkinRuntimeError:
+    return LarkinRuntimeError(
+        "R0016", {"msg": f"{operation}: {type(error).__name__}: {error}"}
     )
 
 
@@ -752,6 +811,51 @@ def _wrap_int(value: int) -> int:
     if value >= _SIGN64:
         value -= 1 << 64
     return value
+
+
+def _py_to_larkin(value: Any) -> Any:
+    """Convert a Python value into the closest Larkin runtime value."""
+    if isinstance(value, PyVal):
+        return value.value
+    if value is None:
+        return NIL
+    if type(value) is bool:
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float or type(value) is str:
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_py_to_larkin(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _py_to_larkin(item) for key, item in value.items()}
+    return PyVal(value, type(value).__name__)
+
+
+def _larkin_to_py(value: Any) -> Any:
+    """Convert a Larkin value into a Python object for the bridge."""
+    if isinstance(value, PyVal):
+        return value.value
+    if value is NIL:
+        return None
+    if type(value) in (bool, int, float, str):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_larkin_to_py(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _larkin_to_py(item) for key, item in value.items()}
+    raise LarkinRuntimeError(
+        "R0016",
+        {
+            "msg": f"cannot pass {_type_name(value)} to Python; convert it first",
+        },
+    )
+
+
+def _py_error(operation: str, error: BaseException) -> LarkinRuntimeError:
+    return LarkinRuntimeError(
+        "R0016", {"msg": f"{operation}: {type(error).__name__}: {error}"}
+    )
 
 
 def _equals(left: Any, right: Any) -> bool:
@@ -1113,6 +1217,7 @@ class VM:
         stdout: Any = None,
         stderr: Any = None,
         argv: Sequence[str] | None = None,
+        stdin: Any = None,
         debugger: Any = None,
     ) -> None:
         self.bundle = bundle
@@ -1144,10 +1249,12 @@ class VM:
         self.max_call_depth = self.MAX_CALL_DEPTH
         self._stdout = stdout if stdout is not None else sys.stdout
         self._stderr = stderr if stderr is not None else sys.stderr
+        self._stdin = stdin if stdin is not None else sys.stdin
         self.argv: list[str] = [str(item) for item in (argv or [])]
         self.debugger = debugger
         self._files: dict[int, Any] = {}
         self._next_file = 1
+        self._network_backend: Any = None
         self._builtins: dict[str, Any] = {
             BUILTIN_PREFIX + name: getattr(self, "_builtin_" + name)
             for name in BUILTIN_ARITIES
@@ -1180,7 +1287,11 @@ class VM:
             raise BytecodeError(
                 f"entry function {name!r} must take no arguments or one [Str]"
             )
-        self._execute(function, args)
+        try:
+            self._execute(function, args)
+        finally:
+            if self._network_backend is not None:
+                self._network_backend.close_all()
         return 0
 
     def run_function(self, name: str, args: list[Any]) -> Any:
@@ -1881,6 +1992,131 @@ class VM:
         self._write(self._stderr, args[0], newline=True)
         return NIL
 
+    def _builtin_input(self, args: list[Any]) -> Any:
+        if args:
+            prompt = args[0]
+            if type(prompt) is not str:
+                raise _data_type_error("input", prompt)
+            self._stdout.write(prompt)
+            flush = getattr(self._stdout, "flush", None)
+            if flush is not None:
+                flush()
+        line = self._stdin.readline()
+        if line == "":
+            return ""
+        return line.rstrip("\r\n")
+
+    def _builtin__py_import(self, args: list[Any]) -> Any:
+        name = args[0]
+        if type(name) is not str:
+            raise _data_type_error("_py_import", name)
+        try:
+            module = _importlib.import_module(name)
+        except Exception as error:  # noqa: BLE001 - bridge boundary
+            raise _py_error(f"import {name!r}", error) from None
+        return PyVal(module, name)
+
+    def _builtin__py_call(self, args: list[Any]) -> Any:
+        target, name, arguments = args
+        if type(name) is not str:
+            raise _data_type_error("_py_call", name)
+        if not isinstance(arguments, list):
+            raise _data_type_error("_py_call", arguments)
+        module = _larkin_to_py(target)
+        try:
+            function = getattr(module, name)
+            result = function(*[_larkin_to_py(item) for item in arguments])
+        except Exception as error:  # noqa: BLE001 - bridge boundary
+            raise _py_error(f"call {name!r}", error) from None
+        return _py_to_larkin(result)
+
+    def _builtin__py_call_value(self, args: list[Any]) -> Any:
+        function, arguments = args
+        if not isinstance(arguments, list):
+            raise _data_type_error("_py_call_value", arguments)
+        callable_value = _larkin_to_py(function)
+        if not callable(callable_value):
+            raise LarkinRuntimeError(
+                "R0016", {"msg": f"{type(callable_value).__name__} is not callable"}
+            )
+        try:
+            result = callable_value(
+                *[_larkin_to_py(item) for item in arguments]
+            )
+        except Exception as error:  # noqa: BLE001 - bridge boundary
+            raise _py_error("call", error) from None
+        return _py_to_larkin(result)
+
+    def _builtin__py_getattr(self, args: list[Any]) -> Any:
+        target, name = args
+        if type(name) is not str:
+            raise _data_type_error("_py_getattr", name)
+        try:
+            return _py_to_larkin(getattr(_larkin_to_py(target), name))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error(f"getattr {name!r}", error) from None
+
+    def _builtin__py_setattr(self, args: list[Any]) -> Any:
+        target, name, value = args
+        if type(name) is not str:
+            raise _data_type_error("_py_setattr", name)
+        try:
+            setattr(_larkin_to_py(target), name, _larkin_to_py(value))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error(f"setattr {name!r}", error) from None
+        return NIL
+
+    def _builtin__py_eval(self, args: list[Any]) -> Any:
+        code = args[0]
+        if type(code) is not str:
+            raise _data_type_error("_py_eval", code)
+        try:
+            return _py_to_larkin(
+                eval(code, {"__builtins__": _py_builtins.__dict__})
+            )
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("eval", error) from None
+
+    def _builtin__py_exec(self, args: list[Any]) -> Any:
+        code = args[0]
+        if type(code) is not str:
+            raise _data_type_error("_py_exec", code)
+        try:
+            exec(code, {"__builtins__": _py_builtins.__dict__})
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("exec", error) from None
+        return NIL
+
+    def _builtin__py_to_str(self, args: list[Any]) -> Any:
+        try:
+            return str(_larkin_to_py(args[0]))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("to_str", error) from None
+
+    def _builtin__py_to_int(self, args: list[Any]) -> Any:
+        try:
+            return int(_larkin_to_py(args[0]))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("to_int", error) from None
+
+    def _builtin__py_to_float(self, args: list[Any]) -> Any:
+        try:
+            return float(_larkin_to_py(args[0]))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("to_float", error) from None
+
+    def _builtin__py_to_bool(self, args: list[Any]) -> Any:
+        try:
+            return bool(_larkin_to_py(args[0]))
+        except Exception as error:  # noqa: BLE001
+            raise _py_error("to_bool", error) from None
+
+    def _builtin__py_is_none(self, args: list[Any]) -> Any:
+        return _larkin_to_py(args[0]) is None
+
+    def _builtin__py_type(self, args: list[Any]) -> Any:
+        return type(_larkin_to_py(args[0])).__name__
+
     def _builtin_len(self, args: list[Any]) -> Any:
         value = args[0]
         if isinstance(value, (str, list)):
@@ -2120,25 +2356,337 @@ class VM:
         url, method, headers_text, body = args
         if type(url) is not str or type(method) is not str:
             raise _data_type_error("_http", url, method)
-        headers: dict[str, str] = {}
-        if type(headers_text) is str and headers_text:
-            for line in headers_text.splitlines():
-                if ":" in line:
-                    key, value = line.split(":", 1)
-                    headers[key.strip()] = value.strip()
-        data = body.encode("utf-8") if type(body) is str and body else None
-        request = _urllib_request.Request(
-            url, data=data, headers=headers, method=method.upper()
-        )
         try:
-            with _urllib_request.urlopen(request, timeout=20) as response:
-                payload = response.read().decode("utf-8", errors="replace")
-                header_text = "\n".join(
-                    f"{key}: {value}" for key, value in response.headers.items()
-                )
-                return f"{response.status}\n{header_text}\n{payload}"
+            return self._network().http_request(
+                method, url, headers_text, body if type(body) is str else None
+            )
         except Exception as error:  # noqa: BLE001 - network failures become R0013
             raise LarkinRuntimeError("R0013", {"msg": str(error)}) from None
+
+    def _builtin__http_timeout(self, args: list[Any]) -> Any:
+        url, method, headers_text, body, timeout_ms = args
+        if type(url) is not str or type(method) is not str:
+            raise _data_type_error("_http_timeout", url, method)
+        if type(timeout_ms) is not int or timeout_ms <= 0:
+            raise _data_type_error("_http_timeout", timeout_ms)
+        try:
+            return self._network().http_request(
+                method,
+                url,
+                headers_text,
+                body if type(body) is str else None,
+                timeout_ms / 1000,
+            )
+        except Exception as error:  # noqa: BLE001
+            raise LarkinRuntimeError("R0013", {"msg": str(error)}) from None
+
+    def _builtin__http_bytes(self, args: list[Any]) -> Any:
+        url, method, headers_text, body_b64, timeout_ms = args
+        if type(url) is not str or type(method) is not str:
+            raise _data_type_error("_http_bytes", url, method)
+        if type(timeout_ms) is not int or timeout_ms <= 0:
+            raise _data_type_error("_http_bytes", timeout_ms)
+        try:
+            return self._network().http_request(
+                method,
+                url,
+                headers_text,
+                body_b64 if type(body_b64) is str else None,
+                timeout_ms / 1000,
+                binary=True,
+            )
+        except Exception as error:  # noqa: BLE001
+            raise LarkinRuntimeError("R0013", {"msg": str(error)}) from None
+
+    def _network(self) -> Any:
+        if self._network_backend is None:
+            from .network_backend import NetworkBackend
+
+            self._network_backend = NetworkBackend()
+        return self._network_backend
+
+    def _network_error(self, operation: str, error: BaseException) -> LarkinRuntimeError:
+        return LarkinRuntimeError("R0013", {"msg": f"{operation}: {error}"})
+
+    def _builtin__ast_tokens(self, args: list[Any]) -> Any:
+        from .asttools import tokens_json
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_tokens", source)
+        return tokens_json(source)
+
+    def _builtin__ast_validate(self, args: list[Any]) -> Any:
+        from .asttools import validate_source
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_validate", source)
+        return validate_source(source)
+
+    def _builtin__ast_format(self, args: list[Any]) -> Any:
+        from .asttools import format_text
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_format", source)
+        return format_text(source)
+
+    def _builtin__ast_symbols(self, args: list[Any]) -> Any:
+        from .asttools import symbols_json
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_symbols", source)
+        return symbols_json(source)
+
+    def _builtin__ast_diagnostics(self, args: list[Any]) -> Any:
+        from .asttools import diagnostics_json
+
+        source = args[0]
+        if type(source) is not str:
+            raise _data_type_error("_ast_diagnostics", source)
+        return diagnostics_json(source)
+
+    def _builtin__time_now(self, args: list[Any]) -> Any:
+        from .stdlib_extras import time_now
+
+        return time_now()
+
+    def _builtin__time_unix_ms(self, args: list[Any]) -> Any:
+        from .stdlib_extras import unix_ms
+
+        return unix_ms()
+
+    def _builtin__time_sleep(self, args: list[Any]) -> Any:
+        from .stdlib_extras import sleep_ms
+
+        milliseconds = args[0]
+        if type(milliseconds) is not int:
+            raise _data_type_error("_time_sleep", milliseconds)
+        try:
+            sleep_ms(milliseconds)
+        except ValueError as error:
+            raise LarkinRuntimeError("R0008", {"msg": str(error)}) from None
+        return NIL
+
+    def _builtin__time_format(self, args: list[Any]) -> Any:
+        from .stdlib_extras import format_time
+
+        unix, fmt = args
+        if type(unix) not in (int, float) or type(fmt) is not str:
+            raise _data_type_error("_time_format", unix, fmt)
+        try:
+            return format_time(float(unix), fmt)
+        except (ValueError, OSError) as error:
+            raise LarkinRuntimeError("R0008", {"msg": str(error)}) from None
+
+    def _builtin__time_iso8601(self, args: list[Any]) -> Any:
+        from .stdlib_extras import iso8601
+
+        unix = args[0]
+        if type(unix) not in (int, float):
+            raise _data_type_error("_time_iso8601", unix)
+        try:
+            return iso8601(float(unix))
+        except (ValueError, OSError) as error:
+            raise LarkinRuntimeError("R0008", {"msg": str(error)}) from None
+
+    def _builtin__random_seed(self, args: list[Any]) -> Any:
+        from .stdlib_extras import random_seed
+
+        seed = args[0]
+        if type(seed) is not int:
+            raise _data_type_error("_random_seed", seed)
+        random_seed(seed)
+        return NIL
+
+    def _builtin__random_int(self, args: list[Any]) -> Any:
+        from .stdlib_extras import random_int
+
+        low, high = args
+        if type(low) is not int or type(high) is not int:
+            raise _data_type_error("_random_int", low, high)
+        try:
+            return random_int(low, high)
+        except ValueError as error:
+            raise LarkinRuntimeError("R0008", {"msg": str(error)}) from None
+
+    def _builtin__random_float(self, args: list[Any]) -> Any:
+        from .stdlib_extras import random_float
+
+        return random_float()
+
+    def _builtin__random_choice(self, args: list[Any]) -> Any:
+        from .stdlib_extras import random_choice
+
+        values = args[0]
+        if not isinstance(values, list):
+            raise _data_type_error("_random_choice", values)
+        try:
+            return random_choice(values)
+        except ValueError as error:
+            raise LarkinRuntimeError("R0008", {"msg": str(error)}) from None
+
+    def _builtin__random_shuffle(self, args: list[Any]) -> Any:
+        from .stdlib_extras import random_shuffle
+
+        values = args[0]
+        if not isinstance(values, list):
+            raise _data_type_error("_random_shuffle", values)
+        return random_shuffle(values)
+
+    def _builtin__path_join(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_join
+
+        left, right = args
+        if type(left) is not str or type(right) is not str:
+            raise _data_type_error("_path_join", left, right)
+        return path_join(left, right)
+
+    def _builtin__path_basename(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_basename
+
+        return path_basename(str(args[0]))
+
+    def _builtin__path_dirname(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_dirname
+
+        return path_dirname(str(args[0]))
+
+    def _builtin__path_extname(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_extname
+
+        return path_extname(str(args[0]))
+
+    def _builtin__path_abspath(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_abspath
+
+        return path_abspath(str(args[0]))
+
+    def _builtin__path_normpath(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_normpath
+
+        return path_normpath(str(args[0]))
+
+    def _builtin__path_exists(self, args: list[Any]) -> Any:
+        from .stdlib_extras import path_exists
+
+        return path_exists(str(args[0]))
+
+    def _builtin__hash_sha256(self, args: list[Any]) -> Any:
+        from .stdlib_extras import hash_sha256
+
+        return hash_sha256(str(args[0]))
+
+    def _builtin__hash_sha1(self, args: list[Any]) -> Any:
+        from .stdlib_extras import hash_sha1
+
+        return hash_sha1(str(args[0]))
+
+    def _builtin__hash_md5(self, args: list[Any]) -> Any:
+        from .stdlib_extras import hash_md5
+
+        return hash_md5(str(args[0]))
+
+    def _builtin__hash_crc32(self, args: list[Any]) -> Any:
+        from .stdlib_extras import crc32
+
+        return crc32(str(args[0]))
+
+    def _builtin__net_listen(self, args: list[Any]) -> Any:
+        host, port = args
+        if type(host) is not str or type(port) is not int:
+            raise _data_type_error("_net_listen", host, port)
+        try:
+            return self._network().listen(host, port)
+        except OSError as error:
+            raise self._network_error("listen", error) from None
+
+    def _builtin__net_port(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_port", handle)
+        try:
+            return self._network().port(handle)
+        except OSError as error:
+            raise self._network_error("port", error) from None
+
+    def _builtin__net_accept(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_accept", handle)
+        try:
+            return self._network().accept(handle)
+        except OSError as error:
+            raise self._network_error("accept", error) from None
+
+    def _builtin__net_connect(self, args: list[Any]) -> Any:
+        host, port = args
+        if type(host) is not str or type(port) is not int:
+            raise _data_type_error("_net_connect", host, port)
+        try:
+            return self._network().connect(host, port)
+        except OSError as error:
+            raise self._network_error("connect", error) from None
+
+    def _builtin__net_send(self, args: list[Any]) -> Any:
+        handle, text = args
+        if type(handle) is not int or type(text) is not str:
+            raise _data_type_error("_net_send", handle, text)
+        try:
+            self._network().send(handle, text)
+        except OSError as error:
+            raise self._network_error("send", error) from None
+        return NIL
+
+    def _builtin__net_send_b64(self, args: list[Any]) -> Any:
+        handle, data = args
+        if type(handle) is not int or type(data) is not str:
+            raise _data_type_error("_net_send_b64", handle, data)
+        try:
+            self._network().send_base64(handle, data)
+        except OSError as error:
+            raise self._network_error("send_base64", error) from None
+        return NIL
+
+    def _builtin__net_recv(self, args: list[Any]) -> Any:
+        handle, limit = args
+        if type(handle) is not int or type(limit) is not int:
+            raise _data_type_error("_net_recv", handle, limit)
+        try:
+            return self._network().recv(handle, limit)
+        except OSError as error:
+            raise self._network_error("recv", error) from None
+
+    def _builtin__net_recv_b64(self, args: list[Any]) -> Any:
+        handle, limit = args
+        if type(handle) is not int or type(limit) is not int:
+            raise _data_type_error("_net_recv_b64", handle, limit)
+        try:
+            return self._network().recv_base64(handle, limit)
+        except OSError as error:
+            raise self._network_error("recv_base64", error) from None
+
+    def _builtin__net_close(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_close", handle)
+        try:
+            self._network().close(handle)
+        except OSError as error:
+            raise self._network_error("close", error) from None
+        return NIL
+
+    def _builtin__net_settimeout(self, args: list[Any]) -> Any:
+        handle, milliseconds = args
+        if type(handle) is not int or type(milliseconds) is not int:
+            raise _data_type_error("_net_settimeout", handle, milliseconds)
+        try:
+            self._network().settimeout(handle, milliseconds)
+        except OSError as error:
+            raise self._network_error("settimeout", error) from None
+        return NIL
 
     def _builtin__str_split(self, args: list[Any]) -> Any:
         text, sep = args
@@ -2234,6 +2782,7 @@ __all__ = [
     "EnumVal",
     "ErrorVal",
     "PtrVal",
+    "PyVal",
     "LarkinThrown",
     "FnVal",
     "IteratorVal",

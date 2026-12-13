@@ -5,7 +5,7 @@
 " Install:    copy to ~/.config/nvim/syntax/larkin.vim (or use the
 "             editors/lazyvim plugin directory on 'runtimepath').
 "
-" Covers v0.1 + v0.2: keywords, type keywords, @attributes, # directives and
+" Covers v0.1 + v0.2 + v0.2.2: keywords, type keywords, @attributes, # directives and
 " #![inner attributes], shebang lines, strings/chars with escapes, decimal,
 " long (123L), hex and binary numbers, comments, operators, functions, user
 " types, stdlib modules, builtins, error kinds (E/W/R) and CustomError.
@@ -50,7 +50,7 @@ syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 " ---------------------------------------------------------------------------
 " Keywords (v0.1 + v0.2)
 " ---------------------------------------------------------------------------
-syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super
+syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe
 
 " ---------------------------------------------------------------------------
 " Types and error kinds
@@ -63,7 +63,7 @@ syn match   larkinErrorKind   /\<[EWR]\>/
 " ---------------------------------------------------------------------------
 " Builtins and standard-library modules
 " ---------------------------------------------------------------------------
-syn keyword larkinBuiltin print println eprintln panic assert str int float cfg len push open read_file write_file append_file read_line mem_alloc mem_free mem_read mem_write mem_len
+syn keyword larkinBuiltin print println eprintln input panic assert str int float cfg len push open read_file write_file append_file read_line mem_alloc mem_free mem_read mem_write mem_len
 syn match   larkinModule  /\<std::[a-z_][A-Za-z0-9_]*/
 
 " ---------------------------------------------------------------------------

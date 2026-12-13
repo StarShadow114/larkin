@@ -1375,6 +1375,16 @@ R0015:
   help: |
     Pass text produced by `base64::encode`, or validate the input first.
 
+R0016:
+  title: "Python bridge error: {msg}"
+  explain: |
+    A call through the embedded Python bridge failed: the module or attribute
+    may be missing, the Python call may have raised an exception, or a Larkin
+    value could not be converted to a Python value (or back).
+  help: |
+    Check the module/function name and the argument types, and catch or avoid
+    Python exceptions. Only trusted programs should use the Python bridge.
+
 E0901:
   title: "Macro expansion failed for `{name}`"
   explain: |

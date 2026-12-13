@@ -1,0 +1,7 @@
+// @mode: run
+import std::py
+
+fn main() -> Void {
+    let module = py::import_module("larkin_no_such_module_for_diagnostics")
+    println(py::type_name(module))
+}

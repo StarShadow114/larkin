@@ -1,0 +1,6 @@
+/// Wall-clock time, Unix timestamps, formatting and sleeping.
+export fn now() -> Float { return _time_now() }
+export fn unix_ms() -> Int { return _time_unix_ms() }
+export fn sleep_ms(milliseconds: Int) -> Void { _time_sleep(milliseconds) }
+export fn format(unix: Float, format: Str) -> Str { return _time_format(unix, format) }
+export fn iso8601(unix: Float) -> Str { return _time_iso8601(unix) }

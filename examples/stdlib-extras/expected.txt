@@ -1,0 +1,7 @@
+true
+{"symbols": [{"kind": "function", "name": "add", "params": 2, "exported": false}], "ok": true}
+examples/hello.lk
+app.lk
+.lk
+06f4a82c3a3a9fa757c4937baac94f88e498460b248be67a35663de077576f7b
+4045922328

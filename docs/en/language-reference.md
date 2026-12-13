@@ -759,6 +759,7 @@ Match rules:
 |---|---|---|
 | `print(value: Any)` | `Void` | writes without a newline |
 | `println(value: Any)` | `Void` | writes with a newline |
+| `input()` / `input(prompt: Str)` | `Str` | reads one line from stdin (without the newline); EOF yields `""` |
 | `eprintln(value: Any)` | `Void` | writes to standard error with a newline |
 | `len(value: Str \| array)` | `Int` | number of characters/elements |
 | `push(array, value)` | `Void` | appends to a mutable array |
@@ -769,7 +770,8 @@ Match rules:
 | `float(value: Int \| Float)` | `Float` | numeric conversion |
 
 There is no argument access, no file I/O, no networking and no standard library
-beyond this set; Larkin programs compute and print.
+beyond this set; Larkin programs compute and print. Newer releases add `input`
+(above) and the optional `std::py` Python bridge; see [v0.2.2](v0.2.2.md).
 
 ## 10. Compile-time model
 

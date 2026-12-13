@@ -26,6 +26,10 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin fmt --check                        # verify formatting
 ./bin/larkin test                               # run @test functions
 ./bin/larkin build --verbose                    # per-unit cache hit/miss
+./bin/larkin debug examples/hello/src/main.lk   # gdb-like debugger
+./bin/larkin lko examples/hello -o hello.lko    # hexadecimal bytecode output
+./bin/larkin nestle examples/hello -o hello.nestle.lko
+./bin/larkin decompile hello.lko                # FlowerLarkin decompiler
 ```
 
 Install the `larkin` executable on your `PATH`:
@@ -114,8 +118,17 @@ stated honestly in the docs rather than pretending to be an LLVM backend.
 * **Incremental compilation**: per-module content/interface-hash cache keys,
   inter-process lock with stale-lock recovery, corruption tolerance, and
   `--verbose` hit/miss reporting.
-* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `new`, `dump-tokens`,
-  `dump-ast`.
+* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `new`, `debug`, `lko`,
+  `nestle`, `decompile` (FlowerLarkin), `dump-tokens`, `dump-ast`, plus the LSP
+  server and the LazyVim/Neovim extension.
+* **v0.2.2 interoperability**: `input()` for stdin, a bidirectional
+  Larkin–Python bridge (`std::py` and `larkin.python_api`), textual hexadecimal
+  `.lko` bytecode artifacts, the Nestle obfuscator and the FlowerLarkin
+  decompiler. `std::ast` gains tokens/validation/formatting/symbols; new
+  `std::time`, `std::random`, `std::path` and `std::hash` modules; `std::network`
+  is rebuilt on a Python backend and can start TCP servers and exchange custom
+  text/binary payloads. LazyVim support covers the new keywords, builtins and
+  modules.
 
 ## Documentation
 
@@ -127,6 +140,7 @@ Bilingual and structurally symmetric:
 | [What's new in v0.2](docs/en/v0.2.md) | [v0.2 新特性](docs/zh/v0.2.md) |
 | [Standard library](docs/en/stdlib.md) | [标准库](docs/zh/stdlib.md) |
 | [What's new in v0.2.1](docs/en/v0.2.1.md) | [v0.2.1 新特性](docs/zh/v0.2.1.md) |
+| [What's new in v0.2.2](docs/en/v0.2.2.md) | [v0.2.2 新特性](docs/zh/v0.2.2.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
@@ -197,7 +211,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
-`__pycache__`. Inspect it with `unzip -l larkin-0.2.1.zip | head`.
+`__pycache__`. Inspect it with `unzip -l larkin-0.2.2.zip | head`.
 
 ## Engineering conventions
 

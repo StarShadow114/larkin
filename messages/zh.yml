@@ -1260,6 +1260,15 @@ R0015:
   help: |
     使用 `base64::encode` 生成的文本，或先校验输入。
 
+R0016:
+  title: "Python 桥接错误：{msg}"
+  explain: |
+    通过内嵌 Python 桥接的调用失败：模块或属性可能不存在，Python 调用可能
+    抛出了异常，或者 Larkin 值无法转换为 Python 值（或反向转换失败）。
+  help: |
+    检查模块/函数名与参数类型，并捕获或避免 Python 异常。只应在可信程序中使用
+    Python 桥接。
+
 E0901:
   title: "宏 `{name}` 展开失败"
   explain: |

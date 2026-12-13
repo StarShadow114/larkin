@@ -161,3 +161,46 @@ metadata. Added `believe { lhs = rhs }`, a compile-time structural rewrite for
 the rest of the enclosing function; the block is type-checked and produces no
 runtime code. New example `examples/believe`, debugger integration tests,
 bilingual `docs/{en,zh}/v0.2.1.md`, and version bump to 0.2.1.
+
+## Phase 5 — v0.2.2: input, Larkin–Python, LKO/Nestle/FlowerLarkin, editor support
+
+* `input()` / `input(prompt: Str)` builtin reads from the VM's stdin; EOF is an
+  empty string. The VM now carries a configurable `stdin` stream.
+* Bidirectional Larkin–Python bridge:
+  * `std::py` wrappers over new `_py_*` builtins: import, call, call_value,
+    getattr/setattr, eval/exec, conversions and type probes, with `R0016` for
+    bridge failures.
+  * `larkin/python_api.py` (`run_source`, `run_file`, `run_lko`,
+    `compile_bundle`, `ExecutionResult`, `LarkinEmbedError`) for Python hosts.
+* `.lko`: textual hexadecimal bytecode containers with a JSON header, Zlib
+  payload, SHA-256 checksum and optional Nestle layer. `larkin lko`,
+  `build --emit-lko`, direct `run`/`debug` of `.lko`.
+* Nestle (`larkin nestle`): debug stripping, consistent function mangling,
+  junk functions, XOR payload encryption, symbol map for decompilation.
+* FlowerLarkin (`larkin decompile` / `larkin flowerlarkin`): symbolic
+  pseudo-source reconstruction and `--asm`; best-effort control flow via labels.
+* LazyVim/Neovim assets updated for `believe`, `input`, `std::py`, LSP tables
+  and README; `.lko` remains an artifact and is not attached to the LSP.
+* Docs: bilingual `docs/{en,zh}/v0.2.2.md`, stdlib `std::py` section, CLI
+  reference, `input` builtin row, `R0016`; version bumped to 0.2.2.
+
+## Phase 6 — v0.2.2 follow-ups: gdb-style debugger, Nestle config, AST/stdlib/network
+
+* Debugger now displays the current source line at every stop and follows gdb
+  more closely: numbered breakpoints (line, file:line, function), temporary
+  breakpoints, enable/disable/delete, restart via `run`, source-level
+  `step`/`next`, instruction-level `stepi`/`nexti`, `finish`, `info
+  locals/args/globals/breakpoints/frame/line/source/stack`, `print`, `set`,
+  `list`, `disassemble` and `bt`/`where`.
+* Nestle rules moved into the target project's `project.yml` (`nestle:` section:
+  output, key, encrypt, strip_debug, mangle, junk, junk_count); CLI flags remain
+  per-invocation overrides.
+* `std::ast` extended with `tokens`, `validate`, `format`, `symbols` and
+  `diagnostics`, backed by `larkin/asttools.py`.
+* New stdlib modules: `std::time`, `std::random`, `std::path`, `std::hash`;
+  Python backends in `larkin/stdlib_extras.py`.
+* `std::network` rebuilt on `larkin/network_backend.py` (Python) with HTTP
+  timeouts/binary responses and raw TCP `Server`/`Connection` APIs for custom
+  text and Base64 binary payloads.
+* New example `examples/stdlib-extras`, integration tests for AST/stdlib/network
+  and project-config-driven Nestle; LazyVim/LSP tables updated for all modules.

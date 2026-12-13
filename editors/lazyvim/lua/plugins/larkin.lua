@@ -1,4 +1,4 @@
--- Larkin language support for LazyVim.
+-- Larkin language support for LazyVim (v0.2.2).
 --
 -- Copy this file to ~/.config/nvim/lua/plugins/larkin.lua (see
 -- editors/lazyvim/README.md).  It registers the `larkin` server with
@@ -11,6 +11,8 @@ return {
     init = function()
       -- `.lk` is the Larkin source extension.  Registering the filetype in
       -- `init` runs at startup, before the FileType event of the first buffer.
+      -- `.lko` is a compiled bytecode artifact, not source: do not attach the
+      -- language server to it.  Only `.lk` files are Larkin source.
       vim.filetype.add({ extension = { lk = "larkin" } })
     end,
     opts = function(_, opts)

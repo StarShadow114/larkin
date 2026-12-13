@@ -719,6 +719,7 @@ match 规则：
 |---|---|---|
 | `print(value: Any)` | `Void` | 输出，不换行 |
 | `println(value: Any)` | `Void` | 输出并换行 |
+| `input()` / `input(prompt: Str)` | `Str` | 从 stdin 读一行（不含换行）；EOF 返回 `""` |
 | `eprintln(value: Any)` | `Void` | 输出到标准错误并换行 |
 | `len(value: Str \| array)` | `Int` | 字符数/元素数 |
 | `push(array, value)` | `Void` | 向可变数组追加 |
@@ -755,7 +756,8 @@ match 规则：
 * 自定义运算符、隐式转换；
 * 在函数内部声明模块（一个文件就是一个模块）。
 
-这些限制的原因见 [faq.md](faq.md)。
+这些限制的原因见 [faq.md](faq.md)。较新版本增加了 `input`（上表）与可选的
+`std::py` Python 桥接，见 [v0.2.2](v0.2.2.md)。
 
 
 ## 12. 模块级绑定与 `lazy`

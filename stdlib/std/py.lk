@@ -1,0 +1,57 @@
+/// Minimal embedded Python bridge for Larkin (v0.2.2).
+///
+/// Python objects cross the boundary as opaque `Any` handles; primitive
+/// values, arrays and JSON-like mappings are converted automatically.
+/// Python code executes in this process with full Python builtins, so only
+/// trusted programs should use this module.
+export fn import_module(name: Str) -> Any {
+    return _py_import(name)
+}
+
+export fn call(target: Any, name: Str, args: [Any]) -> Any {
+    return _py_call(target, name, args)
+}
+
+export fn call_value(function: Any, args: [Any]) -> Any {
+    return _py_call_value(function, args)
+}
+
+export fn getattr(target: Any, name: Str) -> Any {
+    return _py_getattr(target, name)
+}
+
+export fn setattr(target: Any, name: Str, value: Any) -> Void {
+    _py_setattr(target, name, value)
+}
+
+export fn eval(code: Str) -> Any {
+    return _py_eval(code)
+}
+
+export fn run_code(code: Str) -> Void {
+    _py_exec(code)
+}
+
+export fn to_str(value: Any) -> Str {
+    return _py_to_str(value)
+}
+
+export fn to_int(value: Any) -> Int {
+    return _py_to_int(value)
+}
+
+export fn to_float(value: Any) -> Float {
+    return _py_to_float(value)
+}
+
+export fn to_bool(value: Any) -> Bool {
+    return _py_to_bool(value)
+}
+
+export fn is_none(value: Any) -> Bool {
+    return _py_is_none(value)
+}
+
+export fn type_name(value: Any) -> Str {
+    return _py_type(value)
+}

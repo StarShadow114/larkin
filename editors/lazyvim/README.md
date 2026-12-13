@@ -3,8 +3,13 @@
 This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
-settings and keyword completion.  No third-party Lua plugins beyond LazyVim's
-defaults (nvim-lspconfig, optionally nvim-cmp) are required.
+settings and keyword completion.  It is updated for **Larkin v0.2.2**:
+`believe` blocks, the `input` builtin, the `std::py` Python bridge and the new
+`std::ast`/`std::time`/`std::random`/`std::path`/`std::hash`/`std::network` APIs
+are recognised by syntax, completion and the language server.  `.lko` bytecode
+artifacts are not source files and are intentionally kept out of the LSP.
+No third-party Lua plugins beyond LazyVim's defaults (nvim-lspconfig, optionally
+nvim-cmp) are required.
 
 ```
 editors/lazyvim/
@@ -18,12 +23,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.2** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # sanity check
+  larkin --version              # should print larkin 0.2.2
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -121,8 +126,8 @@ header `#let head_define::lang` → English.
 | Feature | Detail |
 |---|---|
 | Diagnostics | `textDocument/publishDiagnostics` from the normal compiler pipeline (lexer, parser, checker) with `source = "larkin"`, the real code (`E1001`, `W0001`, …), severity and localised message. Files without a `project.yml` are checked standalone. |
-| Completion | Keywords, type keywords, builtins, stdlib modules (`std::io`, …), symbols declared in the buffer and common member/method names after `.`/`::`. Triggered on `.` and `:`. |
-| Hover | Markdown help for keywords, types, builtins, stdlib modules, error kinds (`E`/`W`/`R`) and declared symbols. |
+| Completion | Keywords (including `believe`), type keywords, builtins (including `input`), stdlib modules (`std::io`, `std::py`, …), symbols declared in the buffer and common member/method names after `.`/`::`. Triggered on `.` and `:`. |
+| Hover | Markdown help for keywords (`believe` included), types, builtins (`input` included), stdlib modules (`std::py` included), error kinds (`E`/`W`/`R`) and declared symbols. |
 | Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants). |
 | Document symbols | Outline for `fn`, `let`/`mut`, `struct`, `enum`, `trait`, `impl`, `class`, `newtype`, `type` declarations and their members. |
 | Fallback | Vim `syntax/larkin.vim` highlights without any LSP; `omnifunc=larkin#omni#complete` provides buffer keyword completion when the server is unavailable. |
@@ -130,6 +135,10 @@ header `#let head_define::lang` → English.
 The buffer is type-checked in a throw-away copy of the project (only `*.lk`,
 `*.lki` and `project.yml` are copied); your working tree and build cache are
 never modified.
+
+The compiler pipeline behind the server is the v0.2.2 one, so diagnostics for
+`input`, the Python bridge (`R0016` at run time) and all older language features
+are reported exactly as by `larkin check`.
 
 ## 6. Verify
 
@@ -155,7 +164,12 @@ larkin lsp
   `:lua =vim.diagnostic.get(0)`.
 * **No syntax colours** — ensure `syntax/` (or `after/syntax/`) is on
   `runtimepath` and run `:set syntax=larkin` once; `:syntax on` must be enabled
-  (LazyVim enables it).
+  (LazyVim enables it).  If `believe` is not highlighted but older keywords are,
+  the extension directory is stale: re-copy `syntax/larkin.vim` and
+  `autoload/larkin/omni.vim` from v0.2.2.
+* **`.lko` files show no diagnostics** — intentional: LKO is a compiled
+  hexadecimal bytecode artifact. Run `larkin run file.lko` or inspect it with
+  `larkin decompile file.lko` in a terminal instead.
 * **Completion only shows keywords** — the LSP client may still be attaching.
   Wait for `:LspInfo`, or use `<C-x><C-o>` (omnifunc fallback).
 * **Duplicate diagnostics** — some Larkin builds already ship a

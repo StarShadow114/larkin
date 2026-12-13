@@ -18,6 +18,10 @@ commands:
   new   NAME
   dump-tokens FILE
   dump-ast    FILE
+  debug [PATH]
+  lko   [PATH] [--output PATH] [--stdout]
+  nestle [PATH] [--output PATH] [--key KEY]
+  decompile [FILE] [--output PATH] [--asm]
 
   larkin --version
   larkin --help
@@ -47,7 +51,7 @@ error E0603.
 ## 3. `larkin build`
 
 ```sh
-larkin build [PATH] [--verbose] [--release] [--target vm|native]
+larkin build [PATH] [--verbose] [--release] [--target vm|native] [--emit-lko PATH]
 ```
 
 Compiles the project and writes the output named by `output` in `project.yml`.
@@ -62,6 +66,8 @@ Compiles the project and writes the output named by `output` in `project.yml`.
 * `--release` — request an optimised build for distribution. The exact
   optimisation level is compiler-defined; debug information is not needed by a
   release artefact.
+* `--emit-lko PATH` — additionally write the linked program as a hexadecimal
+  `.lko` bytecode file (see section 10).
 * `--verbose` — print one line per compilation unit, for example:
 
 ```text
@@ -84,14 +90,23 @@ larkin run [PATH] [--lang en|zh]
 ```
 
 Compiles the project (using the incremental cache) and immediately executes it
-in the VM.
+in the VM. When `PATH` is an `.lko` file, or starts with the `LKO1` magic, the
+already-linked bytecode is executed directly without compiling (see section 10).
 
-**Program arguments are not implemented.** Route A has no argv channel: `main`
-takes no parameters, no builtin exposes the process arguments, and `larkin run`
-does not forward anything to the program. `--` followed by values is therefore a
-usage error, not a way to pass program arguments. If a program needs
-configuration, compile the values into the source (or into a string constant) and
-rebuild.
+`main` may take either no parameters or one `[Str]` parameter. Everything after
+`--` is forwarded to that parameter (and is also available through
+`std::sys::args()`):
+
+```sh
+larkin run app.lk -- one two
+```
+
+```larkin
+fn main(argv: [Str]) -> Void {
+    println(str(len(argv)))   // 2
+    println(argv[0])          // one
+}
+```
 
 `run` exits with the program's result: `0` on success, `1` on a compile error or
 a runtime error. A runtime error prints the diagnostic (for example `R0001`)
@@ -189,7 +204,31 @@ line. `dump-ast` prints the parsed syntax tree for one file. Both accept a singl
 These commands are for compiler development and are not part of the stable
 user-facing API, but their output is useful when reporting a parser bug.
 
-## 10. Exit codes
+## 10. LKO, Nestle and FlowerLarkin
+
+```sh
+larkin lko [PATH] [-o OUT] [--stdout]
+larkin nestle [PATH] [-o OUT] [--key KEY] [--no-strip-debug] [--no-mangle] [--no-junk]
+larkin decompile FILE [-o OUT] [--asm] [--no-restore-names]
+larkin flowerlarkin FILE     # alias of decompile
+```
+
+* `lko` compiles a project (or one `.lk` file) and writes a textual,
+  hexadecimal `.lko` bytecode container. Without `-o`, the output is
+  `<name>.lko` next to the source/project. `--stdout` writes the container to
+  standard output.
+* `nestle` writes an obfuscated container: debug info stripped, function names
+  mangled and the payload encrypted. It is deterrence, not security.
+`nestle` reads its rules from the target project's `nestle:` section; `--key`, `--[no-]strip-debug`, `--[no-]mangle`, `--[no-]junk` and `--[no-]encrypt` override individual fields.
+* `decompile` (FlowerLarkin) reconstructs pseudo-source from an `.lko` file.
+  `--asm` prints the exact bytecode listing instead; `--no-restore-names` keeps
+  Nestle-mangled names.
+* `larkin run FILE.lko` and `larkin debug FILE.lko` execute/debug bytecode
+  directly. Checksums reject corrupted containers.
+
+See [v0.2.2](v0.2.2.md) for the format, commands and limitations.
+
+## 11. Exit codes
 
 | Code | Meaning |
 |---|---|
@@ -202,7 +241,7 @@ A configuration error such as a missing `project.yml` (E0601), an invalid config
 value (E0603) or a missing entry file (E0604) is reported as a diagnostic and
 uses exit code `1`: the command line was well-formed, the project was not.
 
-## 11. Environment variables
+## 12. Environment variables
 
 | Variable | Effect |
 |---|---|
@@ -212,7 +251,7 @@ uses exit code `1`: the command line was well-formed, the project was not.
 | `TERM` | `TERM=dumb` disables colour in `auto` mode. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Locale used as the last language signal before falling back to English. |
 
-## 12. Typical session
+## 13. Typical session
 
 ```sh
 larkin new demo

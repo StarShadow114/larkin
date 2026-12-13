@@ -13,6 +13,7 @@ use the links below to jump straight to the page you need.
 | [Frequently asked questions](faq.md) | Common errors, design rationale, phase-2 notes and limitations |
 | [What's new in v0.2](v0.2.md) | try/except/finally, with, class, Long, pointers, stdlib, macros, LSP and ELF |
 | [What's new in v0.2.1](v0.2.1.md) | The `believe` block and the source-level debugger |
+| [What's new in v0.2.2](v0.2.2.md) | input, Python bridge, LKO/Nestle/FlowerLarkin, AST and stdlib expansion, Python network servers |
 
 ## 2. Learn the language
 
@@ -29,12 +30,13 @@ use the links below to jump straight to the page you need.
 | Page | What it covers |
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
-| [Diagnostic code reference](error-codes.md) | All 127 error, warning and runtime codes, with triggers and fixes |
-| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network and crawler |
+| [Diagnostic code reference](error-codes.md) | All 128 error, warning and runtime codes, with triggers and fixes |
+| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path and hash |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links
 
+* v0.2.2 changes → [v0.2.2.md](v0.2.2.md)
 * v0.2.1 changes → [v0.2.1.md](v0.2.1.md)
 * Standard library API → [stdlib.md](stdlib.md)
 * All v0.2 language features → [v0.2.md](v0.2.md)

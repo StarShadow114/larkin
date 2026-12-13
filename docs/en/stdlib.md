@@ -113,7 +113,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.1"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.2"` in this release). |
 
 ### Example
 
@@ -185,10 +185,10 @@ fn main() -> Void {
 }
 ```
 
-## 7. `std::ast` — parsing Larkin source
+## 7. `std::ast` — parsing and formatting Larkin source
 
-The AST module exposes the compiler's parser at runtime. Both functions accept
-Larkin source text and return the AST as a JSON string.
+The AST module exposes the compiler's front end at runtime. All functions
+accept source text; JSON results are stable machine-readable strings.
 
 ### API
 
@@ -196,6 +196,11 @@ Larkin source text and return the AST as a JSON string.
 |---|---|---|
 | `dump` | `fn dump(source: Str) -> Str` | Parse `source` and return the AST as JSON. |
 | `json` | `fn json(source: Str) -> Str` | Alias of `dump`. |
+| `tokens` | `fn tokens(source: Str) -> Str` | Lex `source`; return `{tokens:[{kind,text,value,line,column}],ok}` as JSON. |
+| `validate` | `fn validate(source: Str) -> Bool` | True when the source lexes and parses without errors. |
+| `format` | `fn format(source: Str) -> Str` | Format source with the compiler formatter; invalid input is returned unchanged. |
+| `symbols` | `fn symbols(source: Str) -> Str` | Return the top-level declaration outline as JSON. |
+| `diagnostics` | `fn diagnostics(source: Str) -> Str` | Return lexical/parser diagnostics as JSON (`code`, `line`, `column`, `message`). |
 
 ### Example
 
@@ -203,36 +208,53 @@ Larkin source text and return the AST as a JSON string.
 import std::ast
 
 fn main() -> Void {
-    let tree = ast::dump("fn answer() -> Int { return 42 }")
-    println(str(len(tree) > 0))
+    let source = "fn answer() -> Int { return 42 }"
+    println(str(ast::validate(source)))       // true
+    println(ast::symbols(source))              // {"symbols":[...],"ok":true}
+    println(ast::format("fn  x()->Void{}"))    // fn x() -> Void { }
+    println(ast::tokens(source))               // token JSON
 }
 ```
 
-`ast::dump` is best effort: syntax errors are not reported to the caller in
-v0.2, and the returned JSON describes whatever the parser could read.
+`validate`/`diagnostics` cover lexing and parsing; type checking a fragment
+still requires a project context (`larkin check`).
 
-## 8. `std::network` — HTTP/HTTPS client
+## 8. `std::network` — HTTP client and TCP client/server
 
-A client-side HTTP/HTTPS library built on the Python standard library. It
-never starts a server and does not manage cookies or redirects beyond the
-underlying library defaults.
+The runtime implementation lives in Python (`larkin/network_backend.py`). The
+module keeps the v0.2 HTTP client API and adds raw TCP servers/connections for
+custom text or binary payloads.
 
 ### API
 
 | Item | Signature | Description |
 |---|---|---|
-| `Response` | `class Response { let status: Str; let headers: Str; let body: Str }` | Response value. |
-| `Response.text` | `fn text(self) -> Str` | Return `body`. |
-| `request` | `fn request(method: Str, url: Str, headers: Str, body: Str) -> Response` | Perform one request. |
-| `get` | `fn get(url: Str) -> Response` | `GET` without headers. |
-| `post` | `fn post(url: Str, body: Str) -> Response` | `POST` without headers. |
-| `get_with_headers` | `fn get_with_headers(url: Str, headers: Str) -> Response` | `GET` with headers. |
+| `Response` | `class Response { status, headers, body: Str }` | HTTP text response. |
+| `BinaryResponse` | `class BinaryResponse { status, headers, body_base64: Str }` | HTTP response with a Base64 body. |
+| `request` | `fn request(method: Str, url: Str, headers: Str, body: Str) -> Response` | One HTTP request. |
+| `request_timeout` | `fn request_timeout(method, url, headers, body, timeout_ms: Int) -> Response` | HTTP request with a timeout. |
+| `request_bytes` | `fn request_bytes(method, url, headers, body_base64: Str, timeout_ms: Int) -> BinaryResponse` | HTTP request with a Base64 body; response body is Base64. |
+| `get` / `post` / `get_with_headers` | as in v0.2 | Convenience HTTP wrappers. |
+| `Server` | `class Server { handle: Int }` | Bound listening socket. |
+| `Server.port` | `fn port(self) -> Int` | Actual bound port (use port `0` for an ephemeral port). |
+| `Server.accept` | `fn accept(self) -> Connection` | Block until one connection arrives. |
+| `Server.settimeout` | `fn settimeout(self, milliseconds: Int) -> Void` | Accept timeout; `0` means blocking. |
+| `Server.close` | `fn close(self) -> Void` | Close the listener. |
+| `Connection` | `class Connection { handle: Int }` | Accepted or outgoing connection. |
+| `Connection.send` | `fn send(self, text: Str) -> Void` | Send UTF-8 text. |
+| `Connection.send_base64` | `fn send_base64(self, data: Str) -> Void` | Send raw bytes decoded from Base64. |
+| `Connection.recv` | `fn recv(self, limit: Int) -> Str` | Receive up to `limit` bytes, decoded as UTF-8. |
+| `Connection.recv_base64` | `fn recv_base64(self, limit: Int) -> Str` | Receive raw bytes, returned as Base64. |
+| `Connection.settimeout` / `close` | `fn settimeout(self, ms) -> Void` / `fn close(self) -> Void` | Socket options / close. |
+| `listen` | `fn listen(host: Str, port: Int) -> Server` | Bind and listen on TCP. |
+| `connect` | `fn connect(host: Str, port: Int) -> Connection` | Open a TCP connection. |
 
-`headers` is a newline-separated `Name: value` string. `status` is a string
-such as `"200"`. Network failures raise `R0013` (invalid URL, DNS failure,
-connection error, timeout, ...).
+Headers use newline-separated `Name: value`. Network failures raise `R0013`.
+The VM is single-threaded: `accept`/`recv` block until data or the configured
+timeout; handle one connection at a time, or use the Python bridge for threaded
+servers.
 
-### Example
+### Example — HTTP client
 
 ```larkin
 import std::network
@@ -244,6 +266,23 @@ fn main() -> Void {
 }
 ```
 
+### Example — TCP server and custom payload
+
+```larkin
+import std::network
+
+fn main() -> Void {
+    let server = network::listen("127.0.0.1", 0)
+    println(str(server.port()))       // tell a client where to connect
+    let conn = server.accept()
+    let payload = conn.recv(4096)
+    conn.send("echo:" + payload)
+    conn.close()
+    server.close()
+}
+```
+
+## 9. `std::crawler` — simple link extraction
 ## 9. `std::crawler` — simple link extraction
 
 ### API
@@ -273,7 +312,48 @@ fn main() -> Void {
 }
 ```
 
-## 10. Errors and limitations
+## 10. `std::py` — Python bridge
+
+The Python bridge is optional; it is not needed by programs that do not import
+it. It is not a sandbox: imported Python code runs with full Python builtins in
+the same process. Only use trusted code.
+
+### API
+
+| Function | Signature | Description |
+|---|---|---|
+| `import_module` | `fn import_module(name: Str) -> Any` | Import a module and return an opaque handle. |
+| `call` | `fn call(target: Any, name: Str, args: [Any]) -> Any` | Call `target.name(*args)`. |
+| `call_value` | `fn call_value(function: Any, args: [Any]) -> Any` | Call an opaque callable value. |
+| `getattr` | `fn getattr(target: Any, name: Str) -> Any` | Read a module/object attribute. |
+| `setattr` | `fn setattr(target: Any, name: Str, value: Any) -> Void` | Set an attribute. |
+| `eval` | `fn eval(code: Str) -> Any` | Evaluate a Python expression. |
+| `run_code` | `fn run_code(code: Str) -> Void` | Execute Python statements. |
+| `to_str` | `fn to_str(value: Any) -> Str` | Python `str(value)`. |
+| `to_int` | `fn to_int(value: Any) -> Int` | Python `int(value)`. |
+| `to_float` | `fn to_float(value: Any) -> Float` | Python `float(value)`. |
+| `to_bool` | `fn to_bool(value: Any) -> Bool` | Python `bool(value)`. |
+| `is_none` | `fn is_none(value: Any) -> Bool` | True for Python `None`. |
+| `type_name` | `fn type_name(value: Any) -> Str` | Python type name. |
+
+Primitive values, arrays and JSON-like mappings cross the boundary
+automatically; other Python objects remain opaque `Any` handles. Failures raise
+**R0016**. See [v0.2.2](v0.2.2.md) for the full mapping and the Python embedding
+API.
+
+### Example
+
+```larkin
+import std::py
+
+fn main() -> Void {
+    let math = py::import_module("math")
+    println(str(py::call(math, "sqrt", [81.0])))   // 9.0
+    println(str(py::eval("6 * 7")))                 // 42
+}
+```
+
+## 11. Errors and limitations
 
 | Code | Raised by | Meaning |
 |---|---|---|
@@ -281,20 +361,75 @@ fn main() -> Void {
 | `R0013` | `std::network`, `std::crawler` | HTTP/HTTPS request failed. |
 | `R0014` | `std::json` | JSON parse/serialise failed. |
 | `R0015` | `std::base64` | Base64 decoding failed. |
+| `R0016` | `std::py` | Python bridge call, conversion or import failed. |
 
 Limitations in v0.2:
 
-* No HTTP server, cookie jar, streaming body, custom TLS configuration or
-  redirect policy.
+* No built-in HTTP server/framework: raw TCP servers are available, but HTTP
+  request parsing/response writing is the program's responsibility.
+* No cookie jar, streaming body API, custom TLS configuration or redirect
+  policy.
 * JSON is dynamic (`Any`) and has no statically typed object/array API.
 * `std::ast` does not surface syntax errors to the caller.
 * The crawler does not resolve relative links or recurse.
 * Standard-library modules are compiled on demand like user modules; the first
   build writes normal incremental-cache entries.
 
-## 11. Runtime helpers (pointer and memory)
+## 12. Runtime helpers (pointer and memory)
 
 Pointers and memory blocks are language runtime features, not a `std` module:
 `&x`, `*p`, `mem_alloc`, `mem_read`, `mem_write`, `mem_len` and `mem_free` are
 available without imports. See [What's New in v0.2](v0.2.md) for their
 semantics and safety rules (`R0010`/`R0011`).
+
+
+## 13. `std::time` — clocks and sleeping
+
+| Function | Signature | Description |
+|---|---|---|
+| `now` | `fn now() -> Float` | Current Unix time in seconds (fractional). |
+| `unix_ms` | `fn unix_ms() -> Int` | Current Unix time in milliseconds. |
+| `sleep_ms` | `fn sleep_ms(milliseconds: Int) -> Void` | Sleep; negative values raise `R0008`. |
+| `format` | `fn format(unix: Float, format: Str) -> Str` | Local-time `strftime` formatting. |
+| `iso8601` | `fn iso8601(unix: Float) -> Str` | Local ISO-8601 timestamp (seconds precision). |
+
+Time is wall-clock and affected by system clock changes; it is not a monotonic
+timer.
+
+## 14. `std::random` — pseudo-random numbers
+
+| Function | Signature | Description |
+|---|---|---|
+| `seed` | `fn seed(value: Int) -> Void` | Seed the process-wide generator. |
+| `int` | `fn int(low: Int, high: Int) -> Int` | Inclusive random integer. |
+| `float` | `fn float() -> Float` | Uniform float in `[0, 1)`. |
+| `choice` | `fn choice(values: [Any]) -> Any` | One random element (empty array raises `R0008`). |
+| `shuffle` | `fn shuffle(values: [Any]) -> [Any]` | Return a shuffled copy. |
+
+This generator is reproducible after `seed` but is **not cryptographic**; use
+`std::hash`/Python `secrets` for security-sensitive randomness.
+
+## 15. `std::path` — path string helpers
+
+| Function | Signature | Description |
+|---|---|---|
+| `join` | `fn join(left: Str, right: Str) -> Str` | Join two path components. |
+| `basename` | `fn basename(path: Str) -> Str` | Final component. |
+| `dirname` | `fn dirname(path: Str) -> Str` | Parent component. |
+| `extname` | `fn extname(path: Str) -> Str` | Extension including the leading dot. |
+| `abspath` | `fn abspath(path: Str) -> Str` | Absolute path. |
+| `normpath` | `fn normpath(path: Str) -> Str` | Normalise `..`/`.` components. |
+| `exists` | `fn exists(path: Str) -> Bool` | True when the path exists. |
+
+Paths use the host OS separator; Windows and POSIX projects can therefore
+produce different strings.
+
+## 16. `std::hash` — hashes of UTF-8 text
+
+| Function | Signature | Description |
+|---|---|---|
+| `sha256` / `sha1` / `md5` | `fn ...(text: Str) -> Str` | Lowercase hexadecimal digest. |
+| `crc32` | `fn crc32(text: Str) -> Int` | Unsigned 32-bit CRC. |
+
+Hashes are one-way and operate on UTF-8 bytes. MD5/SHA-1 are provided for
+interoperability and checksums, not for new security designs.

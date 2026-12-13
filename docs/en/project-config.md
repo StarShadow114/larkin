@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.1.0
+version: 0.2.2
 authors: []
 description: ""
 lang: en
@@ -31,6 +31,13 @@ incremental:
   enabled: true
   cache_dir: .larkin-cache
   lock_timeout_ms: 5000
+nestle:
+  output: build/my-project.nestle.lko
+  encrypt: true
+  strip_debug: true
+  mangle: true
+  junk: true
+  junk_count: 1
 format:
   indent: 4
   max_width: 100
@@ -50,7 +57,7 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.1.0"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.2"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
@@ -61,6 +68,7 @@ the empty-collection defaults.
 | `incremental` | mapping | see table | Cache behaviour. |
 | `format` | mapping | see table | Formatter options. |
 | `test` | mapping | see table | Test discovery. |
+| `nestle` | mapping | see table | Obfuscation rules used by `larkin nestle`. |
 
 A field with the wrong YAML type (for example a quoted string where a boolean is
 expected) is **E0602**, whose arguments are the dotted YAML path, the expected
@@ -124,7 +132,39 @@ comma to multi-line list-like constructs when it is `true`.
 if any test fails. Test discovery only applies to `larkin test`; `build` and `run`
 ignore `test.dir` and never compile test-only files unless they are imported.
 
-## 7. `dependencies`
+## 7. `nestle`
+
+The `nestle:` section stores the obfuscation rules for the project. `larkin
+nestle` reads it automatically; command-line flags override individual fields.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `output` | path (string) | `build/<name>.nestle.lko` | Default output path, relative to the project root. |
+| `key` | string | `""` | XOR key; empty means generate a random key at obfuscation time. |
+| `encrypt` | boolean | `true` | Encrypt the compressed payload (Nestle layer). |
+| `strip_debug` | boolean | `true` | Remove source paths, line tables and local names. |
+| `mangle` | boolean | `true` | Rename user functions consistently. |
+| `junk` | boolean | `true` | Append dead junk functions. |
+| `junk_count` | integer | `1` | Number of junk functions (0–64). |
+
+Example:
+
+```yaml
+nestle:
+  output: dist/app.nestle.lko
+  key: "release-2026"
+  encrypt: true
+  strip_debug: true
+  mangle: true
+  junk: true
+  junk_count: 3
+```
+
+The same rules can be overridden per invocation, for example
+`larkin nestle . --no-strip-debug` for a debuggable build. Nestle is a
+deterrence layer, not security; see [v0.2.2](v0.2.2.md).
+
+## 8. `dependencies`
 
 Dependencies are source dependencies: they are resolved to directories containing
 their own source tree, and their modules can be imported.
@@ -151,7 +191,7 @@ A malformed dependency entry (no source, both `git` and `path`, or a missing
 offending key. The fetched/extracted directory layout is the same as a normal
 project: a `project.yml` plus a source tree.
 
-## 8. YAML subset rules
+## 9. YAML subset rules
 
 The configuration parser supports:
 
@@ -181,7 +221,7 @@ are null, and anything else is a string. Quote a value to force it to stay a
 string: `version: 1.0` would be read as a float and `entry: 123` as an integer,
 so write `version: "1.0"` and `entry: "123"` when text is required.
 
-## 9. Minimal valid file
+## 10. Minimal valid file
 
 ```yaml
 name: hello
@@ -191,7 +231,7 @@ entry: src/main.lk
 Everything else falls back to a default. This is the smallest configuration
 `larkin build` accepts.
 
-## 10. Diagnostics summary
+## 11. Diagnostics summary
 
 | Code | Severity | Trigger |
 |---|---|---|
@@ -207,7 +247,7 @@ All of them are rendered like any other diagnostic; see
 [diagnostics.md](diagnostics.md).
 
 
-## 11. Header definitions (`#let`)
+## 12. Header definitions (`#let`)
 
 Header definitions are compiler input, not runtime data. They may appear at the
 top of any `.lk` file (before the first declaration; comments, attributes and

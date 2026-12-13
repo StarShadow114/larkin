@@ -61,7 +61,7 @@ __all__ = [
 
 CONFIG_FILENAME = "project.yml"
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.2.1"
+DEFAULT_VERSION = "0.2.2"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"
@@ -122,6 +122,19 @@ class TestOptions:
 
 
 @dataclass
+class NestleOptions:
+    """Obfuscation rules for :command:`larkin nestle` (``nestle:`` section)."""
+
+    output: str = ""
+    key: str = ""
+    encrypt: bool = True
+    strip_debug: bool = True
+    mangle: bool = True
+    junk: bool = True
+    junk_count: int = 1
+
+
+@dataclass
 class Dependency:
     """One entry of the ``dependencies:`` map.
 
@@ -153,6 +166,7 @@ class ProjectConfig:
     incremental: IncrementalOptions
     format: FormatOptions
     test: TestOptions
+    nestle: NestleOptions = field(default_factory=NestleOptions)
     raw: dict[str, Any] = field(default_factory=dict)
     #: Additional module search roots (used by ``larkin test`` so test files
     #: can import the project's own modules).
@@ -296,6 +310,7 @@ def default_config(root: Path) -> ProjectConfig:
         incremental=IncrementalOptions(),
         format=FormatOptions(),
         test=TestOptions(),
+        nestle=NestleOptions(),
         raw={},
     )
 
@@ -318,6 +333,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "incremental",
         "format",
         "test",
+        "nestle",
     }
 )
 _COMPILER_KEYS = frozenset(
@@ -326,6 +342,9 @@ _COMPILER_KEYS = frozenset(
 _INCREMENTAL_KEYS = frozenset({"enabled", "cache_dir", "lock_timeout_ms"})
 _FORMAT_KEYS = frozenset({"indent", "max_width", "trailing_comma"})
 _TEST_KEYS = frozenset({"dir", "pattern"})
+_NESTLE_KEYS = frozenset(
+    {"output", "key", "encrypt", "strip_debug", "mangle", "junk", "junk_count"}
+)
 _DEPENDENCY_KEYS = frozenset({"git", "tag", "path"})
 
 
@@ -601,6 +620,41 @@ class _ConfigValidator:
             pattern = DEFAULT_TEST_PATTERN
         return TestOptions(dir=directory, pattern=pattern)
 
+    def _nestle(self) -> NestleOptions:
+        node = self._mapping(self.raw, "nestle", "nestle")
+        self._unknown(node, "nestle", _NESTLE_KEYS)
+        output = self._string(node, "output", "nestle.output", "")
+        assert output is not None
+        key = self._string(node, "key", "nestle.key", "")
+        assert key is not None
+        encrypt = self._boolean(node, "encrypt", "nestle.encrypt", True)
+        strip_debug = self._boolean(
+            node, "strip_debug", "nestle.strip_debug", True
+        )
+        mangle = self._boolean(node, "mangle", "nestle.mangle", True)
+        junk = self._boolean(node, "junk", "nestle.junk", True)
+        junk_count = self._integer(
+            node, "junk_count", "nestle.junk_count", 1
+        )
+        if junk_count < 0 or junk_count > 64:
+            self._add(
+                "E0603",
+                "nestle.junk_count",
+                path="nestle.junk_count",
+                value=junk_count,
+                expected="an integer between 0 and 64",
+            )
+            junk_count = 1
+        return NestleOptions(
+            output=output,
+            key=key,
+            encrypt=encrypt,
+            strip_debug=strip_debug,
+            mangle=mangle,
+            junk=junk,
+            junk_count=junk_count,
+        )
+
     def _dependencies(self, root: Path) -> dict[str, Dependency]:
         node = self._mapping(self.raw, "dependencies", "dependencies")
         dependencies: dict[str, Dependency] = {}
@@ -764,6 +818,7 @@ class _ConfigValidator:
             incremental=self._incremental(),
             format=self._format(),
             test=self._test(),
+            nestle=self._nestle(),
             raw=self.raw,
         )
 
@@ -910,6 +965,13 @@ def write_default_project(root: Path) -> Path:
         "  enabled: true\n"
         f"  cache_dir: {DEFAULT_CACHE_DIR}\n"
         f"  lock_timeout_ms: {_DEFAULT_LOCK_TIMEOUT_MS}\n"
+        "nestle:\n"
+        f"  output: {dump_scalar('build/' + name + '.nestle.lko')}\n"
+        "  encrypt: true\n"
+        "  strip_debug: true\n"
+        "  mangle: true\n"
+        "  junk: true\n"
+        "  junk_count: 1\n"
         "format:\n"
         "  indent: 4\n"
         f"  max_width: {_DEFAULT_MAX_WIDTH}\n"

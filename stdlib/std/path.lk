@@ -1,0 +1,8 @@
+/// Portable path string helpers (host OS semantics).
+export fn join(left: Str, right: Str) -> Str { return _path_join(left, right) }
+export fn basename(path: Str) -> Str { return _path_basename(path) }
+export fn dirname(path: Str) -> Str { return _path_dirname(path) }
+export fn extname(path: Str) -> Str { return _path_extname(path) }
+export fn abspath(path: Str) -> Str { return _path_abspath(path) }
+export fn normpath(path: Str) -> Str { return _path_normpath(path) }
+export fn exists(path: Str) -> Bool { return _path_exists(path) }

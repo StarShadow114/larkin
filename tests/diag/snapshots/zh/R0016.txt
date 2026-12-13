@@ -1,0 +1,16 @@
+error[R0016]: Python 桥接错误：import 'larkin_no_such_module_for_diagnostics': ModuleNotFoundError: No module named 'larkin_no_such_module_for_diagnostics'
+  --> /root/Larkin/stdlib/std/py.lk:8:12
+  |
+8 |     return _py_import(name)
+  |            ^
+  |
+  = explanation:
+    通过内嵌 Python 桥接的调用失败：模块或属性可能不存在，Python 调用可能
+    抛出了异常，或者 Larkin 值无法转换为 Python 值（或反向转换失败）。
+  = help:
+    检查模块/函数名与参数类型，并捕获或避免 Python 异常。只应在可信程序中使用
+    Python 桥接。
+
+stack trace:
+  0  std::py::import_module at /root/Larkin/stdlib/std/py.lk:8:12
+  1  main::main at <file>:5:18

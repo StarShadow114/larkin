@@ -1,5 +1,8 @@
-/// HTTP/HTTPS client helpers.
-
+/// HTTP/HTTPS client and raw TCP client/server helpers.
+///
+/// The runtime implementation lives in `larkin/network_backend.py` (Python),
+/// so the same module can start a server, accept connections and exchange
+/// custom text or Base64 (binary-safe) payloads.
 export class Response {
     let status: Str
     let headers: Str
@@ -14,6 +17,44 @@ export class Response {
     fn text(self) -> Str { return self.body }
 }
 
+export class BinaryResponse {
+    let status: Str
+    let headers: Str
+    let body_base64: Str
+
+    fn init(status: Str, headers: Str, body_base64: Str) -> Void {
+        self.status = status
+        self.headers = headers
+        self.body_base64 = body_base64
+    }
+}
+
+export class Connection {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn send(self, text: Str) -> Void { _net_send(self.handle, text) }
+    fn send_base64(self, data: Str) -> Void { _net_send_b64(self.handle, data) }
+    fn recv(self, limit: Int) -> Str { return _net_recv(self.handle, limit) }
+    fn recv_base64(self, limit: Int) -> Str { return _net_recv_b64(self.handle, limit) }
+    fn settimeout(self, milliseconds: Int) -> Void {
+        _net_settimeout(self.handle, milliseconds)
+    }
+    fn close(self) -> Void { _net_close(self.handle) }
+}
+
+export class Server {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn port(self) -> Int { return _net_port(self.handle) }
+    fn accept(self) -> Connection { return Connection(_net_accept(self.handle)) }
+    fn settimeout(self, milliseconds: Int) -> Void {
+        _net_settimeout(self.handle, milliseconds)
+    }
+    fn close(self) -> Void { _net_close(self.handle) }
+}
+
 fn parse_response(raw: Str) -> Response {
     let first = _str_index(raw, "\n")
     let status = raw[0..first]
@@ -24,8 +65,38 @@ fn parse_response(raw: Str) -> Response {
     return Response(status, headers, body)
 }
 
+fn parse_binary_response(raw: Str) -> BinaryResponse {
+    let first = _str_index(raw, "\n")
+    let status = raw[0..first]
+    let rest = raw[first + 1..]
+    let separator = _str_index(rest, "\n\n")
+    let headers = rest[0..separator]
+    let body = rest[separator + 2..]
+    return BinaryResponse(status, headers, body)
+}
+
 export fn request(method: Str, url: Str, headers: Str, body: Str) -> Response {
     return parse_response(_http(url, method, headers, body))
+}
+
+export fn request_timeout(
+    method: Str,
+    url: Str,
+    headers: Str,
+    body: Str,
+    timeout_ms: Int,
+) -> Response {
+    return parse_response(_http_timeout(url, method, headers, body, timeout_ms))
+}
+
+export fn request_bytes(
+    method: Str,
+    url: Str,
+    headers: Str,
+    body_base64: Str,
+    timeout_ms: Int,
+) -> BinaryResponse {
+    return parse_binary_response(_http_bytes(url, method, headers, body_base64, timeout_ms))
 }
 
 export fn get(url: Str) -> Response {
@@ -38,4 +109,12 @@ export fn post(url: Str, body: Str) -> Response {
 
 export fn get_with_headers(url: Str, headers: Str) -> Response {
     return request("GET", url, headers, "")
+}
+
+export fn listen(host: Str, port: Int) -> Server {
+    return Server(_net_listen(host, port))
+}
+
+export fn connect(host: Str, port: Int) -> Connection {
+    return Connection(_net_connect(host, port))
 }

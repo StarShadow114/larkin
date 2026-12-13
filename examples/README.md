@@ -35,6 +35,9 @@ diagnostics to stderr. Exit code `0` means success.
 | `structs-enums/` | Structs, nested structs, inherent `impl` methods, field mutation through `mut`, enums with payloads, exhaustive `match`, range patterns and guards. |
 | `generics/` | Generic functions, structs and enums, monomorphised instantiations, explicit (`identity[Int](7)`) and inferred (`identity(8)`) type arguments. |
 | `modules/` | A multi-file project: `src/util/math.lk` and `src/util/text.lk` with `export`, imported as a module, an aliased module, a single aliased item, and a named `import { ... } from ...` list. |
+| `believe/` | The v0.2.1 `believe` block: a compile-time expression rewrite. |
+| `python-bridge/` | v0.2.2 `std::py`: call Python `math`/`json` from Larkin. |
+| `stdlib-extras/` | v0.2.2 `std::ast`, `std::path` and `std::hash` extensions. |
 | `optionals-traits/` | Optional types (`T?`, `nil`, postfix `!`), exhaustive matching over optionals, and traits with `impl Trait for Type` and static dispatch. |
 
 ## Conventions used by the examples

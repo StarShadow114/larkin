@@ -147,6 +147,7 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | R0013 | runtime | network request failed | 网络请求失败 |
 | R0014 | runtime | JSON conversion failed | JSON 转换失败 |
 | R0015 | runtime | Base64 decoding failed | Base64 解码失败 |
+| R0016 | runtime | Python bridge error | Python 桥接错误 |
 | E0901 | error | macro expansion failed | 宏展开失败 |
 | E0910 | error | invalid inner attribute | 内部属性无效 |
 

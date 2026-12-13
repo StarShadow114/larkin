@@ -1,0 +1,8 @@
+import std::py
+
+fn main() -> Void {
+    let math = py::import_module("math")
+    println(str(py::call(math, "sqrt", [81.0])))
+    println(str(py::eval("6 * 7")))
+    println(py::type_name(py::import_module("json")))
+}

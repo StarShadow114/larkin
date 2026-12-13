@@ -1,0 +1,16 @@
+import std::ast
+
+import std::hash
+
+import std::path
+
+fn main() -> Void {
+    let source = "fn add(a: Int, b: Int) -> Int { return a + b }"
+    println(str(ast::validate(source)))
+    println(ast::symbols(source))
+    println(path::join("examples", "hello.lk"))
+    println(path::basename("/tmp/app.lk"))
+    println(path::extname("app.lk"))
+    println(hash::sha256("larkin"))
+    println(str(hash::crc32("larkin")))
+}

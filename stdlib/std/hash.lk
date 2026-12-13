@@ -1,0 +1,5 @@
+/// Cryptographic and checksum hashes of UTF-8 text, returned as lowercase hex.
+export fn sha256(text: Str) -> Str { return _hash_sha256(text) }
+export fn sha1(text: Str) -> Str { return _hash_sha1(text) }
+export fn md5(text: Str) -> Str { return _hash_md5(text) }
+export fn crc32(text: Str) -> Int { return _hash_crc32(text) }

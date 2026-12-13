@@ -72,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="optimisation level 3")
     build.add_argument("--target", choices=("vm", "native", "elf"),
                        help="output target override")
+    build.add_argument("--emit-lko", metavar="PATH",
+                       help="also write the linked program as a hexadecimal .lko file")
 
     run = subparsers.add_parser("run", parents=[common],
                                 help="compile and execute the project")
@@ -128,6 +130,50 @@ def build_parser() -> argparse.ArgumentParser:
                        help="output target override")
     debug.add_argument("argv", nargs=argparse.REMAINDER,
                        help="arguments passed to main(argv)")
+
+    lko = subparsers.add_parser(
+        "lko", parents=[common], help="compile to a hexadecimal .lko bytecode file"
+    )
+    lko.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    lko.add_argument("-o", "--output", help="output .lko path (default: <name>.lko)")
+    lko.add_argument("--stdout", action="store_true",
+                     help="write the LKO container to stdout")
+    lko.add_argument("--release", action="store_true",
+                     help="optimisation level 3")
+
+    nestle = subparsers.add_parser(
+        "nestle", parents=[common], help="obfuscate a program into a .lko file (Nestle)"
+    )
+    nestle.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    nestle.add_argument("-o", "--output", help="output .lko path")
+    nestle.add_argument("--key", help="Nestle XOR key (default: project.yml or random)")
+    nestle.add_argument("--strip-debug", dest="strip_debug", action="store_true",
+                        default=None, help="override nestle.strip_debug to true")
+    nestle.add_argument("--no-strip-debug", dest="strip_debug", action="store_false",
+                        default=None, help="keep source paths, line tables and local names")
+    nestle.add_argument("--mangle", dest="mangle", action="store_true",
+                        default=None, help="override nestle.mangle to true")
+    nestle.add_argument("--no-mangle", dest="mangle", action="store_false",
+                        default=None, help="keep original function names")
+    nestle.add_argument("--junk", dest="junk", action="store_true",
+                        default=None, help="override nestle.junk to true")
+    nestle.add_argument("--no-junk", dest="junk", action="store_false",
+                        default=None, help="do not append dead junk functions")
+    nestle.add_argument("--encrypt", dest="encrypt", action="store_true",
+                        default=None, help="override nestle.encrypt to true")
+    nestle.add_argument("--no-encrypt", dest="encrypt", action="store_false",
+                        default=None, help="do not encrypt the LKO payload")
+
+    decompile = subparsers.add_parser(
+        "decompile", parents=[common], aliases=["flowerlarkin"],
+        help="decompile a .lko file (FlowerLarkin)"
+    )
+    decompile.add_argument("file", help=".lko bytecode file")
+    decompile.add_argument("-o", "--output", help="write decompiled text to a file")
+    decompile.add_argument("--asm", action="store_true",
+                           help="emit the exact bytecode listing instead of pseudo-source")
+    decompile.add_argument("--no-restore-names", action="store_true",
+                           help="keep Nestle-mangled names")
 
     lsp = subparsers.add_parser(
         "lsp", help="run the language server on stdin/stdout (for editors)"
@@ -267,6 +313,16 @@ def _cmd_build(args: argparse.Namespace) -> int:
         return 1
     if not result.ok or result.bundle is None:
         return 1
+    emit_lko = _arg(args, "emit_lko")
+    if emit_lko:
+        from .lko import write_lko
+
+        try:
+            lko_path = write_lko(emit_lko, result.bundle, compiler=__version__)
+        except OSError as error:
+            print(f"error: cannot write LKO file: {error}", file=sys.stderr)
+            return 1
+        print(f"wrote {lko_path} (LKO bytecode, hexadecimal)")
     output = build_mod.package_program(result.bundle, config, __version__)
     kind = (
         "ELF executable"
@@ -283,6 +339,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     from . import build as build_mod
 
     target = _target(args)
+    if _is_lko_target(target):
+        return _run_lko(target, args)
     bag = DiagnosticBag()
     config = _load_config(target, bag)
     i18n = _make_i18n(_arg(args, "lang"), config)
@@ -318,6 +376,8 @@ def _cmd_debug(args: argparse.Namespace) -> int:
     from .vm import LarkinRuntimeError, LarkinThrown
 
     target = _target(args)
+    if _is_lko_target(target):
+        return _debug_lko(target, args)
     bag = DiagnosticBag()
     config = _load_config(target, bag)
     i18n = _make_i18n(_arg(args, "lang"), config)
@@ -354,6 +414,217 @@ def _cmd_debug(args: argparse.Namespace) -> int:
     except LarkinRuntimeError as error:
         print(error.render(renderer), file=sys.stderr)
         return 1
+
+
+def _is_lko_target(target: Path) -> bool:
+    if not target.is_file():
+        return False
+    if target.suffix.lower() == ".lko":
+        return True
+    try:
+        with target.open("r", encoding="utf-8", errors="replace") as stream:
+            return stream.readline().strip() == "LKO1"
+    except OSError:
+        return False
+
+
+def _program_args(args: argparse.Namespace) -> list[str]:
+    values = list(getattr(args, "argv", []) or [])
+    if values and values[0] == "--":
+        values = values[1:]
+    return values
+
+
+def _run_lko(target: Path, args: argparse.Namespace) -> int:
+    from . import build as build_mod
+    from .diag import DiagnosticBag
+    from .i18n import I18n
+    from .lko import LkoError, load_lko
+
+    try:
+        bundle = load_lko(target)
+    except LkoError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    i18n = _make_i18n(_arg(args, "lang"))
+    return build_mod.run_program(
+        bundle, DiagnosticBag(), i18n, argv=_program_args(args)
+    )
+
+
+def _debug_lko(target: Path, args: argparse.Namespace) -> int:
+    from . import build as build_mod
+    from .debugger import Debugger, DebuggerQuit
+    from .diag import DiagnosticBag
+    from .i18n import I18n
+    from .lko import LkoError, load_lko
+    from .vm import LarkinRuntimeError, LarkinThrown
+
+    try:
+        bundle = load_lko(target)
+    except LkoError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    i18n = _make_i18n(_arg(args, "lang"))
+    try:
+        return Debugger(bundle, _program_args(args)).run()
+    except DebuggerQuit:
+        return 0
+    except LarkinThrown as error:
+        print(build_mod.render_custom_error(error, i18n), file=sys.stderr)
+        return 0 if error.error.kind == "W" else 1
+    except LarkinRuntimeError as error:
+        print(error.render(Renderer(i18n)), file=sys.stderr)
+        return 1
+
+
+def _artifact_bundle(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any] | None, Any]:
+    """Compile the project selected by ``args.path`` for an lko artifact.
+
+    Returns ``(bundle, config)``; both are ``None`` when compilation failed.
+    """
+    from . import build as build_mod
+
+    target = _target(args)
+    bag = DiagnosticBag()
+    config = _load_config(target, bag)
+    i18n = _make_i18n(_arg(args, "lang"), config)
+    renderer = Renderer(i18n, _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return None, None
+    bag.diagnostics.clear()
+    if _arg(args, "release"):
+        config.compiler.optimization = 3
+    result = build_mod.build_project(
+        config, bag, do_codegen=True, require_main=True, target_override="vm"
+    )
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return None, None
+    if not result.ok or result.bundle is None:
+        return None, None
+    return result.bundle, config
+
+
+def _default_lko_path(target: Path) -> Path:
+    if target.is_dir():
+        return target / f"{target.name}.lko"
+    return target.with_suffix(".lko")
+
+
+def _cmd_lko(args: argparse.Namespace) -> int:
+    from .lko import encode_bundle
+
+    bundle, _config = _artifact_bundle(args)
+    if bundle is None:
+        return 1
+    text = encode_bundle(bundle, compiler=__version__)
+    if _arg(args, "stdout"):
+        sys.stdout.write(text)
+        return 0
+    target = _target(args)
+    output = Path(_arg(args, "output") or _default_lko_path(target))
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8")
+    except OSError as error:
+        print(f"error: cannot write LKO file: {error}", file=sys.stderr)
+        return 1
+    print(f"wrote {output} (LKO hexadecimal bytecode, {len(text)} bytes)")
+    return 0
+
+
+def _cmd_nestle(args: argparse.Namespace) -> int:
+    from .lko import encode_bundle
+    from .nestle import nestle_bundle
+
+    bundle, config = _artifact_bundle(args)
+    if bundle is None or config is None:
+        return 1
+    rules = config.nestle
+    strip_debug = (
+        rules.strip_debug if _arg(args, "strip_debug") is None
+        else bool(_arg(args, "strip_debug"))
+    )
+    mangle = (
+        rules.mangle if _arg(args, "mangle") is None
+        else bool(_arg(args, "mangle"))
+    )
+    junk = rules.junk if _arg(args, "junk") is None else bool(_arg(args, "junk"))
+    encrypt = (
+        rules.encrypt if _arg(args, "encrypt") is None
+        else bool(_arg(args, "encrypt"))
+    )
+    key = _arg(args, "key") or rules.key
+    obfuscated, symbols = nestle_bundle(
+        bundle,
+        strip_debug=strip_debug,
+        mangle=mangle,
+        junk=junk,
+        junk_count=rules.junk_count,
+    )
+    text = encode_bundle(
+        obfuscated,
+        nestle=encrypt,
+        key=key or None,
+        strip_debug=strip_debug,
+        mangle=mangle,
+        symbols=symbols,
+        compiler=__version__,
+    )
+    target = _target(args)
+    if _arg(args, "output"):
+        output = Path(_arg(args, "output"))
+    elif rules.output:
+        configured = Path(rules.output).expanduser()
+        output = configured if configured.is_absolute() else config.root / configured
+    else:
+        output = _default_lko_path(target).with_name(
+            _default_lko_path(target).stem + ".nestle.lko"
+        )
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text, encoding="utf-8")
+    except OSError as error:
+        print(f"error: cannot write Nestle file: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"wrote {output} (Nestle LKO, {len(text)} bytes, "
+        f"{len(symbols)} mangled/junk symbol(s))"
+    )
+    return 0
+
+
+def _cmd_decompile(args: argparse.Namespace) -> int:
+    from .decompiler import decompile_bundle
+    from .lko import LkoError, parse_lko
+
+    try:
+        bundle, header = parse_lko(args.file)
+    except LkoError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    symbols = None if _arg(args, "no_restore_names") else header.get("symbols")
+    text = decompile_bundle(
+        bundle,
+        symbols=symbols,
+        assembly=bool(_arg(args, "asm")),
+        source_name=str(args.file),
+    )
+    output = _arg(args, "output")
+    if output:
+        try:
+            Path(output).write_text(text, encoding="utf-8")
+        except OSError as error:
+            print(f"error: cannot write decompiled output: {error}", file=sys.stderr)
+            return 1
+        print(f"wrote {output} (FlowerLarkin output)")
+    else:
+        sys.stdout.write(text)
+    return 0
 
 
 def _cmd_lsp(args: argparse.Namespace) -> int:
@@ -571,6 +842,10 @@ _COMMANDS = {
     "check": _cmd_check,
     "lsp": _cmd_lsp,
     "debug": _cmd_debug,
+    "lko": _cmd_lko,
+    "nestle": _cmd_nestle,
+    "decompile": _cmd_decompile,
+    "flowerlarkin": _cmd_decompile,
     "fmt": _cmd_fmt,
     "test": _cmd_test,
     "new": _cmd_new,

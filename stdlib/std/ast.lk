@@ -1,3 +1,8 @@
-/// Parse Larkin source and return its AST as JSON.
+/// Parse and inspect Larkin source.
 export fn dump(source: Str) -> Str { return _ast_dump(source) }
 export fn json(source: Str) -> Str { return _ast_dump(source) }
+export fn tokens(source: Str) -> Str { return _ast_tokens(source) }
+export fn validate(source: Str) -> Bool { return _ast_validate(source) }
+export fn format(source: Str) -> Str { return _ast_format(source) }
+export fn symbols(source: Str) -> Str { return _ast_symbols(source) }
+export fn diagnostics(source: Str) -> Str { return _ast_diagnostics(source) }

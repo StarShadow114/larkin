@@ -1,0 +1,6 @@
+/// Pseudo-random numbers. Seed for reproducible sequences; not cryptographic.
+export fn seed(value: Int) -> Void { _random_seed(value) }
+export fn int(low: Int, high: Int) -> Int { return _random_int(low, high) }
+export fn float() -> Float { return _random_float() }
+export fn choice(values: [Any]) -> Any { return _random_choice(values) }
+export fn shuffle(values: [Any]) -> [Any] { return _random_shuffle(values) }

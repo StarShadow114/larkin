@@ -1,0 +1,17 @@
+error[R0016]: Python bridge error: import 'larkin_no_such_module_for_diagnostics': ModuleNotFoundError: No module named 'larkin_no_such_module_for_diagnostics'
+  --> /root/Larkin/stdlib/std/py.lk:8:12
+  |
+8 |     return _py_import(name)
+  |            ^
+  |
+  = explanation:
+    A call through the embedded Python bridge failed: the module or attribute
+    may be missing, the Python call may have raised an exception, or a Larkin
+    value could not be converted to a Python value (or back).
+  = help:
+    Check the module/function name and the argument types, and catch or avoid
+    Python exceptions. Only trusted programs should use the Python bridge.
+
+stack trace:
+  0  std::py::import_module at /root/Larkin/stdlib/std/py.lk:8:12
+  1  main::main at <file>:5:18

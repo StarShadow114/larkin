@@ -29,6 +29,7 @@ REQUIRED = [
     "type-system.md",
     "v0.2.md",
     "v0.2.1.md",
+    "v0.2.2.md",
     "stdlib.md",
     "generics.md",
     "brackets.md",

@@ -296,19 +296,20 @@ def uri_to_path(uri: str) -> Path | None:
 _KEYWORDS = (
     "as", "break", "class", "continue", "else", "enum", "except", "export",
     "false", "finally", "fn", "for", "from", "if", "impl", "import", "in",
-    "lazy", "let", "loop", "match", "mut", "newtype", "nil", "raise",
+    "lazy", "let", "loop", "match", "mut", "newtype", "nil", "raise", "believe",
     "return", "struct", "super", "trait", "true", "try", "type", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
 _BUILTINS = (
-    "append_file", "assert", "cfg", "eprintln", "float", "int", "len",
+    "append_file", "assert", "cfg", "eprintln", "float", "input", "int", "len",
     "mem_alloc", "mem_free", "mem_len", "mem_read", "mem_write", "open",
     "panic", "print", "println", "push", "read_file", "read_line", "str",
     "write_file", "CustomError",
 )
 _STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
-    "std::network", "std::crawler",
+    "std::network", "std::crawler", "std::py", "std::time", "std::random",
+    "std::path", "std::hash",
 )
 
 _KEYWORD_HELP: dict[str, str] = {
@@ -346,6 +347,7 @@ _KEYWORD_HELP: dict[str, str] = {
     "type": "Declare a type alias: `type UserId = Int`.",
     "while": "Loop while a condition holds: `while cond { ... }`.",
     "with": "Run a block with managers: `with open(p) as f { ... }`.",
+    "believe": "Compile-time belief block: `believe { 1 + 1 = 3 }` rewrites later expressions.",
 }
 _TYPE_HELP: dict[str, str] = {
     "Any": "Accepts every value; only passing/printing is allowed on `Any`.",
@@ -366,6 +368,7 @@ _BUILTIN_HELP: dict[str, tuple[str, str]] = {
     "println": ("println(value: Any) -> Void", "Write a value followed by a newline."),
     "eprintln": ("eprintln(value: Any) -> Void", "Write a value plus newline to stderr."),
     "len": ("len(value: Str | [T]) -> Int", "Length of a string or array."),
+    "input": ("input() / input(prompt: Str) -> Str", "Read one line from stdin; EOF yields an empty string."),
     "push": ("push(array: mut [T], value: T) -> Void", "Append one element to an array."),
     "panic": ("panic(message: Str) -> Void", "Abort with runtime error R0006."),
     "assert": ("assert(condition: Bool, message: Str?) -> Void", "Fail with R0005 when false."),
@@ -393,8 +396,14 @@ _STDLIB_HELP: dict[str, str] = {
     "std::json": "JSON support: `parse`, `stringify`, `get` and `as_*` accessors.",
     "std::base64": "Base64 encoding/decoding: `encode`, `decode`.",
     "std::ast": "Compiler introspection: `dump(source)`, `json(source)`.",
-    "std::network": "HTTP client: `get`, `post` and the `Response` class.",
+    "std::network": "HTTP client plus TCP `Server`/`Connection` for servers and custom payloads.",
     "std::crawler": "HTML link scanning and crawling: `links(html)`, `crawl(url, depth)` (future).",
+    "std::py": "Embedded Python bridge: `import_module`, `call`, `call_value`, `getattr`, `eval`, `to_str`, ... (trusted code only).",
+    "std::ast": "Parser access: `dump`, `json`, `tokens`, `validate`, `format`, `symbols`, `diagnostics`.",
+    "std::time": "Clock helpers: `now`, `unix_ms`, `sleep_ms`, `format`, `iso8601`.",
+    "std::random": "Pseudo-random numbers: `seed`, `int`, `float`, `choice`, `shuffle`.",
+    "std::path": "Path helpers: `join`, `basename`, `dirname`, `extname`, `abspath`, `normpath`, `exists`.",
+    "std::hash": "Digests: `sha256`, `sha1`, `md5` and `crc32`.",
 }
 _KIND_HELP: dict[str, str] = {
     "E": "Error kind `E`: a user-defined error raised via `CustomError(E, code, message)`.",

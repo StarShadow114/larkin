@@ -12,6 +12,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
 | [v0.2 新特性](v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
 | [v0.2.1 新特性](v0.2.1.md) | `believe` 块与源码级调试器 |
+| [v0.2.2 新特性](v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
 
 ## 2. 学习语言
 
@@ -29,7 +30,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
 | [错误码参考](error-codes.md) | 全部 127 个错误、警告与运行期码，含触发示例与修复方式 |
-| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network 与 crawler 的 API 参考 |
+| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path 与 hash 的 API 参考 |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口

@@ -17,6 +17,10 @@ commands:
   new   NAME
   dump-tokens FILE
   dump-ast    FILE
+  debug [PATH]
+  lko   [PATH] [--output PATH] [--stdout]
+  nestle [PATH] [--output PATH] [--key KEY]
+  decompile [FILE] [--output PATH] [--asm]
 
   larkin --version
   larkin --help
@@ -44,7 +48,7 @@ E0603。
 ## 3. `larkin build`
 
 ```sh
-larkin build [PATH] [--verbose] [--release] [--target vm|native]
+larkin build [PATH] [--verbose] [--release] [--target vm|native] [--emit-lko PATH]
 ```
 
 编译项目，并写出 `project.yml` 中 `output` 指定的输出文件。
@@ -79,9 +83,19 @@ larkin run [PATH] [--lang en|zh]
 
 编译项目（复用增量缓存）并立即在虚拟机中执行。
 
-**程序参数未实现。** 路线 A 没有 argv 通道：`main` 不接受参数，没有内建函数暴露进程参数，
-`larkin run` 也不会向程序转发任何内容。因此 `--` 后跟值属于用法错误，而不是传递程序参数的
-方式。程序需要配置时，请把值写进源码（或字符串常量）并重新构建。
+`main` 可以不接收参数，也可以接收一个 `[Str]` 参数。`--` 之后的内容会转发给该参数
+（也可通过 `std::sys::args()` 获取）：
+
+```sh
+larkin run app.lk -- one two
+```
+
+```larkin
+fn main(argv: [Str]) -> Void {
+    println(str(len(argv)))   // 2
+    println(argv[0])          // one
+}
+```
 
 `run` 以程序的结果作为退出状态：成功为 `0`，编译错误或运行时错误为 `1`。运行时错误会打印
 诊断（例如 `R0001`），并附完整调用栈，包含函数名与源码位置。
@@ -167,7 +181,28 @@ larkin dump-ast FILE
 
 这些命令面向编译器开发，不属于稳定的用户接口，但在报告解析器缺陷时其输出很有用。
 
-## 10. 退出码
+## 10. LKO、Nestle 与 FlowerLarkin
+
+```sh
+larkin lko [PATH] [-o OUT] [--stdout]
+larkin nestle [PATH] [-o OUT] [--key KEY] [--no-strip-debug] [--no-mangle] [--no-junk]
+larkin decompile FILE [-o OUT] [--asm] [--no-restore-names]
+larkin flowerlarkin FILE     # decompile 的别名
+```
+
+* `lko` 编译项目（或单个 `.lk` 文件）并写出文本十六进制 `.lko` 字节码容器。
+  不给 `-o` 时输出为源码/项目旁的 `<name>.lko`；`--stdout` 写到标准输出。
+* `nestle` 写出混淆容器：默认去除调试信息、混淆函数名并加密 payload。它是
+  威慑层，不是安全保护。
+`nestle` 从目标项目的 `nestle:` 节读取规则；`--key`、`--[no-]strip-debug`、`--[no-]mangle`、`--[no-]junk` 与 `--[no-]encrypt` 可覆盖单个字段。
+* `decompile`（FlowerLarkin）从 `.lko` 重建伪源码；`--asm` 精确打印反汇编，
+  `--no-restore-names` 保留 Nestle 混淆名。
+* `larkin run FILE.lko` 与 `larkin debug FILE.lko` 直接运行/调试字节码；
+  校验和会拒绝损坏容器。
+
+格式、命令与限制见 [v0.2.2](v0.2.2.md)。
+
+## 11. 退出码
 
 | 退出码 | 含义 |
 |---|---|
@@ -179,7 +214,7 @@ larkin dump-ast FILE
 配置错误（例如缺少 `project.yml`（E0601）、配置值无效（E0603）、入口文件缺失（E0604））
 会作为诊断报告并使用退出码 `1`：命令行本身是合法的，是项目不合法。
 
-## 11. 环境变量
+## 12. 环境变量
 
 | 变量 | 作用 |
 |---|---|
@@ -189,7 +224,7 @@ larkin dump-ast FILE
 | `TERM` | `TERM=dumb` 在 `auto` 模式下禁用颜色。 |
 | `LC_ALL`、`LC_MESSAGES`、`LANG` | 回退到英文之前最后使用的区域设置信号。 |
 
-## 12. 典型会话
+## 13. 典型会话
 
 ```sh
 larkin new demo

@@ -33,7 +33,7 @@
   "fn" "let" "mut" "if" "else" "while" "for" "in" "return" "break"
   "continue" "loop" "struct" "enum" "impl" "trait" "match" "import"
   "export" "as" "from" "true" "false" "nil" "lazy" "try" "except"
-  "finally" "raise" "with" "class" "newtype" "type" "super"
+  "finally" "raise" "with" "class" "newtype" "type" "super" "believe"
 ] @keyword
 
 ; ---------------------------------------------------------------------------

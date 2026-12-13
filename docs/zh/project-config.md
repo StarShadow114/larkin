@@ -12,7 +12,7 @@
 
 ```yaml
 name: my-project
-version: 0.1.0
+version: 0.2.2
 authors: []
 description: ""
 lang: en
@@ -28,6 +28,13 @@ incremental:
   enabled: true
   cache_dir: .larkin-cache
   lock_timeout_ms: 5000
+nestle:
+  output: build/my-project.nestle.lko
+  encrypt: true
+  strip_debug: true
+  mangle: true
+  junk: true
+  junk_count: 1
 format:
   indent: 4
   max_width: 100
@@ -46,7 +53,7 @@ test:
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `name` | 字符串 | 目录名 | 项目名，供 `new` 与默认 `output` 使用。 |
-| `version` | 字符串 | `"0.1.0"` | 自由格式的版本号，记录在生成的产物中。 |
+| `version` | 字符串 | `"0.2.2"` | 自由格式的版本号，记录在生成的产物中。 |
 | `authors` | 字符串序列 | `[]` | 仅元数据；没有作者时可省略。 |
 | `description` | 字符串 | `""` | 仅元数据。 |
 | `lang` | `en` 或 `zh` | `en` | 诊断语言，`--lang` 可覆盖；其他值是 **E0603**。 |
@@ -57,6 +64,7 @@ test:
 | `incremental` | 映射 | 见表格 | 缓存行为。 |
 | `format` | 映射 | 见表格 | 格式化器选项。 |
 | `test` | 映射 | 见表格 | 测试发现。 |
+| `nestle` | 映射 | 见表格 | `larkin nestle` 使用的混淆规则。 |
 
 字段的 YAML 类型错误（例如布尔位置写了带引号的字符串）是 **E0602**，其参数为点分 YAML
 路径、期望类型与实际类型。消息中的类型词是 `string`、`integer`、`boolean`、`float`、
@@ -114,7 +122,38 @@ zipapp，其中嵌入虚拟机与字节码；它不是机器码，运行时需�
 `larkin test`；`build` 与 `run` 忽略 `test.dir`，也不会编译仅用于测试的文件，除非它们被
 导入。
 
-## 7. `dependencies`
+## 7. `nestle`
+
+`nestle:` 节保存项目的混淆规则。`larkin nestle` 会自动读取；命令行参数可覆盖
+单个字段。
+
+| 字段 | 类型 | 默认值 | 含义 |
+|---|---|---|---|
+| `output` | 路径（字符串） | `build/<name>.nestle.lko` | 默认输出路径（相对项目根）。 |
+| `key` | 字符串 | `""` | XOR 密钥；为空时在混淆时随机生成。 |
+| `encrypt` | 布尔 | `true` | 加密压缩 payload（Nestle 层）。 |
+| `strip_debug` | 布尔 | `true` | 移除源码路径、行表与局部变量名。 |
+| `mangle` | 布尔 | `true` | 一致地重命名用户函数。 |
+| `junk` | 布尔 | `true` | 追加死垃圾函数。 |
+| `junk_count` | 整数 | `1` | 垃圾函数数量（0–64）。 |
+
+示例：
+
+```yaml
+nestle:
+  output: dist/app.nestle.lko
+  key: "release-2026"
+  encrypt: true
+  strip_debug: true
+  mangle: true
+  junk: true
+  junk_count: 3
+```
+
+每次调用也可以覆盖规则，例如 `larkin nestle . --no-strip-debug` 得到可调试
+构建。Nestle 是威慑层，不是安全保护；见 [v0.2.2](v0.2.2.md)。
+
+## 8. `dependencies`
 
 依赖是**源码依赖**：解析为包含自身源码树的目录，其模块可以被导入。
 
@@ -139,7 +178,7 @@ dependencies:
 **E0603** 报告，并给出出错键的点分路径。拉取/解压后的目录布局与普通项目相同：包含
 `project.yml` 与源码树。
 
-## 8. YAML 子集规则
+## 9. YAML 子集规则
 
 配置解析器支持：
 
@@ -168,7 +207,7 @@ dependencies:
 `version: 1.0` 会被读成浮点，`entry: 123` 会被读成整数，因此需要文本时应写
 `version: "1.0"`、`entry: "123"`。
 
-## 9. 最小可用文件
+## 10. 最小可用文件
 
 ```yaml
 name: hello
@@ -177,7 +216,7 @@ entry: src/main.lk
 
 其他字段都使用默认值。这是 `larkin build` 能接受的最小配置。
 
-## 10. 诊断小结
+## 11. 诊断小结
 
 | 错误码 | 严重级别 | 触发条件 |
 |---|---|---|
@@ -192,7 +231,7 @@ entry: src/main.lk
 它们与其他诊断的渲染方式相同，见 [diagnostics.md](diagnostics.md)。
 
 
-## 11. 头定义（`#let`）
+## 12. 头定义（`#let`）
 
 头定义是给编译器看的输入，不是运行时数据。它可以出现在任意 `.lk` 文件开头（第一个
 声明之前；注释、属性以及其他 `#let` 行可以出现在它前面），也可以放在模块同名的

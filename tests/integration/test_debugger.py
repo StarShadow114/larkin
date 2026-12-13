@@ -1,4 +1,4 @@
-"""Integration tests for the v0.2.1 source debugger."""
+"""Integration tests for the gdb-style source debugger."""
 
 from __future__ import annotations
 
@@ -39,8 +39,11 @@ class DebuggerTests(unittest.TestCase):
             "next\ninfo locals\nprint x\ncontinue\nquit\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Paused (entry)", result.stderr)
+        self.assertIn("main (", result.stderr)
+        self.assertIn("let x = 7", result.stderr)
+        self.assertIn("println(str(x))", result.stderr)
         self.assertIn("x = 7", result.stderr)
+        self.assertIn("$1 = 7", result.stderr)
         self.assertEqual(result.stdout, "7\n")
 
     def test_line_breakpoint(self) -> None:
@@ -54,7 +57,8 @@ class DebuggerTests(unittest.TestCase):
             "break 4\ncontinue\ninfo locals\nquit\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Paused (breakpoint)", result.stderr)
+        self.assertIn("Breakpoint 1", result.stderr)
+        self.assertIn("println(str(b))", result.stderr)
         self.assertIn("a = 1", result.stderr)
         self.assertIn("b = 3", result.stderr)
 
@@ -68,13 +72,48 @@ fn main() -> Void {
     println(str(add(2, 3)))
 }
 """,
-            "break add\ncontinue\nbt\ninfo locals\nquit\n",
+            "break add\ncontinue\nbt\ninfo args\nquit\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("function breakpoint", result.stderr)
-        self.assertIn("add", result.stderr)
+        self.assertIn("Breakpoint 1", result.stderr)
+        self.assertIn("main::add", result.stderr)
+        self.assertIn("return a + b", result.stderr)
+        self.assertIn("#0  main::add", result.stderr)
         self.assertIn("a = 2", result.stderr)
         self.assertIn("b = 3", result.stderr)
+
+    def test_source_step_enters_function_and_next_over(self) -> None:
+        result = self.run_debugger(
+            """fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn main() -> Void {
+    let x = 1
+    let y = 2
+    let z = add(x, y)
+    println(str(z))
+}
+""",
+            "next\nnext\nstep\ninfo args\nnext\nnext\nquit\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("let z = add(x, y)", result.stderr)
+        self.assertIn("main::add", result.stderr)
+        self.assertIn("return a + b", result.stderr)
+        self.assertIn("a = 1", result.stderr)
+
+    def test_restart_with_run(self) -> None:
+        result = self.run_debugger(
+            """fn main() -> Void {
+    println("again")
+}
+""",
+            "run\ncontinue\nquit\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Restarting program", result.stderr)
+        self.assertEqual(result.stdout, "again\n")
 
 
 if __name__ == "__main__":

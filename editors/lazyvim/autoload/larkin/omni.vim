@@ -9,7 +9,7 @@ let s:keywords = [
       \ 'export', 'false', 'finally', 'fn', 'for', 'from', 'if', 'impl',
       \ 'import', 'in', 'lazy', 'let', 'loop', 'match', 'mut', 'newtype',
       \ 'nil', 'raise', 'return', 'struct', 'super', 'trait', 'true', 'try',
-      \ 'type', 'while', 'with',
+      \ 'type', 'while', 'with', 'believe',
       \ ]
 
 let s:types = [
@@ -18,7 +18,7 @@ let s:types = [
       \ ]
 
 let s:builtins = [
-      \ 'append_file', 'assert', 'cfg', 'eprintln', 'float', 'int', 'len',
+      \ 'append_file', 'assert', 'cfg', 'eprintln', 'float', 'input', 'int', 'len',
       \ 'mem_alloc', 'mem_free', 'mem_len', 'mem_read', 'mem_write', 'open',
       \ 'panic', 'print', 'println', 'push', 'read_file', 'read_line', 'str',
       \ 'write_file', 'CustomError',
@@ -26,7 +26,8 @@ let s:builtins = [
 
 let s:modules = [
       \ 'std::io', 'std::os', 'std::sys', 'std::json', 'std::base64',
-      \ 'std::ast', 'std::network', 'std::crawler',
+      \ 'std::ast', 'std::network', 'std::crawler', 'std::py', 'std::time',
+      \ 'std::random', 'std::path', 'std::hash',
       \ ]
 
 function! s:collect_words() abort
