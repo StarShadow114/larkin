@@ -7,4 +7,6 @@ route choice and ``docs/ARCHITECTURE.md`` for the internal contract.
 
 __version__ = "0.2.2"
 
-__all__ = ["__version__"]
+from .langdebug import LangDebug  # noqa: E402  (LangDebug marker)
+
+__all__ = ["__version__", "LangDebug"]

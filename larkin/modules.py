@@ -215,10 +215,22 @@ class _Discoverer:
         if self.project_root not in roots:
             roots.append(self.project_root)
         roots.extend(self.extra_roots)
+        from . import langdebug
+
         for root in roots:
             candidate = self._candidate(root, segments)
             if candidate is not None:
+                langdebug.log(
+                    "resolve", module="::".join(segments),
+                    importer_root=str(importer_root),
+                    found=str(candidate), root=str(root),
+                )
                 return candidate
+        langdebug.log(
+            "resolve-miss", module="::".join(segments),
+            importer_root=str(importer_root),
+            roots=",".join(str(root) for root in roots),
+        )
         return None
 
     @staticmethod
@@ -284,11 +296,20 @@ class _Discoverer:
             return self.modules[module_path]
         from .parser import parse_script, parse_source
 
+        from . import langdebug
+
+        langdebug.log("module/parse-start", module=module_path, path=str(path))
         cleaned, context = header.preprocess_file(path, self.bag)
         if str(path).lower().endswith(".lks"):
             module = parse_script(cleaned, str(path), module_path, self.bag)
         else:
             module = parse_source(cleaned, str(path), module_path, self.bag)
+        langdebug.log(
+            "module/parse-done",
+            module=module_path,
+            declarations=len(module.decls),
+            chars=len(cleaned),
+        )
         module.header_context = context
         self.contexts[module_path] = context
         self.modules[module_path] = module
@@ -305,13 +326,34 @@ class _Discoverer:
         queue: list[tuple[str, Path, Path]] = [
             (entry_module, entry_path, self.src_root)
         ]
+        from . import langdebug
+
+        langdebug.log(
+            "discover/start",
+            entry=entry_module,
+            entry_path=str(entry_path),
+            src_root=str(self.src_root),
+            roots=",".join(str(item) for item in self.extra_roots),
+        )
         while queue:
             module_path, path, root = queue.pop(0)
             if module_path in self.modules:
                 continue
+            langdebug.log(
+                "discover/module",
+                module=module_path,
+                path=str(path),
+                queue_remaining=len(queue),
+            )
             module = self.load(path, module_path, root)
             edges: list[str] = []
             for decl in scan_imports(module):
+                langdebug.log(
+                    "discover/import",
+                    module=module_path,
+                    import_path="::".join(decl.path),
+                    import_kind=getattr(decl, "import_kind", ""),
+                )
                 targets = self._resolve_import_targets(decl, root)
                 if not targets:
                     joined = "::".join(decl.path) if decl.path else "<empty>"
@@ -337,8 +379,17 @@ class _Discoverer:
                              self._root_for_file(target_file, root))
                         )
             self.deps[module_path] = list(dict.fromkeys(edges))
+            langdebug.log(
+                "discover/edges", module=module_path,
+                deps=",".join(self.deps[module_path]),
+            )
 
         order = self._topological_order(entry_module)
+        langdebug.log(
+            "discover/order",
+            order=",".join(order),
+            module_count=len(self.modules),
+        )
         return LoadedProject(
             root=Path(self.config.root),
             config=self.config,

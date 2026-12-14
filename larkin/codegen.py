@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import os
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Iterable
@@ -1641,16 +1642,40 @@ def link(
                         missing.setdefault(target, []).append((function, -1))
         return missing
 
+    from . import langdebug
+
+    try:
+        max_rounds = int(os.environ.get("LARKIN_LINK_MAX_ROUNDS", "10000"))
+    except ValueError:
+        max_rounds = 10000
     changed = True
+    rounds = 0
     while changed:
         changed = False
         missing = collect_calls()
+        rounds += 1
+        langdebug.log(
+            "link/round",
+            round=rounds,
+            functions=len(functions),
+            missing=len(missing),
+            sample=",".join(list(missing)[:8]),
+        )
+        if rounds > max_rounds:
+            raise CodegenError(
+                f"monomorphisation exceeded {max_rounds} rounds "
+                f"({len(functions)} functions, {len(missing)} missing targets); "
+                "set LARKIN_LINK_MAX_ROUNDS to adjust or run with --langdebug"
+            )
         for target, sites in missing.items():
             if target.startswith("builtin::") or target in functions:
                 continue
             template_name = target.split("$")[0]
             template = functions.get(template_name)
             if template is None:
+                langdebug.log(
+                    "link/unresolved", target=target, sites=len(sites)
+                )
                 continue  # unresolved: bytecode validation will report it
             clone = copy.deepcopy(template)
             clone.name = target
@@ -1658,7 +1683,14 @@ def link(
             unit = unit_of.get(template_name)
             if unit is not None:
                 unit.functions.append(clone)
+            langdebug.log(
+                "link/clone",
+                target=target,
+                template=template_name,
+                code_len=len(getattr(clone, "code", [])),
+            )
             changed = True
+    langdebug.log("link/rounds-done", rounds=rounds, functions=len(functions))
 
     bundle = bytecode.program_bundle(units, entry, entry_function)
     validate = getattr(bytecode, "validate_bundle", None)

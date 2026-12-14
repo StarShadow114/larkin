@@ -121,7 +121,24 @@ def build_project(
         except AttributeError:  # pragma: no cover - frozen config
             pass
 
+    from . import langdebug
+
     stream = verbose_stream if verbose_stream is not None else sys.stderr
+    langdebug.log(
+        "build/config",
+        root=str(getattr(config, "root", "")),
+        entry=str(getattr(config, "entry", "")),
+        output=str(getattr(config, "output", "")),
+        target=getattr(getattr(config, "compiler", None), "target", None),
+        optimization=getattr(getattr(config, "compiler", None), "optimization", None),
+        debug_info=getattr(getattr(config, "compiler", None), "debug_info", None),
+        incremental=getattr(getattr(config, "incremental", None), "enabled", None),
+        cache_dir=getattr(getattr(config, "incremental", None), "cache_dir", None),
+        lock_timeout_ms=getattr(
+            getattr(config, "incremental", None), "lock_timeout_ms", None
+        ),
+        do_codegen=do_codegen,
+    )
     if verbose:
         print("[build] discovering modules...", file=stream, flush=True)
     loaded = modules.discover(config, bag)
@@ -155,7 +172,9 @@ def build_project(
     if do_codegen:
         cache = BuildCache(config, bag)
         try:
+            langdebug.log("cache/lock-wait", lock=str(cache.dir / "lock"))
             with cache.locked():
+                langdebug.log("cache/lock-acquired")
                 cache.load_manifest()
                 try:
                     return _build_units(
@@ -203,6 +222,7 @@ def _build_units(
     require_main: bool,
     verbose: bool,
 ) -> BuildResult:
+    from . import langdebug
     from .checker import check_module
     from .typesys import Interface, interface_hash
 
@@ -258,12 +278,26 @@ def _build_units(
         )
         status = UnitStatus(module=module_path, hit=False)
         index_before = len(bag.diagnostics)
+        langdebug.log(
+            "unit/start",
+            module=module_path,
+            path=str(source_path),
+            deps=",".join(dep_modules),
+            cache_enabled=bool(cache is not None and cache.enabled),
+        )
 
         if cache is not None and cache.enabled:
             key = cache.compute_key(module_path, source_digest, dep_hashes)
             record = cache.unit_record(module_path)
             hit = False
             reason = ""
+            langdebug.log(
+                "cache/probe",
+                module=module_path,
+                key=key,
+                source_hash=source_digest,
+                deps=",".join(f"{name}={digest}" for name, digest in dep_hashes.items()),
+            )
             if record is None:
                 reason = "no cached entry"
             elif record.get("source_hash") != source_digest:
@@ -288,14 +322,24 @@ def _build_units(
                         interfaces[module_path] = interface
                         status.hit = True
             if hit:
+                langdebug.log("unit/cache-hit", module=module_path, key=key)
                 statuses.append(status)
                 verbose_line(status)
                 continue
+            langdebug.log(
+                "unit/cache-miss",
+                module=module_path,
+                key=key,
+                reason=reason,
+                record_key=(record or {}).get("key"),
+                record_source=(record or {}).get("source_hash"),
+            )
             status.reason = reason
         else:
             status.reason = "cache disabled"
 
         # -- miss: type-check -----------------------------------------
+        langdebug.log("unit/check-start", module=module_path)
         interface = check_module(
             module,
             interfaces,
@@ -318,8 +362,15 @@ def _build_units(
             result.interfaces = interfaces
             result.ok = False
             return result
+        langdebug.log(
+            "unit/check-done",
+            module=module_path,
+            diagnostics=len(bag.diagnostics) - index_before,
+            interface_hash=interface_hash(interface),
+        )
         interfaces[module_path] = interface
         if do_codegen:
+            langdebug.log("unit/codegen-start", module=module_path)
             unit_obj = codegen.compile_module(
                 module,
                 interface,
@@ -328,6 +379,15 @@ def _build_units(
                 deps=dep_modules,
             )
             units[module_path] = unit_obj
+            langdebug.log(
+                "unit/codegen-done",
+                module=module_path,
+                functions=len(getattr(unit_obj, "functions", [])),
+                code_bytes=sum(
+                    len(getattr(function, "code", []))
+                    for function in getattr(unit_obj, "functions", [])
+                ),
+            )
             if cache is not None and cache.enabled:
                 cache.set_unit_record(
                     module_path,
@@ -363,6 +423,7 @@ def _build_units(
         result.ok = True
         return result
 
+    langdebug.log("link/start", units=len(units), entry=loaded.entry_module)
     if verbose:
         print("[build] linking bytecode...", file=sys.stderr, flush=True)
     try:
@@ -374,6 +435,16 @@ def _build_units(
         )
     except Exception as exc:  # noqa: BLE001 - surfaced as internal error upstream
         raise codegen.CodegenError(str(exc)) from exc
+    if isinstance(bundle, dict):
+        module_count = len(bundle.get("modules", []))
+        langdebug.log(
+            "link/done",
+            modules=module_count,
+            entry=bundle.get("entry"),
+            entry_function=bundle.get("entry_function"),
+            globals=len(bundle.get("globals", [])),
+            classes=len(bundle.get("classes", {})),
+        )
     result.bundle = bundle
     result.ok = True
     return result

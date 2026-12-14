@@ -140,13 +140,22 @@ class ProjectLock:
     # -- acquisition ---------------------------------------------------
     def acquire(self) -> "ProjectLock":
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from . import langdebug
+
         deadline = time.monotonic() + self.timeout_ms / 1000.0
+        langdebug.log(
+            "lock/attempt",
+            path=str(self.path),
+            pid=self._pid,
+            timeout_ms=self.timeout_ms,
+        )
         payload = json.dumps(
             {
                 "pid": self._pid,
                 "time": _dt.datetime.now(_dt.timezone.utc).isoformat(),
             }
         )
+        reported_busy = False
         while True:
             try:
                 descriptor = os.open(
@@ -154,7 +163,26 @@ class ProjectLock:
                 )
             except FileExistsError:
                 owner, raw = self._read_lock()
+                if not reported_busy:
+                    reported_busy = True
+                    langdebug.log(
+                        "lock/busy",
+                        path=str(self.path),
+                        owner=owner,
+                        owner_alive=(
+                            _pid_alive(owner) if owner is not None else None
+                        ),
+                        owner_is_larkin=(
+                            _pid_looks_like_larkin(owner)
+                            if owner is not None
+                            else None
+                        ),
+                        wait_ms=self.timeout_ms,
+                    )
                 if owner is not None and not _pid_alive(owner):
+                    langdebug.log(
+                        "lock/stale-dead", owner=owner
+                    )
                     self._remove_stale(owner, raw)
                     continue
                 if (
@@ -174,6 +202,9 @@ class ProjectLock:
                     self._remove_stale(None, raw)
                     continue
                 if time.monotonic() >= deadline:
+                    langdebug.log(
+                        "lock/timeout", owner=owner, wait_ms=self.timeout_ms
+                    )
                     raise LockTimeout(owner, self.timeout_ms) from None
                 time.sleep(0.02)
                 continue
@@ -184,6 +215,9 @@ class ProjectLock:
                     os.close(descriptor)
                 self._payload = payload
                 self._held = True
+                langdebug.log(
+                    "lock/acquired", path=str(self.path), pid=self._pid
+                )
                 return self
 
     def _lock_is_abandoned(self) -> bool:
@@ -232,6 +266,8 @@ class ProjectLock:
         if not self._held:
             return
         self._held = False
+        from . import langdebug
+
         try:
             current = self.path.read_text(encoding="utf-8")
         except OSError:
@@ -239,6 +275,7 @@ class ProjectLock:
         if current.strip() == self._payload.strip():
             try:
                 self.path.unlink()
+                langdebug.log("lock/released", path=str(self.path))
             except FileNotFoundError:  # pragma: no cover - race
                 pass
 

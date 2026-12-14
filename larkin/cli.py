@@ -12,13 +12,15 @@ from __future__ import annotations
 import argparse
 import faulthandler
 import os
+import platform
 import signal
 import sys
+import time
 import traceback
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, langdebug
 from .diag import ColorMode, DiagnosticBag, Renderer
 from .i18n import I18n, SUPPORTED_LANGS, resolve_language
 
@@ -892,20 +894,75 @@ def _install_watchdog() -> None:
             pass
 
 
+def _max_rss_kb() -> int | None:
+    try:
+        import resource
+
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    except Exception:  # pragma: no cover - platform specific
+        return None
+
+
+def _langdebug_startup(command: str | None) -> None:
+    """Log environment and compiler facts at the start of a subcommand."""
+    langdebug.log(
+        "startup",
+        command=command,
+        pid=os.getpid(),
+        version=__version__,
+        python=platform.python_version(),
+        implementation=platform.python_implementation(),
+        platform=sys.platform,
+        machine=platform.machine(),
+        cwd=os.getcwd(),
+        executable=sys.executable,
+        argv=sys.argv[1:],
+        elf_arch=os.environ.get("LARKIN_ELF_ARCH"),
+        maxrss_kb=_max_rss_kb(),
+    )
+    # A stack dump every few seconds is the fastest way to identify a compiler
+    # hang.  Explicit LARKIN_WATCHDOG still overrides this; LSP is excluded
+    # because it is intentionally a long-lived idle server.
+    if command != "lsp" and not os.environ.get("LARKIN_WATCHDOG"):
+        try:
+            faulthandler.enable()
+            faulthandler.dump_traceback_later(5.0, repeat=True)
+        except Exception:  # pragma: no cover - platform specific
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Hidden flag: stripped before argparse so it works for every subcommand
+    # (before or after the command) and never appears in ``-h`` output.
+    cleaned_argv, debug_enabled = langdebug.command_line(raw_argv)
+    langdebug.set_langdebug(debug_enabled)
     _install_watchdog()
     parser = build_parser()
-    args = parser.parse_args(argv)
-    if not getattr(args, "command", None):
+    args = parser.parse_args(cleaned_argv)
+    command = getattr(args, "command", None)
+    if not command:
         parser.print_help()
         return 0
-    handler = _COMMANDS.get(args.command)
+    handler = _COMMANDS.get(command)
     if handler is None:  # pragma: no cover - argparse guards this
         parser.print_help()
         return 2
+    if langdebug.is_enabled():
+        _langdebug_startup(command)
+    started = time.monotonic()
+    langdebug.log("dispatch", command=command)
     try:
-        return handler(args)
+        code = handler(args)
+        langdebug.log(
+            "done",
+            command=command,
+            exit=code,
+            elapsed_ms=f"{(time.monotonic() - started) * 1000.0:.1f}",
+            maxrss_kb=_max_rss_kb(),
+        )
+        return code
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -915,6 +972,12 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 - top-level guard
+        langdebug.log(
+            "exception",
+            command=command,
+            type=type(exc).__name__,
+            message=str(exc),
+        )
         return _internal_error(exc)
     finally:
         try:

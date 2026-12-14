@@ -18,7 +18,7 @@ from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 archive = Path(sys.argv[2])
 skip_dirs = {".larkin-cache", "build", "__pycache__", ".pytest_cache", ".mypy_cache",
-             "dist", ".eggs", "node_modules"}
+             ".eggs", "node_modules"}
 skip_suffixes = (".pyc", ".pyo")
 count = 0
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -41,5 +41,11 @@ import sys, zipfile
 names = zipfile.ZipFile(sys.argv[1]).namelist()
 has_git = any(n == ".git" or n.startswith(".git/") for n in names)
 has_head = ".git/HEAD" in names
-print(f"contains .git: {has_git} (HEAD: {has_head}); total entries: {len(names)}")
+elfs = [n for n in names if n.startswith("dist/elf/larkin-")]
+print(f"contains .git: {has_git} (HEAD: {has_head}); total entries: {len(names)}; ELF launchers: {len(elfs)}")
 PY
+if [ -d "$repo_root/dist/elf" ]; then
+  mkdir -p "$dest/larkin-elf-${version}"
+  cp -f "$repo_root/dist/elf"/larkin-* "$dest/larkin-elf-${version}/"
+  echo "ELF launchers copied to $dest/larkin-elf-${version}/"
+fi

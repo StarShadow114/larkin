@@ -68,6 +68,14 @@ executable** — a Python zipapp that embeds the VM, the bytecode and the messag
 tables. It runs anywhere `python3` exists, but it is *not* machine code. This is
 stated honestly in the docs rather than pretending to be an LLVM backend.
 
+The compiler itself can be packaged as real ELF executables for four Linux
+ABIs (`arm64`, `arm32`, `amd64`, `i386`) with
+`python3 tools/build-compiler-elf.py`: each is a statically linked native C
+launcher with the complete compiler embedded, requiring only a Python 3.8+
+interpreter at run time. Pass the hidden `--langdebug` flag to any subcommand
+for timestamped phase/cache/import/link diagnostics and automatic Python stack
+dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
+
 ## Implementation language: **Python 3.12, standard library only**
 
 * **No third-party dependencies** (a hard engineering rule of this project):

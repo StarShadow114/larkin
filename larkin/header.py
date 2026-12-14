@@ -426,21 +426,32 @@ def preprocess_file(
     path: str | Path, bag: DiagnosticBag
 ) -> tuple[str, CompileContext]:
     """Read ``path`` plus its companion ``.lki`` and return cleaned source."""
+    from . import langdebug
+
     path = Path(path)
     context = CompileContext()
     include = path.with_suffix(".lki")
     cleaned = ""
+    langdebug.log("header/start", path=str(path), include=str(include))
     try:
         if include.is_file():
             include_source = include.read_text(encoding="utf-8")
             _preprocess_text(include_source, str(include), bag, context)
         source = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+    except (OSError, UnicodeError) as exc:
         from .span import synthetic_span
 
+        langdebug.log("header/read-failed", path=str(path), error=str(exc))
         bag.add("E5001", synthetic_span(str(path)), module=str(path))
         return "", context
     cleaned = _preprocess_text(source, str(path), bag, context)
+    langdebug.log(
+        "header/done",
+        path=str(path),
+        chars=len(source),
+        language=context.lang,
+        keys=len(context.values),
+    )
     return cleaned, context
 
 
