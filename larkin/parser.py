@@ -1566,6 +1566,11 @@ class Parser:
             if self.at("COMMENT") or self.at("DOC_COMMENT"):
                 self.advance()
                 continue
+            if self.at(";"):
+                # Semicolons are optional separators throughout the language;
+                # tolerate them between class members as well.
+                self.advance()
+                continue
             if self.at("let") or self.at("mut"):
                 keyword = self.advance()
                 self._skip_newlines()
@@ -1608,8 +1613,16 @@ class Parser:
                     )
                 methods.append(method)
                 continue
+            before = self.index
             self._error("E1002", self.current.span, found=self._found())
             self._sync_decl()
+            if self.index == before:
+                # ``_sync_decl`` stops at declaration starters (and at ``;`` or
+                # ``}``); inside a class body those tokens are not all consumed
+                # by the member loop, so make progress explicitly.  Without
+                # this guard a single invalid class member produced an
+                # infinite error/recovery loop.
+                self.advance()
         span = merge_spans(start_span, self._prev_span()) or start_span
         return ast.ClassDecl(
             self._ident_text(name_token), base, traits, fields, methods,

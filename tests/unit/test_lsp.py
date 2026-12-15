@@ -438,6 +438,53 @@ class LowMemoryTests(unittest.TestCase):
         self.assertFalse(server.overrides["project_analysis"])
         self.assertFalse(server.overrides["diagnostics_on_change"])
 
+    def test_light_mode_still_offers_completion(self) -> None:
+        with patch.dict(os.environ, {"TERMUX_VERSION": "0.118", "PREFIX": "/data/data/com.termux/files/usr"}):
+            server, _sent = make_server()
+            server.handle({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {},
+            })
+            uri = "file:///tmp/termux-complete/main.lk"
+            server.handle({
+                "jsonrpc": "2.0", "method": "textDocument/didOpen",
+                "params": {"textDocument": {
+                    "uri": uri, "languageId": "larkin", "version": 1, "text": SIMPLE,
+                }},
+            })
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 2, "method": "textDocument/completion",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": {"line": 6, "character": 12},
+                },
+            })
+            labels = {item["label"] for item in response["result"]}
+            self.assertIn("helper", labels)
+            self.assertIn("println", labels)
+
+    def test_completion_on_invalid_class_does_not_hang(self) -> None:
+        source = (
+            "class A { @attr fn f(self) -> Void { } }\n"
+            "fn main() -> Void {\n    \n}\n"
+        )
+        server, _sent = make_server()
+        uri = "file:///tmp/broken-class/main.lk"
+        server.handle({
+            "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": {"textDocument": {
+                "uri": uri, "languageId": "larkin", "version": 1, "text": source,
+            }},
+        })
+        response = server.handle({
+            "jsonrpc": "2.0", "id": 3, "method": "textDocument/completion",
+            "params": {
+                "textDocument": {"uri": uri},
+                "position": {"line": 2, "character": 4},
+            },
+        })
+        labels = {item["label"] for item in response["result"]}
+        self.assertIn("fn", labels)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

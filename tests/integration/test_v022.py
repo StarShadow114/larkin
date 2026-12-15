@@ -61,6 +61,38 @@ class BelieveTests(unittest.TestCase):
         self.assertEqual(result.stdout, "14\n")
 
 
+class ParserRecoveryIntegrationTests(unittest.TestCase):
+    def test_invalid_class_member_does_not_hang_the_cli(self) -> None:
+        import subprocess as _subprocess
+
+        for source in (
+            "class A { @attr fn f(self) -> Void { } }\nfn main() -> Void { }\n",
+            "class A { struct S { } }\nfn main() -> Void { }\n",
+        ):
+            with self.subTest(source=source):
+                try:
+                    result = _run(["check"], source=source)
+                except _subprocess.TimeoutExpired:
+                    self.fail("parser hung on invalid class member: " + source)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn("E9000", result.stderr)
+
+    def test_class_member_semicolons_are_accepted(self) -> None:
+        result = _run(
+            ["run"],
+            source=(
+                "class A {\n"
+                "    let x: Int;\n"
+                "    fn init(x: Int) -> Void { self.x = x }\n"
+                "    fn f(self) -> Int { return self.x }\n"
+                "}\n"
+                "fn main() -> Void { let a = A(7); println(str(a.f())) }\n"
+            ),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "7\n")
+
+
 class InputTests(unittest.TestCase):
     def test_input_reads_stdin_with_prompt(self) -> None:
         result = _run(
