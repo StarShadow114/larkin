@@ -172,6 +172,8 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 | E2015 | error | Unresolved method `{name}` | 无法解析方法 `{name}` | `p.sum()` without `impl` |
 | E2016 | error | Missing `fn main()` | 缺少 `fn main()` | project mode, entry has only `export fn helper` |
 | E2017 | error | `self` used outside a method | `self` 用在方法之外 | `self.x` in a free function |
+| E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 | `guard cond else { println("x") }` |
+| E2020 | error | `defer` body cannot use `{keyword}` | `defer` 体内不能使用 `{keyword}` | `defer { return }` |
 
 ### Type errors (E3xxx)
 
@@ -203,7 +205,9 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 | E3024 | error | Pattern type mismatch: expected `{expected}`, found `{found}` | 模式类型不匹配：期望 `{expected}`，实际为 `{found}` | `"one"` pattern against `Int` |
 | E3025 | error | Cannot implement a trait for a foreign type `{name}` | 不能为外部类型 `{name}` 实现特质 | `impl Shape for Int` |
 | E3026 | error | Missing return value: expected `{expected}` | 缺少返回值：期望 `{expected}` | `fn answer() -> Int { }` |
-| E3027 | error | Unsupported feature | 不支持的特性 | prefix `&x` |
+| E3027 | error | Unsupported feature | 不支持的特性 | trait bounds, lambdas, closures, prefix `&x` |
+| E3028 | error | Runtime type test is not supported for `{type}` | 运行时类型判断不支持 `{type}` | `value is Char`, `value as? Int?` |
+| E3029 | error | Tuple index `{index}` is out of range for `{type}` | 元组索引 `{index}` 超出 `{type}` 的范围 | `pair.2` on `(Int, Int)` |
 
 ### Module errors (E5xxx)
 

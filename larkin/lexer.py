@@ -403,7 +403,15 @@ class Lexer:
         raw = "".join(digits)
         self._validate_digit_separators(raw, line, col, offset, "decimal")
         is_float = False
-        if src.peek() == "." and src.peek(1).isdigit():
+        # `pair.0.1` is two tuple-index accesses, not the float literal `0.1`
+        # after the first dot.  A decimal point directly after a member-access
+        # dot therefore starts the next tuple index rather than a fraction.
+        after_member_dot = start_i > 0 and src.text[start_i - 1] == "."
+        if (
+            src.peek() == "."
+            and src.peek(1).isdigit()
+            and not after_member_dot
+        ):
             is_float = True
             digits.append(src.advance())  # .
             frac: list[str] = []

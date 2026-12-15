@@ -5,7 +5,7 @@ self-hosted industrial bytecode virtual machine.  See ``README.md`` for the
 route choice and ``docs/ARCHITECTURE.md`` for the internal contract.
 """
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 
 from .langdebug import LangDebug  # noqa: E402  (LangDebug marker)
 

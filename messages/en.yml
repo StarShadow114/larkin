@@ -479,6 +479,35 @@ E2017:
     Use a normal parameter, or move the function into an `impl` block:
       fn total(p: Point) -> Int { p.x + p.y }
 
+E2019:
+  title: "`guard` else block must exit"
+  explain: |
+    A `guard` statement runs its `else` block when the condition is false, and the
+    `else` block must leave the current scope: it has to end in `return`, `raise`,
+    `break` or `continue`, or in an `if`/`match` whose every branch exits. An
+    `else` block that can fall through to the next statement is rejected, because
+    the guard would then neither skip the rest of the block nor exit it.
+  help: |
+    Make every path through the `else` block exit, or rewrite the check as an
+    ordinary `if` statement:
+      guard input != "" else {
+        return
+      }
+
+E2020:
+  title: "`defer` body cannot use `{keyword}`"
+  explain: |
+    A `defer` body runs while the surrounding block is leaving, after its normal
+    value or result has already been decided. Jumping out of it with `return`,
+    `break` or `continue` would override that control flow, so those statements
+    are rejected inside a `defer` body. Calling functions and raising an error
+    with `raise` are allowed there.
+  help: |
+    Move the control-transfer statement out of the `defer` body and keep only
+    cleanup work inside it:
+      defer { println("cleanup") }
+      return 1
+
 E3001:
   title: "Type mismatch: expected `{expected}`, found `{found}`"
   explain: |
@@ -739,9 +768,11 @@ E3024:
   title: "Pattern type mismatch: expected `{expected}`, found `{found}`"
   explain: |
     The pattern can never match the subject's type, for example matching a string
-    literal against an `Int`. Such an arm would be dead code.
+    literal against an `Int`. This also covers destructuring bindings: a tuple
+    pattern must match the tuple's arity and element types, and a struct pattern
+    must name the subject's struct. Such a pattern or arm would be dead code.
   help: |
-    Match the subject's type, or change the subject:
+    Match the subject's type, and keep destructuring patterns the same shape:
       let n = 1
       let text = match n {
         1 => "one",
@@ -774,12 +805,45 @@ E3027:
   explain: |
     The construct is not part of the implemented Larkin subset. Examples include
     trait bounds (`[T: Show]`), lambdas, closures, dynamic trait objects, and
-    the prefix reference operators `&` and `*`. The E4xxx code range is reserved
-    for a future borrow checker, which Larkin does not have today; the language
+    using a generic function as a value. The E4xxx code range is reserved for a
+    future borrow checker, which Larkin does not have today; the language
     specification deliberately leaves these out of scope for route A.
   help: |
     Restructure with the supported features: plain generic parameters, static
-    trait dispatch through `impl`, and named functions.
+    trait dispatch through `impl`, named functions, and non-generic function
+    values.
+
+E3028:
+  title: "Runtime type test is not supported for `{type}`"
+  explain: |
+    `is` and `as?` compare the runtime representation of a value against a type,
+    which is only possible for types the VM can recognise: `Any`, `Int`, `Float`,
+    `Bool`, `Str`, `Error`, classes (including subclasses of the tested class),
+    structs, enums, arrays and tuples of testable element types, and `T?` for
+    `is`. `Char`, `Long`, `Void`, generic type parameters, subcategory types,
+    function types and pointer types have no runtime test; a generic argument in
+    the tested type is erased, so only the base class, struct or enum name is
+    compared. `as?` additionally rejects an optional target type.
+  help: |
+    Test a supported type instead, or convert the value explicitly:
+      let value: Any = 41
+      let n = value as? Int
+      let text = match n {
+        nil => "not an Int",
+        v => str(v),
+      }
+
+E3029:
+  title: "Tuple index `{index}` is out of range for `{type}`"
+  explain: |
+    A tuple element is accessed with a numeric field such as `pair.0` or
+    `pair.1`. The index must be a constant from `0` to the tuple's arity minus
+    one; anything larger does not exist in the tuple.
+  help: |
+    Use a valid index for the tuple type:
+      let pair: (Int, Str) = (1, "one")
+      println(str(pair.0))
+      println(pair.1)
 
 E5001:
   title: "Module `{module}` not found"

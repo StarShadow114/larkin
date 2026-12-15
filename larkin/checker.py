@@ -601,6 +601,7 @@ class Checker:
         self.local_log: list[_Local] = []
         self.fn_ctx: _FnContext | None = None
         self.loop_depth: int = 0
+        self.defer_depth: int = 0
         self.type_params: dict[str, TypeVar] = {}
 
         self._interface: Interface | None = None
@@ -2084,6 +2085,7 @@ class Checker:
             is_method=receiver_type is not None,
         )
         self.loop_depth = 0
+        self.defer_depth = 0
         self.local_log = []
         self.scopes = [{}]
         seen: set[str] = set()
@@ -2232,6 +2234,15 @@ class Checker:
             if isinstance(item, ast.LetStmt):
                 self._check_let(item)
                 last_type = VOID
+            elif isinstance(item, ast.DestructureStmt):
+                self._check_destructure(item)
+                last_type = VOID
+            elif isinstance(item, ast.GuardStmt):
+                self._check_guard(item)
+                last_type = VOID
+            elif isinstance(item, ast.DeferStmt):
+                self._check_defer(item)
+                last_type = VOID
             elif isinstance(item, ast.Expr):
                 last_type = self._check_expr(item, expected=item_expected)
                 if self._expr_diverges(item):
@@ -2273,6 +2284,63 @@ class Checker:
             "let",
             mutable=stmt.mutable,
         )
+
+    def _check_destructure(self, stmt: ast.DestructureStmt) -> None:
+        annotation: Type | None = None
+        if stmt.type is not None:
+            annotation = self._resolve_type(stmt.type, self.type_params)
+        if stmt.init is None:
+            self.bag.add("E3013", stmt.span)
+            init_type: Type = ErrorType()
+        else:
+            init_type = self._check_expr(stmt.init, expected=annotation)
+        declared = annotation if annotation is not None else init_type
+        if annotation is not None:
+            self._assignable_or_subcategory_error(
+                annotation,
+                init_type,
+                (stmt.init.span if stmt.init is not None else stmt.span),
+            )
+        if declared is None:
+            declared = ErrorType()
+        self._check_pattern(stmt.pattern, declared, mutable=stmt.mutable)
+
+    def _check_guard(self, node: ast.GuardStmt) -> None:
+        condition = self._check_expr(node.cond, expected=BOOL)
+        self._require_bool(condition, node.cond.span)
+        self._check_block(node.else_)
+        if not self._block_always_exits(node.else_):
+            self.bag.add("E2019", node.else_.span or node.span)
+
+    def _check_defer(self, node: ast.DeferStmt) -> None:
+        self.defer_depth += 1
+        try:
+            self._check_block(node.body)
+        finally:
+            self.defer_depth -= 1
+
+    def _block_always_exits(self, block: ast.Block) -> bool:
+        return bool(block.items) and self._node_always_exits(block.items[-1])
+
+    def _node_always_exits(self, node: ast.Node) -> bool:
+        if isinstance(
+            node,
+            (ast.ReturnExpr, ast.RaiseExpr, ast.BreakExpr, ast.ContinueExpr),
+        ):
+            return True
+        if isinstance(node, ast.Block):
+            return self._block_always_exits(node)
+        if isinstance(node, ast.IfExpr):
+            if node.else_ is None:
+                return False
+            return self._node_always_exits(node.then) and self._node_always_exits(
+                node.else_
+            )
+        if isinstance(node, ast.MatchExpr):
+            if not node.arms or any(arm.guard is not None for arm in node.arms):
+                return False
+            return all(self._node_always_exits(arm.body) for arm in node.arms)
+        return False
 
     def _check_assign(self, node: ast.Assign) -> Type:
         target_type = self._check_lvalue(node.target)
@@ -2408,6 +2476,8 @@ class Checker:
             return self._check_unary(node)
         if isinstance(node, ast.Binary):
             return self._check_binary(node)
+        if isinstance(node, ast.TypeTest):
+            return self._check_type_test(node)
         if isinstance(node, ast.Cast):
             return self._check_cast(node)
         if isinstance(node, ast.Unwrap):
@@ -2423,6 +2493,8 @@ class Checker:
             return self._check_match(node, expected)
         if isinstance(node, ast.WhileExpr):
             return self._check_while(node)
+        if isinstance(node, ast.DoWhileExpr):
+            return self._check_do_while(node)
         if isinstance(node, ast.ForExpr):
             return self._check_for(node)
         if isinstance(node, ast.LoopExpr):
@@ -3549,6 +3621,26 @@ class Checker:
             return self._annotate(node, ErrorType())
         if isinstance(object_type, SubType):
             object_type = object_type.base
+        if isinstance(object_type, TupleType):
+            if node.name.isdigit():
+                index = int(node.name)
+                if 0 <= index < len(object_type.items):
+                    node.tuple_index = index
+                    return self._annotate(node, object_type.items[index])
+                self.bag.add(
+                    "E3029",
+                    node.span,
+                    index=node.name,
+                    type=type_to_str(object_type),
+                )
+                return self._annotate(node, ErrorType())
+            self.bag.add(
+                "E2009",
+                node.span,
+                field=node.name,
+                type=type_to_str(object_type),
+            )
+            return self._annotate(node, ErrorType())
         if object_type == ERROR:
             if node.name in ("kind", "message"):
                 node.error_field = node.name
@@ -4026,6 +4118,82 @@ class Checker:
         )
         return False
 
+    def _check_type_test(self, node: ast.TypeTest) -> Type:
+        self._check_expr(node.value)
+        target = self._resolve_type(node.target, self.type_params)
+        node.target_type = target
+        if isinstance(target, ErrorType):
+            return self._annotate(node, BOOL)
+        descriptor = self._type_test_descriptor(
+            target, node.span, allow_optional=True
+        )
+        if descriptor is not None:
+            node.test_desc = descriptor
+        return self._annotate(node, BOOL)
+
+    def _type_test_descriptor(
+        self, target: Type, span: Span, *, allow_optional: bool
+    ) -> Any | None:
+        """Return the runtime descriptor for ``is``/``as?`` targets.
+
+        ``None`` means the target is not runtime-testable; an ``E3028``
+        diagnostic has been emitted unless the target is already poisoned.
+        """
+        if isinstance(target, ErrorType):
+            return None
+        if target == ANY:
+            return ["any"]
+        if target == INT:
+            return ["int"]
+        if target == FLOAT:
+            return ["float"]
+        if target == BOOL:
+            return ["bool"]
+        if target == STR:
+            return ["str"]
+        if target == ERROR:
+            return ["error"]
+        if isinstance(target, OptionalType):
+            if allow_optional:
+                inner = self._type_test_descriptor(
+                    target.inner, span, allow_optional=True
+                )
+                if inner is not None:
+                    return ["optional", inner]
+            else:
+                self.bag.add("E3028", span, type=type_to_str(target))
+            return None
+        if isinstance(target, ArrayType):
+            inner = self._type_test_descriptor(
+                target.elem, span, allow_optional=True
+            )
+            if inner is not None:
+                return ["array", inner]
+            return None
+        if isinstance(target, TupleType):
+            items: list[Any] = []
+            for item in target.items:
+                descriptor = self._type_test_descriptor(
+                    item, span, allow_optional=True
+                )
+                if descriptor is None:
+                    return None
+                items.append(descriptor)
+            return ["tuple", items]
+        if isinstance(target, NamedType):
+            if self.class_sigs.get(target.name) is not None or (
+                self._dep_class_sig(target.name) is not None
+            ):
+                return ["class", target.name]
+            if self._struct_sig(target) is not None:
+                return ["struct", target.name]
+            if self._enum_sig(target.name) is not None:
+                return ["enum", target.name]
+            self.bag.add("E3028", span, type=type_to_str(target))
+            return None
+        self.bag.add("E3028", span, type=type_to_str(target))
+        return None
+
     def _check_cast(self, node: ast.Cast) -> Type:
         target = self._resolve_type(node.target, self.type_params)
         source = self._check_expr(node.value)
@@ -4033,6 +4201,14 @@ class Checker:
         node.cast_kind = ""
         if isinstance(source, ErrorType) or isinstance(target, ErrorType):
             return self._annotate(node, target)
+        if getattr(node, "safe", False):
+            descriptor = self._type_test_descriptor(
+                target, node.span, allow_optional=False
+            )
+            if descriptor is None:
+                return self._annotate(node, OptionalType(target))
+            node.test_desc = descriptor
+            return self._annotate(node, OptionalType(target))
         kind: str | None = None
         source_base = base_type(source)
         target_base = base_type(target)
@@ -4299,7 +4475,13 @@ class Checker:
         self.bag.add("E3012", node.span, type=type_to_str(subject_type))
 
     # -- patterns -------------------------------------------------------
-    def _check_pattern(self, pattern: ast.Pattern, subject_type: Type) -> None:
+    def _check_pattern(
+        self,
+        pattern: ast.Pattern,
+        subject_type: Type,
+        *,
+        mutable: bool = False,
+    ) -> None:
         if isinstance(pattern, ast.WildcardPat):
             return
         if isinstance(pattern, ast.BindingPat):
@@ -4309,8 +4491,11 @@ class Checker:
                     subject_type,
                     pattern.span,
                     "pattern",
-                    mutable=False,
+                    mutable=mutable,
                 )
+            return
+        if isinstance(pattern, ast.StructPat):
+            self._check_struct_pattern(pattern, subject_type, mutable=mutable)
             return
         if isinstance(pattern, ast.LitPat):
             literal_type = self._check_expr(pattern.lit)
@@ -4348,12 +4533,12 @@ class Checker:
                 )
             return
         if isinstance(pattern, ast.EnumPat):
-            self._check_enum_pattern(pattern, subject_type)
+            self._check_enum_pattern(pattern, subject_type, mutable=mutable)
             return
         if isinstance(pattern, ast.TuplePat):
             if isinstance(subject_type, ErrorType):
                 for item in pattern.items:
-                    self._check_pattern(item, ErrorType())
+                    self._check_pattern(item, ErrorType(), mutable=mutable)
                 return
             if not isinstance(subject_type, TupleType) or len(
                 subject_type.items
@@ -4365,17 +4550,87 @@ class Checker:
                     found="tuple pattern",
                 )
                 for item in pattern.items:
-                    self._check_pattern(item, ErrorType())
+                    self._check_pattern(item, ErrorType(), mutable=mutable)
                 return
             for item, item_type in zip(pattern.items, subject_type.items):
-                self._check_pattern(item, item_type)
+                self._check_pattern(item, item_type, mutable=mutable)
             return
         self.bag.add(
             "E3027", pattern.span, feature=f"pattern {type(pattern).__name__}"
         )
 
+    def _struct_pattern_matches(self, spelling: str, qualified: str) -> bool:
+        parts = spelling.split("::")
+        name = parts[-1]
+        qualifier = parts[:-1]
+        if not qualifier:
+            return name == short_name(qualified)
+        module = self._resolve_module_prefix(qualifier)
+        if module is not None:
+            return qualify(module, name) == qualified
+        return spelling == qualified
+
+    def _check_struct_pattern(
+        self,
+        pattern: ast.StructPat,
+        subject_type: Type,
+        *,
+        mutable: bool = False,
+    ) -> None:
+        if isinstance(subject_type, ErrorType):
+            for field in pattern.fields:
+                self._check_pattern(field.pattern, ErrorType(), mutable=mutable)
+            return
+        struct_sig: StructSig | None = None
+        if isinstance(subject_type, NamedType):
+            struct_sig = self._struct_sig(subject_type)
+        if struct_sig is None or not self._struct_pattern_matches(
+            pattern.type_name, subject_type.name
+        ):
+            self.bag.add(
+                "E3024",
+                pattern.span,
+                expected=type_to_str(subject_type),
+                found=f"`{pattern.type_name}` pattern",
+            )
+            for field in pattern.fields:
+                self._check_pattern(field.pattern, ErrorType(), mutable=mutable)
+            return
+        mapping: dict[str, Type] = {}
+        if len(struct_sig.type_params) == len(subject_type.args):
+            mapping = dict(zip(struct_sig.type_params, subject_type.args))
+        field_map = {name: (idx, ftype) for idx, (name, ftype) in enumerate(struct_sig.fields)}
+        seen: set[str] = set()
+        for field in pattern.fields:
+            if field.name in seen:
+                self.bag.add("E2011", field.span, field=field.name)
+                self._check_pattern(field.pattern, ErrorType(), mutable=mutable)
+                continue
+            seen.add(field.name)
+            entry = field_map.get(field.name)
+            if entry is None:
+                self.bag.add(
+                    "E2009",
+                    field.span,
+                    field=field.name,
+                    type=type_to_str(subject_type),
+                )
+                self._check_pattern(field.pattern, ErrorType(), mutable=mutable)
+                continue
+            index, field_type = entry
+            field.field_index = index
+            self._check_pattern(
+                field.pattern,
+                substitute(field_type, mapping),
+                mutable=mutable,
+            )
+
     def _check_enum_pattern(
-        self, pattern: ast.EnumPat, subject_type: Type
+        self,
+        pattern: ast.EnumPat,
+        subject_type: Type,
+        *,
+        mutable: bool = False,
     ) -> None:
         variant_name = pattern.name.rsplit("::", 1)[-1]
         enum_named: NamedType | None = None
@@ -4390,7 +4645,7 @@ class Checker:
                 pattern.tag = 0
                 pattern.enum_type_name = ""
                 for item in pattern.payload:
-                    self._check_pattern(item, ErrorType())
+                    self._check_pattern(item, ErrorType(), mutable=mutable)
                 return
             self.bag.add(
                 "E3024",
@@ -4401,7 +4656,7 @@ class Checker:
             pattern.tag = 0
             pattern.enum_type_name = ""
             for item in pattern.payload:
-                self._check_pattern(item, ErrorType())
+                self._check_pattern(item, ErrorType(), mutable=mutable)
             return
         variant = enum_sig.variant_map().get(variant_name)
         if variant is None:
@@ -4411,7 +4666,7 @@ class Checker:
             pattern.tag = 0
             pattern.enum_type_name = enum_named.name
             for item in pattern.payload:
-                self._check_pattern(item, ErrorType())
+                self._check_pattern(item, ErrorType(), mutable=mutable)
             return
         pattern.tag = variant.tag
         pattern.enum_type_name = enum_named.name
@@ -4431,10 +4686,18 @@ class Checker:
         for item, item_type in zip(
             pattern.payload, payload_types
         ):
-            self._check_pattern(item, item_type)
+            self._check_pattern(item, item_type, mutable=mutable)
 
     # -- loops ----------------------------------------------------------
     def _check_while(self, node: ast.WhileExpr) -> Type:
+        condition = self._check_expr(node.cond, expected=BOOL)
+        self._require_bool(condition, node.cond.span)
+        self.loop_depth += 1
+        self._check_block(node.body)
+        self.loop_depth -= 1
+        return self._annotate(node, VOID)
+
+    def _check_do_while(self, node: ast.DoWhileExpr) -> Type:
         condition = self._check_expr(node.cond, expected=BOOL)
         self._require_bool(condition, node.cond.span)
         self.loop_depth += 1
@@ -4477,7 +4740,9 @@ class Checker:
             element_type = ErrorType()
         node.iter_kind = iter_kind
         self._push_scope()
-        if node.name != "_":
+        if node.pattern is not None:
+            self._check_pattern(node.pattern, element_type, mutable=False)
+        elif node.name != "_":
             self._declare_local(
                 node.name, element_type, node.span, "for", mutable=False
             )
@@ -4488,16 +4753,22 @@ class Checker:
         return self._annotate(node, VOID)
 
     def _check_break(self, node: ast.BreakExpr) -> Type:
-        if self.loop_depth == 0:
+        if self.defer_depth > 0:
+            self.bag.add("E2020", node.span, keyword="break")
+        elif self.loop_depth == 0:
             self.bag.add("E2006", node.span)
         return self._annotate(node, VOID)
 
     def _check_continue(self, node: ast.ContinueExpr) -> Type:
-        if self.loop_depth == 0:
+        if self.defer_depth > 0:
+            self.bag.add("E2020", node.span, keyword="continue")
+        elif self.loop_depth == 0:
             self.bag.add("E2007", node.span)
         return self._annotate(node, VOID)
 
     def _check_return(self, node: ast.ReturnExpr) -> Type:
+        if self.defer_depth > 0:
+            self.bag.add("E2020", node.span, keyword="return")
         context = self.fn_ctx
         if context is None:
             self.bag.add("E2008", node.span)

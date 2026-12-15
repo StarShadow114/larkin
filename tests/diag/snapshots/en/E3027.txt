@@ -21,11 +21,12 @@ error[E3027]: Unsupported feature
   = explanation:
     The construct is not part of the implemented Larkin subset. Examples include
     trait bounds (`[T: Show]`), lambdas, closures, dynamic trait objects, and
-    the prefix reference operators `&` and `*`. The E4xxx code range is reserved
-    for a future borrow checker, which Larkin does not have today; the language
+    using a generic function as a value. The E4xxx code range is reserved for a
+    future borrow checker, which Larkin does not have today; the language
     specification deliberately leaves these out of scope for route A.
   = help:
     Restructure with the supported features: plain generic parameters, static
-    trait dispatch through `impl`, and named functions.
+    trait dispatch through `impl`, named functions, and non-generic function
+    values.
 
 aborting due to 1 error(s)  1 warning(s)

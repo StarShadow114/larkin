@@ -278,9 +278,11 @@ if flags[0] {
 }
 ```
 
-**Why:** after `]` comes `{`, which is a commit token — the parser would try a
-generic struct literal `flags[0] { … }`. To index safely inside a condition,
-parenthesise the condition:
+**Why:** in the head expression of `if`, `while` or `for`, a following `{` opens
+the loop/conditional body and can never be a struct literal. The parser therefore
+discards the speculative generic parse in that position and treats `flags[0]` as
+indexing. No parentheses are needed; the parenthesised form is equally valid and
+sometimes clearer:
 
 ```larkin
 if (flags[0]) {
@@ -352,8 +354,10 @@ closing `]` is followed by `(` → generic application for the method call.
   treats the brackets as indexing — add parentheses or reorder the expression.
 * Method type arguments (`value.method[Type](...)`) follow the same commit rule:
   the `]` must be followed by `(`.
-* In a condition (`if`, `while`, `for`), wrap an indexed expression in `(...)` so
-  that the block-opening `{` cannot be mistaken for a struct literal.
+* In a condition (`if`, `while`, `for`), a `{` after the bracket opens the body
+  and is never a struct literal, so `if flags[0] { … }` is parsed as indexing;
+  parentheses are optional there. In other expression positions `]` followed by
+  `{` still commits to a generic struct literal.
 
 ## 5. Related diagnostics
 

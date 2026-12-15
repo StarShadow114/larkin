@@ -1,15 +1,17 @@
 " Simple keyword completion for Larkin (fallback when no LSP client is active).
 "
 " Used by ftplugin/larkin.vim via `setlocal omnifunc=larkin#omni#complete`.
-" Collects keywords, type names, builtins and every identifier already present
-" in the buffer, then filters by the text before the cursor.
+" Collects keywords (v0.2.3: and/or/not/do/until/guard/defer/is included;
+" `repeat` is not a keyword), type names, builtins and every identifier already
+" present in the buffer, then filters by the text before the cursor.
 
 let s:keywords = [
-      \ 'as', 'break', 'class', 'continue', 'else', 'enum', 'except',
-      \ 'export', 'false', 'finally', 'fn', 'for', 'from', 'if', 'impl',
-      \ 'import', 'in', 'lazy', 'let', 'loop', 'match', 'mut', 'newtype',
-      \ 'nil', 'raise', 'return', 'struct', 'super', 'trait', 'true', 'try',
-      \ 'type', 'while', 'with', 'believe',
+      \ 'and', 'as', 'believe', 'break', 'class', 'continue', 'defer', 'do',
+      \ 'else', 'enum', 'except', 'export', 'false', 'finally', 'fn', 'for',
+      \ 'from', 'guard', 'if', 'impl', 'import', 'in', 'is', 'lazy', 'let',
+      \ 'loop', 'match', 'mut', 'newtype', 'nil', 'not', 'or', 'raise',
+      \ 'return', 'struct', 'super', 'trait', 'true', 'try', 'type', 'until',
+      \ 'while', 'with',
       \ ]
 
 let s:types = [

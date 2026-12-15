@@ -1,0 +1,17 @@
+error[E3029]: Tuple index `2` is out of range for `(Int, Int)`
+  --> <file>:4:17
+  |
+4 |     println(str(pair.2))
+  |                 ^~~~~~
+  |
+  = explanation:
+    A tuple element is accessed with a numeric field such as `pair.0` or
+    `pair.1`. The index must be a constant from `0` to the tuple's arity minus
+    one; anything larger does not exist in the tuple.
+  = help:
+    Use a valid index for the tuple type:
+      let pair: (Int, Str) = (1, "one")
+      println(str(pair.0))
+      println(pair.1)
+
+aborting due to 1 error(s)

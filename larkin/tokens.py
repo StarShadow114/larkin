@@ -35,6 +35,8 @@ KEYWORDS: frozenset[str] = frozenset(
         "import", "export", "as", "from", "true", "false", "nil", "lazy",
         "try", "except", "finally", "raise", "with", "class", "newtype",
         "type", "super", "believe",
+        # v0.2.3: word operators and new control-flow/type-test keywords.
+        "and", "or", "not", "do", "until", "guard", "defer", "is",
     }
 )
 

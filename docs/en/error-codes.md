@@ -77,6 +77,8 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E2015 | error | unresolved method | 无法解析方法 |
 | E2016 | error | missing `main` | 缺少 `main` |
 | E2017 | error | `self` outside method | `self` 用在方法之外 |
+| E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 |
+| E2020 | error | defer body cannot use a keyword | defer 块不能使用控制转移关键字 |
 | E3001 | error | type mismatch | 类型不匹配 |
 | E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
 | E3003 | error | unsupported operator | 不支持的运算符 |
@@ -104,6 +106,8 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E3025 | error | impl for foreign type | 为外部类型实现特质 |
 | E3026 | error | missing return value | 缺少返回值 |
 | E3027 | error | unsupported feature | 不支持的特性 |
+| E3028 | error | runtime type test not supported | 不支持该类型的运行时类型判断 |
+| E3029 | error | tuple index out of range | 元组下标越界 |
 | E5001 | error | reserved (I/O failure only) | 保留（仅用于读取失败） |
 | E5002 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
 | E5003 | error | reserved (superseded by E0504) | 保留（由 E0504 取代） |
@@ -707,6 +711,51 @@ fn total(p: Point) -> Int {
 }
 ```
 
+### E2019 · `guard` else block must exit
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n > 0 else {
+        println("not positive")    // falls through: E2019
+    }
+    "positive"
+}
+```
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n > 0 else {
+        return "not positive"
+    }
+    "positive"
+}
+```
+
+The `else` block may also end in `raise`, `break` or `continue`, or in an
+`if`/`match` whose every branch exits.
+
+### E2020 · `defer` body cannot use `return` / `break` / `continue`
+
+```larkin
+fn work() -> Int {
+    defer {
+        return 0    // E2020: defer body cannot use `return`
+    }
+    1
+}
+```
+
+```larkin
+fn work() -> Int {
+    defer { println("cleanup") }
+    1
+}
+```
+
+Calling functions and `raise` are allowed inside a `defer` body; only control
+transfer out of the block is rejected. The `{keyword}` in the message is
+`return`, `break` or `continue`.
+
 ## 5. Type errors (E3xxx)
 
 ### E3001 · type mismatch
@@ -1073,6 +1122,20 @@ let text = match n {
 }
 ```
 
+Destructuring patterns are checked the same way — a tuple pattern must match the
+tuple's arity and element types, and a struct pattern must name the subject's
+struct:
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+let (a, b, c) = pair    // E3024: tuple pattern arity does not match
+```
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+let (a, b) = pair
+```
+
 ### E3025 · cannot implement a trait for a foreign type
 
 ```larkin
@@ -1118,6 +1181,49 @@ fn print_all(items: [Int]) -> Void {
     }
 }
 ```
+
+### E3028 · runtime type test is not supported for this type
+
+`Char`, `Long`, `Void`, generic type parameters, subcategory types, function
+types and pointer types cannot be tested with `is`/`as?`:
+
+```larkin
+let value: Any = 'a'
+println(str(value is Char))    // E3028: Char has no runtime test
+```
+
+```larkin
+let value: Any = 'a'
+println(str(value is Int))     // true: Char shares the integer representation
+```
+
+An `as?` target may not be an optional type:
+
+```larkin
+let value: Any = 1
+let n = value as? Int?    // E3028: as? cannot target an optional
+```
+
+```larkin
+let value: Any = 1
+let n = value as? Int
+```
+
+### E3029 · tuple index is out of range
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+println(str(pair.2))    // E3029: index 2 out of range for (Int, Str)
+```
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+println(str(pair.0))
+println(pair.1)
+```
+
+A non-numeric field on a tuple is still **E2009**; only numeric fields beyond
+the tuple's arity produce `E3029`.
 
 ## 6. Module errors (E5xxx)
 

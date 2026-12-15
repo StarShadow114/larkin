@@ -1,0 +1,22 @@
+error[E2019]: `guard` 的 else 块必须退出
+  --> <file>:3:21
+  |
+3 |     guard true else {
+  |                     ^
+4 |         println("not exiting")
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+5 |     }
+  | ^~~~~
+  |
+  = explanation:
+    `guard` 语句在条件为假时执行 `else` 块，而 `else` 块必须离开当前作用域：它必须以
+    `return`、`raise`、`break` 或 `continue` 结束，或者以每个分支都会退出的
+    `if`/`match` 结束。能执行到下一条语句的 `else` 块会被拒绝，因为这样的 guard 既没有
+    跳过剩余语句，也没有退出作用域。
+  = help:
+    让 `else` 块的每条路径都退出，或者把检查改写成普通的 `if` 语句：
+      guard input != "" else {
+        return
+      }
+
+因 1 个错误而中止

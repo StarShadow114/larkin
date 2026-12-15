@@ -294,10 +294,12 @@ def uri_to_path(uri: str) -> Path | None:
 # --------------------------------------------------------------------------
 
 _KEYWORDS = (
-    "as", "break", "class", "continue", "else", "enum", "except", "export",
-    "false", "finally", "fn", "for", "from", "if", "impl", "import", "in",
-    "lazy", "let", "loop", "match", "mut", "newtype", "nil", "raise", "believe",
-    "return", "struct", "super", "trait", "true", "try", "type", "while", "with",
+    "and", "as", "believe", "break", "class", "continue", "defer", "do",
+    "else", "enum", "except", "export", "false", "finally", "fn", "for",
+    "from", "guard", "if", "impl", "import", "in", "is", "lazy", "let",
+    "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
+    "return", "struct", "super", "trait", "true", "try", "type", "until",
+    "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
 _BUILTINS = (
@@ -313,30 +315,38 @@ _STDLIB_MODULES = (
 )
 
 _KEYWORD_HELP: dict[str, str] = {
-    "as": "Cast/convert a value (`value as Type`); also renames imports.",
-    "break": "Leave the innermost `loop`/`while`/`for` loop.",
+    "and": "Logical AND with short-circuit evaluation; same as `&&`.",
+    "as": "Cast/convert a value (`value as Type`); `value as? Type` is a safe cast that returns `Type?` (`nil` when the runtime type does not match, no numeric conversion). Also renames imports.",
+    "believe": "Compile-time belief block: `believe { 1 + 1 = 3 }` rewrites later expressions.",
+    "break": "Leave the innermost `loop`/`while`/`for`/`do` loop.",
     "class": "Declare a class with fields and methods (reference semantics).",
     "continue": "Skip to the next iteration of the innermost loop.",
-    "else": "Alternative branch of an `if` expression.",
+    "defer": "Defer a block or statement (`defer { ... }` / `defer stmt`) to run when the enclosing block exits, in LIFO order. The body may call functions and `raise`, but cannot use `return`, `break` or `continue`.",
+    "do": "Start a `do { ... } while cond` / `do { ... } until cond` loop; the body runs once before the condition is tested.",
+    "else": "Alternative branch of an `if` expression; also required by `guard cond else { ... }`.",
     "enum": "Declare an enum with optional payloads per variant.",
     "except": "Handle one error pattern in a `try` expression.",
     "export": "Expose a declaration to importing modules.",
     "false": "Boolean literal `false`.",
-    "finally": "Cleanup block that always runs after a `try`.",
+    "finally": "Cleanup block that always runs after a `try` (including on `return`, `break` and `continue`).",
     "fn": "Declares a function: `fn name(args) -> Ret { ... }`.",
-    "for": "Iterate over an array, string or range: `for x in xs { ... }`.",
+    "for": "Iterate over an array, string or range: `for x in xs { ... }`; `for (a, b) in pairs` destructures tuples.",
     "from": "Import names from a module: `from a::b import x`.",
+    "guard": "Guard statement: `guard cond else { ... }` exits the enclosing scope when the condition is false; the `else` block must leave the scope (`return`, `raise`, `break` or `continue`, or an `if`/`match` whose branches all exit).",
     "if": "Conditional expression: `if cond { ... } else { ... }`.",
     "impl": "Implement methods/traits for a type: `impl Type { ... }`.",
     "import": "Import a module or a name from a module.",
     "in": "Separator in `for name in iterable`.",
+    "is": "Runtime type test: `value is Type`, `value is not Type` (also written `value not is Type`); yields `Bool`.",
     "lazy": "Mark a module-level binding as initialised on first use.",
-    "let": "Declare an immutable local (or module-level) binding.",
+    "let": "Declare an immutable local (or module-level) binding; `let (a, b) = pair` and `let Point { x, y } = p` destructure (`let mut` makes the bindings mutable).",
     "loop": "Infinite loop: `loop { ... }`.",
     "match": "Pattern-match an expression: `match value { pat => expr }`.",
     "mut": "Declare a mutable binding, e.g. `let mut x = 0`.",
     "newtype": "Declare a distinct nominal type: `newtype Meters = Float`.",
     "nil": "The optional-value nil literal.",
+    "not": "Logical negation, same as `!`; also used in the `is not` / `not is` type tests.",
+    "or": "Logical OR with short-circuit evaluation; same as `||`.",
     "raise": "Raise an error value: `raise CustomError(E, 9001, \"msg\")`.",
     "return": "Return a value from the current function.",
     "struct": "Declare a struct with named, typed fields.",
@@ -345,9 +355,9 @@ _KEYWORD_HELP: dict[str, str] = {
     "true": "Boolean literal `true`.",
     "try": "Run a block and handle errors with `except`/`finally`.",
     "type": "Declare a type alias: `type UserId = Int`.",
-    "while": "Loop while a condition holds: `while cond { ... }`.",
+    "until": "In `do { ... } until cond`, repeat the body while the condition is false; the body always runs once before the test.",
+    "while": "Loop while a condition holds: `while cond { ... }`; see `do` for post-tested loops.",
     "with": "Run a block with managers: `with open(p) as f { ... }`.",
-    "believe": "Compile-time belief block: `believe { 1 + 1 = 3 }` rewrites later expressions.",
 }
 _TYPE_HELP: dict[str, str] = {
     "Any": "Accepts every value; only passing/printing is allowed on `Any`.",
@@ -537,6 +547,20 @@ def _decl_detail(node: Any) -> str:
             "mut" if getattr(node, "mutable", False) else "let")
         annotation = _type_text(getattr(node, "type", None))
         return f"{prefix} {getattr(node, 'name', '?')}" + (f": {annotation}" if annotation else "")
+    if kind == "LetStmt":
+        prefix = "mut " if getattr(node, "mutable", False) else ""
+        annotation = _type_text(getattr(node, "type", None))
+        return f"let {prefix}{getattr(node, 'name', '?')}" + (f": {annotation}" if annotation else "")
+    if kind == "BindingPat":
+        # Destructuring bindings (`let (a, b)`, `let Point { x, y }`, `for (a, b)`)
+        # surface as BindingPat nodes; callers find them through `_walk`.
+        return f"binding {getattr(node, 'name', '?')}"
+    if kind == "Param":
+        annotation = _type_text(getattr(node, "type", None))
+        return f"{getattr(node, 'name', '?')}" + (f": {annotation}" if annotation else "")
+    if kind == "ForExpr":
+        name = getattr(node, "name", "")
+        return f"for {name} in ..." if name else "for pattern binding"
     if kind in ("StructDecl", "EnumDecl", "TraitDecl"):
         return f"{kind[:-4].lower()} {getattr(node, 'name', '?')}"
     if kind == "FieldDecl":
@@ -865,10 +889,13 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
                 detail = _decl_detail(decl)
                 add({"label": name, "kind": _decl_kind(decl), "detail": detail,
                      "documentation": {"kind": "markdown", "value": f"```larkin\n{detail}\n```"}})
+        # Locals: plain `let`/`for` bindings, `with` bindings and destructuring
+        # patterns (`BindingPat` inside `TuplePat`/`StructPat`) from 0.2.3.
+        # `_` is a wildcard in destructuring patterns, not a usable binding.
         for node in _walk(module):
             node_kind = type(node).__name__
             name = getattr(node, "name", None)
-            if isinstance(name, str) and name and name != "self" and node_kind in (
+            if isinstance(name, str) and name and name not in ("self", "_") and node_kind in (
                     "LetStmt", "ForExpr", "Param", "BindingPat", "WithBinding"):
                 add({"label": name, "kind": _KIND["variable"], "detail": "local"})
     return _dedupe_by_label(items)
@@ -956,8 +983,11 @@ def _find_decl_detail(source: str, path: Path | None, word: str) -> str | None:
                 if getattr(member, "name", None) == word:
                     return _decl_detail(member)
     for node in _walk(module):
-        if getattr(node, "name", None) == word and type(node).__name__ in (
+        if getattr(node, "name", None) == word and word != "_" and type(node).__name__ in (
                 "LetStmt", "ForExpr", "Param", "BindingPat", "GlobalDecl", "WithBinding"):
+            # `BindingPat` also covers destructured bindings (`let (a, b)`,
+            # `let Point { x, y }`, `for (a, b) in`), which `_walk` reaches
+            # through the enclosing tuple/struct pattern nodes.
             return _decl_detail(node) or f"`{word}`"
     return None
 
@@ -973,7 +1003,21 @@ def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | N
     word, start, end = _path_word_at(source, offset)
     if not word:
         return None
-    value = _hover_markdown(word)
+    value: str | None = None
+    if word == "as":
+        # `as?` is two tokens (`as` + `?`); spaces are allowed between them.
+        cursor = end
+        while cursor < len(source) and source[cursor] in " \t":
+            cursor += 1
+        if cursor < len(source) and source[cursor] == "?":
+            end = cursor + 1
+            value = (
+                "**safe cast** `as?`\n\n`value as? Type` returns `Type?`: the value "
+                "when its runtime type matches `Type`, otherwise `nil`. It performs "
+                "no numeric conversion, and the target type may not be an optional."
+            )
+    if value is None:
+        value = _hover_markdown(word)
     if value is None:
         detail = _find_decl_detail(source, path, word)
         if detail is None:
@@ -1020,7 +1064,10 @@ def definition_at(source: str, path: Path | None = None, position: dict[str, Any
                     consider(member)
     for node in _walk(module):
         name = getattr(node, "name", None)
-        if isinstance(name, str) and name == word and type(node).__name__ in (
+        # `BindingPat` covers destructuring bindings: `_walk` reaches them via
+        # `TuplePat.items` and `StructPat.fields[*].pattern`.  Skip `_`
+        # wildcards, which the parser represents as an empty-name binding.
+        if isinstance(name, str) and name == word and name != "_" and type(node).__name__ in (
                 "LetStmt", "ForExpr", "BindingPat", "Param", "WithBinding", "GlobalDecl"):
             consider(node)
         if type(node).__name__ == "ImportName" and getattr(node, "alias", None) == word:

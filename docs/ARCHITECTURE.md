@@ -70,9 +70,12 @@ below; if it needs more, this document is updated first.
 | `Var` | `.binding_kind: "local"\|"fn"\|"builtin"`; `.fn_name: str` when fn/builtin |
 | `Path` | `.binding_kind: "fn"\|"type"\|"enum_variant"\|"builtin"`; `.fn_name: str`; `.resolved_type: Type` for type; for `enum_variant`: `.enum_type_name`, `.variant_tag`; parser may add dynamic `.type_args` (list) |
 | `Call` | `.call_kind: "fn"\|"builtin"\|"method"\|"value"\|"enum_variant"`; `.target_name: str` (qualified `mod::fn`, builtin name without prefix, or `""` for value/enum calls); `.mono_args: list[Type]` (concrete args of the callee's type params, may be empty); `.mono_key: str` (qualified specialised name, only when every type argument is concrete); `.is_method_call: bool`; `.receiver_type: Type|None`; for `enum_variant`: `.enum_type_name`, `.variant_tag`, `.payload_count`; checker may also set `.value_call: bool` for calls through function-typed values |
-| `FieldAccess` | `.field_index: int` when a struct field; `.method_name: str` when the callee of a `.method(...)` call; `.resolved_method: str` when resolved standalone; parser may add dynamic `.type_args` (list) for `value.method[Type](...)` |
+| `FieldAccess` | `.field_index: int` when a struct field; `.tuple_index: int` for tuple `.N` access; `.method_name: str` when the callee of a `.method(...)` call; `.resolved_method: str` when resolved standalone; parser may add dynamic `.type_args` (list) for `value.method[Type](...)` |
 | `StructLit` | `.type_name: str` (qualified); `.struct_type: Type`; `.field_order: list[str]` |
-| `Cast` | `.cast_kind: str` in `int_float,float_int,int_char,char_int,int_int,float_float`; `.target_type: Type` |
+| `Cast` | `.cast_kind: str` in `int_float,float_int,int_char,char_int,int_int,float_float`; `.target_type: Type`; `.safe: bool` for `as?` with `.test_desc` |
+| `TypeTest` | `.target_type: Type`; `.test_desc: list` runtime descriptor for `is` / `is not` / `not is` |
+| `StructPatField` | `.field_index: int` resolved against the subject struct layout |
+| `ForExpr` | `.pattern: Pattern\|None` for destructuring `for` loops |
 | `EnumPat` | `.tag: int`; `.enum_type_name: str` (qualified) |
 | `MatchExpr` | `.subject_type: Type` |
 | `FnDecl` | `.qualified_name: str`; `.param_types: list[Type]`; `.ret_type: Type`; `.generic: bool`; `.is_method: bool`; `.trait_name: str|None`; `.receiver_type: Type|None` |
@@ -198,6 +201,12 @@ Constants: `{"t":"int"|"float"|"str"|"char"|"bool"|"nil","v":...}`.
 |52|GLOBAL_GET name|push module global `name` (NIL if uninitialized)|
 |53|GLOBAL_SET name|pop → module global `name`|
 |54|LAZY_GET name, thunk|one-shot lazy init: execute `thunk` on first access, cache result; E0801 on a dependency cycle|
+|79|TYPE_IS desc|pop value → Bool; runtime type test (`is`/`is not`/`not is`); `desc` is a JSON descriptor such as `["class","mod::T"]`, `["struct",...]`, `["enum",...]`, `["array",inner]`, `["tuple",[...]]`, `["optional",inner]`, `["int"\|"float"\|"bool"\|"str"\|"error"\|"any"]`|
+|80|SAFE_CAST desc|pop value → value if it matches `desc`, else nil (E3028 forbids untestable targets)|
+
+v0.2 opcodes 55–78 (raise/error accessors, class construction/method calls,
+pointers, `ADDR_FIELD`, etc.) are listed in `bytecode.py`; `OPCODE_NAMES` and
+`OPCODE_OPERANDS` are authoritative and validated by `validate_bundle`.
 
 Note: every function returns exactly one value (Void functions return the nil
 sentinel); `RETURN` always pops one value.  Void calls leave `nil` on the stack
@@ -309,7 +318,8 @@ immutable binding · E2006 break outside loop · E2007 continue outside loop ·
 E2008 return outside function · E2009 unknown field · E2010 missing struct
 field · E2011 duplicate struct field · E2012 unknown enum variant ·
 E2013 private item · E2014 duplicate parameter · E2015 unresolved method ·
-E2016 missing `main` · E2017 `self` outside method.  *Phase 2*: E0201 no entry
+E2016 missing `main` · E2017 `self` outside method · E2019 `guard` else must
+exit · E2020 `defer` body cannot transfer control.  *Phase 2*: E0201 no entry
 function in a test file.
 
 **Types E3xxx**: E3001 type mismatch · E3002 no implicit numeric conversion ·
@@ -323,8 +333,9 @@ E3018 unwrap of non-optional · E3019 trait method not implemented ·
 E3020 trait used as type · E3021 not a struct · E3022 invalid cast ·
 E3023 empty array needs annotation · E3024 pattern type mismatch ·
 E3025 impl for foreign type · E3026 missing return value · E3027 unsupported
-feature.  *Phase 2*: E0710 undeclared type subcategory · E0711 illegal implicit
-subcategory conversion.
+feature · E3028 runtime type test not supported for target type · E3029 tuple
+index out of range.  *Phase 2*: E0710 undeclared type subcategory · E0711
+illegal implicit subcategory conversion.
 
 **Modules E5xxx**: E5005 invalid module path · E5006 ambiguous import ·
 E5007 private import (all reserved in v0.1).  *Phase 2*: E0501 circular import ·

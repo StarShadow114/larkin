@@ -1,0 +1,5 @@
+// E3028 runtime type test target Char is not runtime-testable.
+fn main() -> Void {
+    let value: Any = 1
+    println(str(value is Char))
+}

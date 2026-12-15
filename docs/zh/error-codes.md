@@ -10,8 +10,8 @@
 * 每个错误码随后给出一个**触发**片段与**修复**后的片段。标注为 `error` / `warning` /
   `runtime` 的片段在编译（`R…` 则在运行）时能复现该诊断；配置片段为 YAML；缓存片段描述
   缓存状态。
-* `E4xxx` **为未来的借用检查器保留，当前未实现**；Larkin 没有借用检查器，前缀 `&` / `*`
-  会作为不支持的特性以 **E3027** 拒绝。
+* `E4xxx` **为未来的借用检查器保留，当前未实现**。v0.2 支持受管理的安全指针（`&T`、
+  `&x`、`*p`）；原始指针转换与借用检查器仍未支持。
 * 错误码永远不会被删除；少数错误码是为计划中的功能保留的，并标注为在 v0.1 中无法触发。
   这类错误码保留在目录表格中，并如实说明，而不是给出一个实际会产生其他诊断的触发片段。
 
@@ -72,6 +72,8 @@
 | E2015 | error | unresolved method | 无法解析方法 |
 | E2016 | error | missing `main` | 缺少 `main` |
 | E2017 | error | `self` outside method | `self` 用在方法之外 |
+| E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 |
+| E2020 | error | defer body cannot use a keyword | defer 块不能使用控制转移关键字 |
 | E3001 | error | type mismatch | 类型不匹配 |
 | E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
 | E3003 | error | unsupported operator | 不支持的运算符 |
@@ -99,6 +101,8 @@
 | E3025 | error | impl for foreign type | 为外部类型实现特质 |
 | E3026 | error | missing return value | 缺少返回值 |
 | E3027 | error | unsupported feature | 不支持的特性 |
+| E3028 | error | runtime type test not supported | 不支持该类型的运行时类型判断 |
+| E3029 | error | tuple index out of range | 元组下标越界 |
 | E5001 | error | reserved (I/O failure only) | 保留（仅用于读取失败） |
 | E5002 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
 | E5003 | error | reserved (superseded by E0504) | 保留（由 E0504 取代） |
@@ -699,6 +703,50 @@ fn total(p: Point) -> Int {
 }
 ```
 
+### E2019 · `guard` 的 else 块必须退出
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n > 0 else {
+        println("not positive")    // 能执行到底：E2019
+    }
+    "positive"
+}
+```
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n > 0 else {
+        return "not positive"
+    }
+    "positive"
+}
+```
+
+`else` 块也可以以 `raise`、`break` 或 `continue` 结束，或以每个分支都会退出的
+`if`/`match` 结束。
+
+### E2020 · `defer` 块不能使用 `return` / `break` / `continue`
+
+```larkin
+fn work() -> Int {
+    defer {
+        return 0    // E2020：defer 块不能使用 `return`
+    }
+    1
+}
+```
+
+```larkin
+fn work() -> Int {
+    defer { println("cleanup") }
+    1
+}
+```
+
+`defer` 块内允许调用函数与使用 `raise`；只有把控制流移出该块的语句会被拒绝。消息中的
+`{keyword}` 是 `return`、`break` 或 `continue`。
+
 ## 5. 类型错误（E3xxx）
 
 ### E3001 · 类型不匹配
@@ -1065,6 +1113,19 @@ let text = match n {
 }
 ```
 
+解构模式也按同样方式检查——元组模式必须与元组的元数及元素类型一致，结构体模式必须写出
+主题的结构体：
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+let (a, b, c) = pair    // E3024：元组模式的元数不匹配
+```
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+let (a, b) = pair
+```
+
 ### E3025 · 为外部类型实现特质
 
 ```larkin
@@ -1110,6 +1171,48 @@ fn print_all(items: [Int]) -> Void {
     }
 }
 ```
+
+### E3028 · 不支持对该类型做运行时类型判断
+
+`Char`、`Long`、`Void`、泛型类型参数、子类别类型、函数类型与指针类型不能用 `is`/`as?`
+判断：
+
+```larkin
+let value: Any = 'a'
+println(str(value is Char))    // E3028：Char 没有运行时判断
+```
+
+```larkin
+let value: Any = 'a'
+println(str(value is Int))     // true：Char 共用整数表示
+```
+
+`as?` 的目标不能是可选类型：
+
+```larkin
+let value: Any = 1
+let n = value as? Int?    // E3028：as? 不能以可选类型为目标
+```
+
+```larkin
+let value: Any = 1
+let n = value as? Int
+```
+
+### E3029 · 元组下标越界
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+println(str(pair.2))    // E3029：下标 2 超出 (Int, Str) 的范围
+```
+
+```larkin
+let pair: (Int, Str) = (1, "one")
+println(str(pair.0))
+println(pair.1)
+```
+
+元组上的非数字字段仍然是 **E2009**；只有超出元组元数的数字字段才产生 `E3029`。
 
 ## 6. 模块错误（E5xxx）
 

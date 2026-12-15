@@ -34,6 +34,7 @@
   "continue" "loop" "struct" "enum" "impl" "trait" "match" "import"
   "export" "as" "from" "true" "false" "nil" "lazy" "try" "except"
   "finally" "raise" "with" "class" "newtype" "type" "super" "believe"
+  "and" "or" "not" "do" "until" "guard" "defer" "is"
 ] @keyword
 
 ; ---------------------------------------------------------------------------

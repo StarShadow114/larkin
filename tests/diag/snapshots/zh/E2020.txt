@@ -1,0 +1,16 @@
+error[E2020]: `defer` 块不能使用 `return`
+  --> <file>:3:13
+  |
+3 |     defer { return }
+  |             ^~~~~~
+  |
+  = explanation:
+    `defer` 块在外层块离开时执行，此时该块的正常值或结果已经确定。用 `return`、
+    `break` 或 `continue` 从中跳出会覆盖这一控制流，因此这些语句在 `defer` 块内被拒绝；
+    在 `defer` 块内调用函数以及用 `raise` 抛出错误是允许的。
+  = help:
+    把控制转移语句移出 `defer` 块，块内只保留清理工作：
+      defer { println("cleanup") }
+      return 1
+
+因 1 个错误而中止

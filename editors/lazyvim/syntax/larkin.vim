@@ -5,10 +5,13 @@
 " Install:    copy to ~/.config/nvim/syntax/larkin.vim (or use the
 "             editors/lazyvim plugin directory on 'runtimepath').
 "
-" Covers v0.1 + v0.2 + v0.2.2: keywords, type keywords, @attributes, # directives and
-" #![inner attributes], shebang lines, strings/chars with escapes, decimal,
-" long (123L), hex and binary numbers, comments, operators, functions, user
-" types, stdlib modules, builtins, error kinds (E/W/R) and CustomError.
+" Covers v0.1 + v0.2 + v0.2.2 + v0.2.3: keywords (including and/or/not, do/until,
+" guard, defer, is), the `as?` safe cast, `is not` / `not is` type tests,
+" type keywords, @attributes, # directives and #![inner attributes], shebang
+" lines, strings/chars with escapes, decimal, long (123L), hex and binary
+" numbers, comments, operators, functions, user types, stdlib modules, builtins,
+" error kinds (E/W/R) and CustomError.  `repeat` is intentionally NOT a keyword
+" (it remains an ordinary function name).
 
 if exists("b:current_syntax")
   finish
@@ -48,9 +51,19 @@ syn match   larkinNumber  /\<0[bB][01_]\+\%(L\)\?\>/
 syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 
 " ---------------------------------------------------------------------------
-" Keywords (v0.1 + v0.2)
+" Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3)
 " ---------------------------------------------------------------------------
-syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe
+syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is
+
+" v0.2.3 keyword groups: defined after larkinKeyword so they win at the same
+" start position.  `and`/`or`/`not` are logical operators, `is` is the runtime
+" type-test operator (used by `is`, `is not` and `not is`), `do`/`until` are
+" loop keywords, and `guard`/`defer` are statement keywords.
+syn keyword larkinLogical   and or not
+syn keyword larkinTypeTest  is
+syn keyword larkinRepeat    do until
+syn keyword larkinGuard     guard
+syn keyword larkinDefer     defer
 
 " ---------------------------------------------------------------------------
 " Types and error kinds
@@ -74,6 +87,9 @@ syn match   larkinFunctionCall  /\<[A-Za-z_][A-Za-z0-9_]*\ze\s*(/
 
 syn match   larkinOperator  /\%(\.\.\.\|==\|!=\|<=\|>=\|&&\|||\|<<\|>>\|+=\|-=\|\*=\|\/=\|%=\|->\|=>\|::\|\.\.\)/
 syn match   larkinOperator  /[+\-*%=<>!&|^~?:.]/
+" v0.2.3 safe cast `expr as? Type`.  `[?]` is an explicit literal `?` so the
+" pattern matches `as?` only and never plain `as`.
+syn match   larkinCast      /\<as[?]/
 
 " ---------------------------------------------------------------------------
 " Highlight links
@@ -98,5 +114,11 @@ hi def link larkinShebang      Comment
 hi def link larkinDirective    PreProc
 hi def link larkinAttribute    PreProc
 hi def link larkinOperator     Operator
+hi def link larkinLogical      Operator
+hi def link larkinTypeTest     Operator
+hi def link larkinRepeat       Repeat
+hi def link larkinGuard        Conditional
+hi def link larkinDefer        Statement
+hi def link larkinCast         Operator
 
 let b:current_syntax = "larkin"

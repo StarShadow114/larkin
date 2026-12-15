@@ -31,15 +31,23 @@ text belongs in string literals.
 Reserved lower-case keywords:
 
 ```text
-fn  let  mut  if  else  while  for  in  return  break  continue
+fn  let  mut  if  else  while  for  in  return  break  continue  loop
 struct  enum  impl  trait  match  import  export  as  from
+try  except  finally  raise  with  class  newtype  type  super  believe
+lazy
+and  or  not  do  until  guard  defer  is
 true  false  nil
 ```
+
+`repeat` is **not** a keyword: it remains an ordinary identifier and existing
+code that names a function or variable `repeat` keeps working. The word
+operators `and`, `or` and `not` (v0.2.3) are aliases for `&&`, `||` and `!`, and
+`do`, `until`, `guard`, `defer` and `is` are described in sections 13–20.
 
 Reserved type keywords (capitalised, case-sensitive):
 
 ```text
-Int  Float  Bool  Char  Str  Void  Any
+Int  Float  Bool  Char  Str  Void  Any  Long  Error
 ```
 
 Keywords cannot be used as identifiers (**E1015**).
@@ -130,13 +138,15 @@ attached to the following declaration and are available to tooling.
 ```text
 ...  **  ==  !=  <=  >=  &&  ||  ->  =>  ::  ..
 +=  -=  *=  /=  %=  <<  >>  +  -  *  /  %  !  =  &  |  ^  ~  <  >
-(  )  [  ]  {  }  :  ;  ,  @  #  .  ?
+$  (  )  [  ]  {  }  :  ;  ,  @  #  .  ?
 ```
 
-`!` is both prefix logical NOT and postfix optional unwrap; context decides.
-`&`, `*`, `~` are only valid in the positions described below — prefix `&` and
-`*` (reference-like operators) are **not implemented** and are rejected with
-**E3027**.
+`!` is both prefix logical NOT and postfix optional unwrap; `?` appears in
+optional types (`T?`) and in the safe cast `as?`. In expression position `&` and
+`*` are the bitwise/binary spellings; in prefix position they are the managed
+pointer operators of v0.2 (`&x` address-of, `*p` dereference). `$name` is the
+parameter form inside a macro body. The word spellings `and`, `or`, `not` are
+described in section 13.
 
 ## 2. Program grammar (EBNF)
 
@@ -330,25 +340,39 @@ Highest binding first; each row is left-associative unless noted.
 
 | Level | Operators | Notes |
 |---|---|---|
-| 1 | `f(x)`, `a[i]`, `a[1..2]`, `x.field`, `x!` | postfix, left to right |
-| 2 | `-x`, `!x`, `~x` | prefix, right-associative |
-| 3 | `x as T` | cast |
-| 4 | `**` | right-associative |
+| 1 | `f(x)`, `a[i]`, `a[1..2]`, `x.field`, `x.0`, `x!` | postfix, left to right |
+| 2 | `**` | right-associative |
+| 3 | `-x`, `!x`, `not x`, `~x`, `&x`, `*x` | prefix, right-associative |
+| 4 | `x as T`, `x as? T` | cast, left-associative chain |
 | 5 | `*` `/` `%` | |
 | 6 | `+` `-` | |
 | 7 | `<<` `>>` | |
-| 8 | `&` | bitwise and |
-| 9 | `^` | bitwise xor |
-| 10 | `\|` | bitwise or |
-| 11 | `<` `<=` `>` `>=` | |
-| 12 | `==` `!=` | |
-| 13 | `&&` | short-circuit |
-| 14 | `\|\|` | short-circuit |
-| 15 | `a..b` | range, used by `for` and slices |
-| 16 | `=`, `+=`, `-=`, `*=`, `/=`, `%=` | assignment, right-associative, statement level |
+| 8 | `is`, `is not`, `not is` | runtime type test |
+| 9 | `<` `<=` `>` `>=` | |
+| 10 | `==` `!=` | |
+| 11 | `&` | bitwise and |
+| 12 | `^` | bitwise xor |
+| 13 | `\|` | bitwise or |
+| 14 | `&&`, `and` | short-circuit |
+| 15 | `\|\|`, `or` | short-circuit |
+| 16 | `a..b` | range, used by `for` and slices |
+| 17 | `=`, `+=`, `-=`, `*=`, `/=`, `%=` | assignment, right-associative, statement level |
 
-`&&` and `||` short-circuit: the right operand is not evaluated when the result is
-already known.
+`&&` and `||` short-circuit: the right operand is not evaluated when the result
+is already known. `and` and `or` share the level of `&&` and `||` respectively,
+and `not` is a prefix unary operator at the same level as `!`.
+
+Type tests bind **tighter** than the relational and equality operators, the
+bitwise operators and `and`/`or`, and **looser** than shifts, arithmetic, casts
+and unary operators. So:
+
+* `a and b is Int` parses as `a and (b is Int)`;
+* `1 + 2 is Int` parses as `(1 + 2) is Int`;
+* `a is Int == true` parses as `(a is Int) == true`.
+
+To negate a whole test as a boolean value, use `not (x is Int)` (or the negated
+type-test forms `x is not Int` / `x not is Int`). A range pattern in `match` is
+written the same way as a range expression but is inclusive; see section 8.
 
 ### 4.2 Arithmetic
 
@@ -395,7 +419,18 @@ let complement = ~0            // -1
 ```
 
 Bitwise operators require `Int`. Shift counts are masked to `0..63`.
-`&&`, `||` and `!` require `Bool`.
+`&&`, `||`, `!` and their word spellings `and`, `or`, `not` require `Bool`.
+
+```larkin
+let both = true and false            // same as `&&`
+let either = false or true           // same as `||`
+let neither = not (true and true)    // same as `!`
+let still_ok = true && not false     // symbolic and word forms may be mixed
+```
+
+`and` and `or` short-circuit exactly like `&&` and `||`; `not` is a prefix unary
+operator. `is not` and `not is` are type-test forms (section 17), not the
+boolean negation of a test — write `not (value is Int)` for that.
 
 ### 4.5 Casts
 
@@ -404,10 +439,14 @@ let f = 3 as Float
 let n = 3.9 as Int              // 3, truncates
 let c = 66 as Char              // 'B'
 let code = 'B' as Int           // 66
+let maybe = value as? Int       // Int? — runtime test, nil on mismatch
 ```
 
+(Here `value` is an `Any` value; see section 18 for a complete example.)
+
 See [type-system.md](type-system.md#4-casts) for the complete conversion table.
-Invalid casts are **E3022**.
+Invalid casts are **E3022**. The safe cast `as?` is a runtime type test and does
+no numeric conversion; it is described in section 18.
 
 ### 4.6 Optionals and unwrap
 
@@ -426,11 +465,14 @@ let xs = [1, 2, 3]
 let pair = (1, "one")
 let first = xs[0]
 let second = pair.1             // tuple element access by index
+println(str(pair.0))            // 1
 ```
 
-Tuples are indexed with `.0`, `.1`, … (constant indices). Array/tuple/string
-index out of bounds is **R0002** at runtime. Slicing is described in
-[brackets.md](brackets.md).
+Tuples are indexed with `.0`, `.1`, … — a constant numeric field (v0.2.3). An
+index outside the tuple's arity is **E3029**; a non-numeric field on a tuple, or
+a numeric field on a struct, is **E2009**. Array/tuple/string index out of bounds
+is **R0002** at runtime. Slicing is described in [brackets.md](brackets.md).
+Destructuring bindings are described in section 19.
 
 ### 4.8 Function values
 
@@ -463,6 +505,9 @@ let empty: [Int] = []
 * Pattern bindings inside `match` are always immutable; `mut` is only for
   `let`-bound locals.
 * Re-declaring a visible name shadows it and produces **W0005**.
+* `let` also **destructures** tuples and structs — `let (a, b) = pair`,
+  `let Point { x, y } = p` — and `let mut` makes the destructured bindings
+  assignable. See section 19.
 
 ## 6. Control flow
 
@@ -534,6 +579,18 @@ Ranges used by `for` are half-open: `0..5` yields `0,1,2,3,4`. The internal rang
 type is only valid as a `for` iterable. The loop variable is an immutable binding
 local to the loop body.
 
+The loop header may also **destructure** each element with a tuple or struct
+pattern; the bindings are immutable and scoped to the loop body (v0.2.3):
+
+```larkin
+fn main() -> Void {
+    let pairs = [(1, "one"), (2, "two")]
+    for (n, s) in pairs {
+        println(str(n) + " " + s)
+    }
+}
+```
+
 ### 6.5 `break` and `continue`
 
 ```larkin
@@ -566,6 +623,32 @@ fn sign(n: Int) -> Int {
 Returning a value from a `Void` function is a type error; missing a return value in
 a non-`Void` function is **E3026**; a wrong type is **E3015**. `return` outside a
 function is **E2008**.
+
+### 6.7 `do ... while`, `do ... until` and `guard`
+
+v0.2.3 adds two post-tested loop forms, which run the body once before testing
+the condition, and a `guard` statement whose `else` block must exit the scope:
+
+```larkin
+fn main() -> Void {
+    let mut n = 0
+    do {
+        n = n + 1
+    } until n == 2
+    println(str(n))        // 2
+
+    guard n == 2 else {
+        return
+    }
+    println("ok")
+}
+```
+
+`do { ... } while cond` repeats while `cond` is true; `do { ... } until cond`
+repeats while `cond` is false. `guard cond else { ... }` runs the `else` block
+when `cond` is false; that block must end in `return`, `raise`, `break`,
+`continue`, or an `if`/`match` all of whose branches exit (**E2019**). Full
+details are in sections 14 and 15.
 
 ## 7. Declarations
 
@@ -752,6 +835,9 @@ Match rules:
   the usual half-open convention.
 * Both bounds of a range pattern may be negative (`-9..-1`); negative literal
   patterns are written with a leading `-`.
+* Tuple patterns and the wildcard are shared with destructuring bindings;
+  struct patterns such as `Point { x, y }` are accepted as destructuring targets
+  in `let`/`mut`/`for` (section 19), not inside `match` arms.
 
 ## 9. Builtin functions
 
@@ -769,15 +855,19 @@ Match rules:
 | `int(value: Float \| Char \| Int)` | `Int` | numeric conversion |
 | `float(value: Int \| Float)` | `Float` | numeric conversion |
 
-There is no argument access, no file I/O, no networking and no standard library
-beyond this set; Larkin programs compute and print. Newer releases add `input`
-(above) and the optional `std::py` Python bridge; see [v0.2.2](v0.2.2.md).
+There are no macros or special forms beyond these builtins; library functionality
+lives in the standard modules (`std::io`, `std::os`, `std::sys`, `std::json`,
+`std::base64`, `std::ast`, `std::network`, `std::crawler`, `std::py`, `std::time`,
+`std::random`, `std::path`, `std::hash`, `std::isyu`, `std::thread`), documented in
+[stdlib.md](stdlib.md). Program arguments are available through
+`fn main(argv: [Str])` and `std::sys::args()`.
 
 ## 10. Compile-time model
 
 * Top-level declarations are order-independent (two-pass resolution).
 * A program has exactly one entry module (the `entry` file) which must define
-  `fn main() -> Void` (**E2016**).
+  `main`: either `fn main() -> Void` or `fn main(argv: [Str]) -> Void`
+  (**E2016**).
 * Modules are described in [modules.md](modules.md).
 * Generic instantiation is described in [generics.md](generics.md).
 * The type checker runs before code generation; a program with errors never
@@ -789,19 +879,22 @@ The following are **not** part of Larkin and are rejected or simply absent; most
 report **E3027**:
 
 * borrow checking, lifetimes, ownership annotations — **E4xxx is reserved for a
-  future borrow checker and is not implemented**;
-* prefix `&` and `*` (reference/dereference operators);
+  future borrow checker and is not implemented**. Managed pointers (`&x`, `*p`,
+  `&T`) exist since v0.2, but there is no borrow checker or lifetime system;
 * lambdas, closures and anonymous functions;
-* trait bounds (`[T: Show]`) and `where` clauses;
-* dynamic trait objects (`dyn Trait`), trait objects in general;
-* method overloading by argument type;
+* trait bounds (`[T: Show]`) and `where` clauses, and using a generic function
+  as a value (**E3027**);
+* dynamic trait objects (`dyn Trait`), trait objects in general (**E3020** for a
+  trait used as a type);
+* method or function overloading by argument type;
 * default arguments, named arguments or variadic functions;
-* exceptions (`try`/`catch`), `throw`;
-* string interpolation, macros, `async`/`await`, threads;
+* string interpolation, `async`/`await`;
 * user-defined operators, implicit conversions;
 * modules declared inside functions (a file *is* a module).
 
-See [faq.md](faq.md) for the reasoning behind these limits.
+`try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros and
+`std::thread` are implemented and are **not** on this list. See
+[faq.md](faq.md) for the current, authoritative limitations table.
 
 
 ## 12. Module-level bindings and `lazy`
@@ -838,3 +931,552 @@ The v0.1 VM compiles bytecode ahead of time: "lazy function bodies" and "lazy
 module loading" therefore reuse the same one-shot initialization machinery for
 the observable effects (global initialization and side effects), while the code
 itself is still compiled up front.
+
+## 13. Word operators: `and`, `or`, `not`
+
+v0.2.3 adds three word spellings that are aliases of the symbolic operators:
+
+| Word | Symbol | Meaning |
+|---|---|---|
+| `and` | `&&` | short-circuit logical AND |
+| `or` | `\|\|` | short-circuit logical OR |
+| `not` | `!` | prefix logical NOT |
+
+`and` and `or` have exactly the precedence of `&&` and `||` (section 4.1) and
+short-circuit the same way. `not` is a prefix unary operator and requires a
+`Bool`.
+
+```larkin
+fn is_even(n: Int) -> Bool {
+    n % 2 == 0
+}
+
+fn main() -> Void {
+    let n = 4
+    if n > 0 and is_even(n) {
+        println("positive even")
+    }
+    let zero_or_negative = n <= 0 or n == 0
+    println(str(zero_or_negative))
+    if not (n < 0) {
+        println("not negative")
+    }
+}
+```
+
+```text
+positive even
+false
+not negative
+```
+
+The word forms are reserved keywords; a program that used `and`, `or` or `not`
+as an identifier must rename it (**E1015**). `not` also participates in the
+negated type tests `x is not T` and `x not is T` (section 17); to negate a whole
+test as a boolean value, write `not (x is T)`. `repeat` is still an ordinary
+identifier, not a keyword.
+
+## 14. `do ... while` and `do ... until`
+
+```text
+do { body } while cond      # repeat while cond is true
+do { body } until cond      # repeat while cond is false
+```
+
+The body executes once before the condition is tested, so the loop runs at
+least once. `while cond` continues while `cond` is `true`; `until cond`
+continues while `cond` is `false` and stops when it becomes `true`. The
+condition must be `Bool` (**E3004**).
+
+```larkin
+fn main() -> Void {
+    let mut n = 0
+    do {
+        n = n + 1
+    } while n < 3
+    println(str(n))          // 3
+
+    let mut k = 0
+    do {
+        k = k + 1
+    } until k == 2
+    println(str(k))          // 2
+}
+```
+
+* `continue` jumps to the condition test, not to the start of the body; `break`
+  leaves the loop normally.
+* The condition is evaluated after every iteration, including iterations ended
+  by `continue`.
+* A `while`/`until` clause may be written on the next line after the closing
+  `}`.
+* The loop is an expression of type `Void` and is normally used as a statement.
+* As with `if` and `while`, the condition is parsed without struct-literal
+  ambiguity, so `do { ... } while flags[0]` is safe.
+* `do` loops do not introduce a new scope for the condition: `n` declared before
+  the loop is visible in the body and the condition.
+
+```larkin
+fn main() -> Void {
+    let mut i = 0
+    let mut total = 0
+    do {
+        i = i + 1
+        if i == 2 {
+            continue
+        }
+        total = total + i
+    } while i < 4
+    println(str(total))      // 1 + 3 + 4
+}
+```
+
+```text
+8
+```
+
+## 15. `guard`
+
+```text
+guard cond else { ... }
+```
+
+`guard` is a statement. It evaluates `cond`; when the condition is `true` the
+statement does nothing and execution continues with the next statement. When
+`cond` is `false`, the `else` block runs. `cond` must be `Bool` (**E3004**) and
+`else` is required.
+
+The `else` block must **exit the scope**. It is accepted when its last item is:
+
+* `return`, `raise`, `break` or `continue`, or
+* an `if` with an `else` where both branches exit, or
+* a `match` with no guards where every arm exits, or
+* a block whose last item exits.
+
+A block that can fall through to the next statement is rejected with **E2019**
+(`guard` else block must exit). A `guard` inside a loop may use `break` or
+`continue` in its `else` block.
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n >= 0 else {
+        return "negative"
+    }
+    if n == 0 { "zero" } else { "positive" }
+}
+
+fn main() -> Void {
+    let mut i = 0
+    while true {
+        i = i + 1
+        guard i < 3 else {
+            break
+        }
+        println(str(i))
+    }
+}
+```
+
+An `else` block whose branches all exit is also accepted:
+
+```larkin
+fn check(n: Int) -> Int {
+    guard n > 0 else {
+        if n == 0 {
+            return 0
+        } else {
+            return -1
+        }
+    }
+    n * 10
+}
+```
+
+`guard` cannot be used as an expression and cannot replace a value-producing
+`if`; it is an early-exit check.
+
+## 16. `defer`
+
+```text
+defer { ... }            # block form
+defer expr               # single-expression form
+```
+
+`defer` registers cleanup that runs when the enclosing block is left. It is a
+statement and does not produce a value.
+
+When the block exits — by reaching its end, or by `return`, `raise`, `break` or
+`continue` — the deferred bodies run. Multiple `defer` statements in one block
+run in **LIFO** order: the last registered runs first.
+
+```larkin
+fn process(ok: Bool) -> Int {
+    defer { println("cleanup") }
+    if not ok {
+        return 1
+    }
+    println("done")
+    0
+}
+
+fn main() -> Void {
+    defer { println("first registered") }
+    defer { println("second registered") }
+    println(str(process(true)))
+}
+```
+
+```text
+done
+cleanup
+0
+second registered
+first registered
+```
+
+Rules:
+
+* The body runs at **exit time**, not at the `defer` statement. It may read
+  bindings that were in scope when the `defer` was written (parameters and
+  earlier locals); bindings introduced after it are not visible to it.
+* Deferred work runs before control actually reaches the caller/next statement;
+  the block's or function's result is not changed by the deferred body.
+* `return`, `break` and `continue` inside a `defer` body are rejected with
+  **E2020** (`defer body cannot use <keyword>`). Calling functions and `raise`
+  are allowed inside the body.
+* A `defer` inside a loop body runs for each iteration when that iteration
+  leaves the body, including on `continue` and `break`.
+* `defer` is implemented by lowering to nested `try`/`finally` blocks, so it
+  relies on the v0.2.3 guarantee that `finally` runs on early exits (section
+  20).
+
+```larkin
+fn main() -> Void {
+    for i in 0..3 {
+        defer { println("end " + str(i)) }
+        if i == 1 {
+            continue
+        }
+        println("body " + str(i))
+    }
+}
+```
+
+```text
+body 0
+end 0
+end 1
+body 2
+end 2
+```
+
+## 17. Runtime type tests: `is`, `is not`, `not is`
+
+```larkin
+let b: Bool = value is Type
+let c: Bool = value is not Type
+let d: Bool = value not is Type       // same as `value is not Type`
+```
+
+`is` tests the **runtime** value against a type and yields a `Bool`. `is not`
+and `not is` are equivalent negations. Type tests never raise and never convert
+the value.
+
+```larkin
+fn kind(value: Any) -> Str {
+    if value is Int {
+        "int"
+    } else if value is Str {
+        "str"
+    } else if value is not Float {
+        "not a float"
+    } else {
+        "float"
+    }
+}
+
+fn main() -> Void {
+    println(kind(1))
+    println(kind("hi"))
+    println(kind(1.5))
+    let value: Any = "text"
+    println(str(value is Str))
+    println(str(value not is Int))
+    println(str(not (value is Int)))
+}
+```
+
+```text
+int
+str
+float
+true
+true
+true
+```
+
+### 17.1 Supported targets
+
+| Target | `is` matches |
+|---|---|
+| `Any` | every value |
+| `Int` | any integer runtime value — `Int`, `Char` and `Long` share one integer representation, so `'a' is Int` and `1L is Int` are `true` |
+| `Float`, `Bool`, `Str`, `Error` | values of that runtime type |
+| class `C` | instances of `C` and of any subclass of `C` |
+| struct `S` | values whose struct type is `S` |
+| enum `E` | values whose enum type is `E` |
+| `[T]` | an array all of whose elements match `T`; an empty array matches every `[T]` |
+| `(T1, T2, ...)` | a tuple of the same arity with matching element types position by position |
+| `T?` (only for `is`) | `nil`, or a value matching `T` |
+
+`Error` is matched for runtime error values (`CustomError` / built-in errors).
+
+### 17.2 Unsupported targets and generic erasure
+
+The following targets cannot be tested at run time and report **E3028**:
+
+* `Char` and `Long` (they share the integer representation; test `Int` instead);
+* `Void`;
+* a generic type parameter such as `T`;
+* a subcategory type such as `Int::Signed`;
+* a function type or a pointer type.
+
+A generic argument in the tested type is erased: only the base class, struct or
+enum name is compared.
+
+```larkin
+struct Box[T] {
+    value: T,
+}
+
+fn main() -> Void {
+    let b: Any = Box[Int] { value: 1 }
+    println(str(b is Box[Int]))
+    println(str(b is Box[Str]))
+}
+```
+
+```text
+true
+true
+```
+
+### 17.3 Precedence
+
+`is`, `is not` and `not is` bind tighter than the relational and equality
+operators, the bitwise operators and `&&`/`||`/`and`/`or`, and looser than
+shifts, arithmetic, `as`/`as?` and unary operators (section 4.1). No parentheses
+are needed around a type test in those positions:
+
+```larkin
+let ready = true
+let value: Any = 41
+let ok = ready and value is Int        // ready and (value is Int)
+let sum = 1 + 2 is Int                  // (1 + 2) is Int
+let same = value is Int == true         // (value is Int) == true
+if value is Int and not (value is Str) {
+    println("an integer")
+}
+```
+
+Write `not (value is Int)` to negate a whole test as a boolean value;
+`value is not Int` and `value not is Int` are the negated type-test forms.
+
+## 18. Safe casts: `as?`
+
+```larkin
+let maybe: T? = expr as? T
+```
+
+`as?` tests the value at run time exactly like `is` and returns `T?`: the value
+when it matches, `nil` when it does not. It never raises and does not perform a
+numeric or value conversion.
+
+```larkin
+fn describe(value: Any) -> Str {
+    let n = value as? Int
+    match n {
+        nil => "not an integer",
+        v => "integer " + str(v),
+    }
+}
+
+fn main() -> Void {
+    println(describe(41))
+    println(describe("41"))
+    let value: Any = 1
+    println(str(value as? Float))    // nil: no numeric conversion
+}
+```
+
+```text
+integer 41
+not an integer
+nil
+```
+
+* The supported targets are those of `is` (section 17.1).
+* An optional target is rejected: `x as? Int?` is **E3028**. Use `is` with an
+  optional target if you need to test for `nil`.
+* The result type is `T?` even when the source is already statically a `T`; use
+  `!` or `match` to obtain the value.
+* `as?` is **not** a numeric conversion: `1 as? Float` is `nil` because the
+  runtime value is an integer. Use `as` for that.
+* Because `Int` matches all integer runtime values, `('a' as? Int)` yields `97`;
+  cast explicitly with `as Char` if the character is needed.
+* Generic arguments are erased exactly as for `is`: `b as? Box[Str]` succeeds
+  when `b` holds a `Box[Int]`.
+
+## 19. Destructuring bindings and tuple field access
+
+### 19.1 `let` / `mut` destructuring
+
+```larkin
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() -> Void {
+    let pair = (1, "one")
+    let (n, label) = pair
+    println(str(n) + " " + label)
+
+    let nested = ((1, 2), 3)
+    let ((a, b), c) = nested
+    println(str(a + b + c))
+
+    let p = Point { x: 3, y: 4 }
+    let Point { x, y } = p
+    println(str(x + y))
+
+    let Point { x: px, y: _ } = p
+    println(str(px))
+
+    let (first, _) = pair
+    println(str(first))
+}
+```
+
+```text
+1 one
+6
+7
+3
+1
+```
+
+Grammar:
+
+```text
+binding_target = IDENT | "_" | tuple_pattern | struct_pattern ;
+tuple_pattern  = "(" binding_target { "," binding_target } ")" ;
+struct_pattern = path "{" [ struct_field { "," struct_field } [ "," ] ] "}" ;
+struct_field   = IDENT [ ":" binding_target ] ;
+```
+
+* **Tuple patterns** must match the tuple's arity and element types; otherwise
+  **E3024**. Patterns nest to any depth.
+* **Struct patterns** name the struct; a module qualifier such as `mod::Point` is
+  allowed. `field` binds a local with the field's name; `field: target` renames
+  or nests the binding; `field: _` ignores the field. A pattern that names a
+  different struct than the value's type is **E3024**; an unknown field is
+  **E2009**; a repeated field is **E2011**.
+* `_` is a wildcard and binds nothing.
+* Bindings are immutable unless declared with `let mut`:
+  `let mut (a, b) = (1, 2)` makes both bindings assignable.
+* An optional type annotation follows the pattern:
+  `let (a, b): (Int, Str) = pair`.
+* The initializer is evaluated once; each binding then receives its element or
+  field.
+
+### 19.2 `for` destructuring
+
+`for` accepts the same tuple and struct patterns; loop bindings are immutable
+and scoped to the loop body.
+
+```larkin
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() -> Void {
+    let pairs = [(1, "one"), (2, "two")]
+    for (n, s) in pairs {
+        println(str(n) + " " + s)
+    }
+    let points = [Point { x: 3, y: 4 }, Point { x: 5, y: 6 }]
+    for Point { x, y } in points {
+        println(str(x + y))
+    }
+}
+```
+
+```text
+1 one
+2 two
+7
+11
+```
+
+### 19.3 Tuple field access `.N`
+
+Tuple elements are read with a constant numeric field: `pair.0`, `pair.1`, … .
+The index must be a literal in `0..arity-1`.
+
+```larkin
+fn main() -> Void {
+    let pair: (Int, Str) = (1, "one")
+    println(str(pair.0))
+    println(pair.1)
+    let nested = ((1, 2), 3)
+    println(str(nested.0.1))
+}
+```
+
+```text
+1
+one
+2
+```
+
+* An index outside the tuple's arity is **E3029**.
+* A non-numeric field on a tuple, or a numeric field on a struct, is **E2009**.
+* The index is a compile-time constant, not a computed expression; use `match`
+  or destructuring when the position is dynamic.
+
+## 20. `finally` on early exits
+
+v0.2.3 fixes `finally` so that it runs on every exit from a `try` block,
+including `return`, `break` and `continue` (previously only normal completion
+and raising were covered). `with` blocks and `defer` use the same machinery.
+
+```larkin
+fn pick(n: Int) -> Int {
+    try {
+        if n < 0 {
+            return -1
+        }
+        n * 2
+    } finally {
+        println("cleanup")
+    }
+}
+
+fn main() -> Void {
+    println(str(pick(5)))
+    println(str(pick(-1)))
+}
+```
+
+```text
+cleanup
+10
+cleanup
+-1
+```
+
+The `finally` block of every enclosing `try` on the way out runs before control
+transfers. A `finally` block cannot be skipped by `return`, `break` or
+`continue`; this is the guarantee `defer` builds on (section 16).

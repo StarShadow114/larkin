@@ -30,6 +30,7 @@ REQUIRED = [
     "v0.2.md",
     "v0.2.1.md",
     "v0.2.2.md",
+    "v0.2.3.md",
     "stdlib.md",
     "generics.md",
     "brackets.md",

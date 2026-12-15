@@ -1,0 +1,5 @@
+// E3029 tuple index out of range.
+fn main() -> Void {
+    let pair = (1, 2)
+    println(str(pair.2))
+}

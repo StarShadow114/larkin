@@ -58,6 +58,7 @@ _BINARY_OPS = {
 _UNARY_OPS = {
     "-": bytecode.OP_NEG,
     "!": bytecode.OP_NOT,
+    "not": bytecode.OP_NOT,
     "~": bytecode.OP_BITNOT,
 }
 
@@ -190,6 +191,7 @@ class _FunctionCompiler:
         self.depth = 0
         self._current_span: Span = decl.span
         self.loop_stack: list[dict[str, Any]] = []
+        self.finally_stack: list[dict[str, Any]] = []
         self._pattern_fail_jumps: list[int] = []
         self.function_handlers: list[list[int]] = []
         self.beliefs: list[tuple[ast.Expr, ast.Expr]] = []
@@ -311,10 +313,16 @@ class _FunctionCompiler:
         """Compile a block, always leaving exactly one value on the stack."""
         if scoped:
             self.push_scope()
-        items = block.items
+        items = self._lower_defers(block.items)
         for item in items[:-1]:
             if isinstance(item, ast.LetStmt):
                 self.compile_let(item)
+            elif isinstance(item, ast.DestructureStmt):
+                self.compile_destructure(item)
+            elif isinstance(item, ast.GuardStmt):
+                self.compile_guard(item)
+            elif isinstance(item, ast.DeferStmt):
+                continue  # pragma: no cover - lowered above
             else:
                 self.compile_expr(item)
                 self.emit(bytecode.OP_POP, pops=1, pushes=0, span=item.span)
@@ -325,10 +333,99 @@ class _FunctionCompiler:
             if isinstance(last, ast.LetStmt):
                 self.compile_let(last)
                 self.emit(bytecode.OP_NIL, span=last.span)
+            elif isinstance(last, ast.DestructureStmt):
+                self.compile_destructure(last)
+                self.emit(bytecode.OP_NIL, span=last.span)
+            elif isinstance(last, ast.GuardStmt):
+                self.compile_guard(last)
+                self.emit(bytecode.OP_NIL, span=last.span)
+            elif isinstance(last, ast.DeferStmt):
+                self.emit(bytecode.OP_NIL, span=last.span)
             else:
                 self.compile_expr(last)
         if scoped:
             self.pop_scope()
+
+    def _lower_defers(self, items: list[ast.Node]) -> list[ast.Node]:
+        """Lower block-scoped ``defer`` statements into nested try/finally.
+
+        ``[s1, defer d1, s2, defer d2, s3]`` becomes
+        ``[s1, try { s2; try { s3 } finally { d2 } } finally { d1 }]``.
+        The try/finally code generator runs the finally block on normal exit,
+        return, raise, break and continue, which gives defer its LIFO exit
+        semantics without a runtime defer stack.
+        """
+        for index, item in enumerate(items):
+            if isinstance(item, ast.DeferStmt):
+                rest = self._lower_defers(items[index + 1:])
+                body = ast.Block(rest, item.body.span)
+                try_node = ast.TryExpr(body, [], item.body, item.span)
+                return items[:index] + [try_node]
+        return items
+
+    def compile_guard(self, stmt: ast.GuardStmt) -> None:
+        self.compile_expr(stmt.cond)
+        else_jump = self.emit_jump_placeholder(bytecode.OP_JUMP_IF_FALSE)
+        end_jump = self.emit_jump_placeholder(bytecode.OP_JUMP)
+        self.patch(else_jump)
+        self.compile_block(stmt.else_)
+        self.emit(bytecode.OP_POP, pops=1, pushes=0, span=stmt.else_.span)
+        self.patch(end_jump)
+
+    def compile_destructure(self, stmt: ast.DestructureStmt) -> None:
+        if stmt.init is not None:
+            self.compile_expr(stmt.init)
+        else:  # pragma: no cover - parser requires an initializer
+            self.emit(bytecode.OP_NIL, span=stmt.span)
+        root = self.new_temp()
+        self.emit(bytecode.OP_STORE_LOCAL, root, pops=1, pushes=0, span=stmt.span)
+        self._bind_destructure_pattern(stmt.pattern, root, stmt.span)
+
+    def _bind_destructure_pattern(
+        self, pattern: ast.Pattern, slot: int, span: Span
+    ) -> None:
+        if isinstance(pattern, ast.BindingPat):
+            if pattern.name == "_" or not pattern.name:
+                return
+            self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1, span=pattern.span)
+            target = self.declare(pattern.name)
+            self.emit(bytecode.OP_STORE_LOCAL, target, pops=1, pushes=0, span=pattern.span)
+            return
+        if isinstance(pattern, ast.WildcardPat):
+            return
+        if isinstance(pattern, ast.TuplePat):
+            for index, item in enumerate(pattern.items):
+                self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1, span=pattern.span)
+                self.emit(
+                    bytecode.OP_TUPLE_GET, index,
+                    pops=1, pushes=1, span=pattern.span,
+                )
+                temp = self.new_temp()
+                self.emit(bytecode.OP_STORE_LOCAL, temp, pops=1, pushes=0, span=pattern.span)
+                self._bind_destructure_pattern(item, temp, span)
+            return
+        if isinstance(pattern, ast.StructPat):
+            for field in pattern.fields:
+                index = getattr(field, "field_index", None)
+                if index is None:
+                    raise CodegenError(
+                        f"unresolved destructuring field `{field.name}` at {span}"
+                    )
+                self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1, span=pattern.span)
+                self.emit(
+                    bytecode.OP_FIELD_GET, index,
+                    pops=1, pushes=1, span=pattern.span,
+                )
+                temp = self.new_temp()
+                self.emit(bytecode.OP_STORE_LOCAL, temp, pops=1, pushes=0, span=pattern.span)
+                self._bind_destructure_pattern(field.pattern, temp, span)
+            return
+        raise CodegenError(
+            f"unsupported destructuring pattern {type(pattern).__name__} at {span}"
+        )
+
+    def _gen_DeferStmt(self, node: ast.DeferStmt) -> None:  # pragma: no cover
+        self.emit(bytecode.OP_NIL, span=node.span)
 
     def compile_let(self, stmt: ast.LetStmt) -> None:
         if stmt.init is not None:
@@ -593,6 +690,14 @@ class _FunctionCompiler:
 
     def _gen_TryExpr(self, node: ast.TryExpr) -> None:
         entry_depth = self.depth
+        finally_entry: dict[str, Any] | None = None
+        if node.finally_body is not None:
+            finally_entry = {
+                "body": node.finally_body,
+                "loop_depth": len(self.loop_stack),
+                "holes": [],
+            }
+            self.finally_stack.append(finally_entry)
         result_slot = self.new_temp()
         body_start = len(self.code)
         self.compile_block(node.body)
@@ -647,6 +752,8 @@ class _FunctionCompiler:
                 self.patch_to(jump, target)
             fail_jumps = []
         # Unmatched error remains on the stack here.
+        if finally_entry is not None:
+            self.finally_stack.pop()
         self.depth = entry_depth + 1
         if node.finally_body is not None:
             error_slot = self.new_temp()
@@ -675,11 +782,14 @@ class _FunctionCompiler:
                       span=node.span)
             self.emit(bytecode.OP_RAISE, pops=1, pushes=0, span=node.span)
             self.patch_to(raise_jump, finally_raise)
-            self.function_handlers.append(
-                [body_start, body_end, dispatch_start, entry_depth]
+            holes = (
+                finally_entry.get("holes", []) if finally_entry is not None else []
             )
-            self.function_handlers.append(
-                [dispatch_start, dispatch_end, finally_raise, entry_depth]
+            self._add_handler_ranges(
+                body_start, body_end, dispatch_start, entry_depth, holes
+            )
+            self._add_handler_ranges(
+                dispatch_start, dispatch_end, finally_raise, entry_depth, holes
             )
         else:
             self.function_handlers.append(
@@ -725,6 +835,14 @@ class _FunctionCompiler:
             self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
 
     def _gen_FieldAccess(self, node: ast.FieldAccess) -> None:
+        tuple_index = getattr(node, "tuple_index", None)
+        if tuple_index is not None:
+            self.compile_expr(node.obj)
+            self.emit(
+                bytecode.OP_TUPLE_GET, tuple_index,
+                pops=1, pushes=1, span=node.span,
+            )
+            return
         error_field = getattr(node, "error_field", None)
         if error_field is not None:
             self.compile_expr(node.obj)
@@ -814,7 +932,7 @@ class _FunctionCompiler:
         self.emit(opcode, pops=1, pushes=1, span=node.span)
 
     def _gen_Binary(self, node: ast.Binary) -> None:
-        if node.op == "&&":
+        if node.op in ("&&", "and"):
             self.compile_expr(node.left)
             base = self.depth - 1  # JUMP_IF_FALSE will pop the condition
             jump = self.emit_jump_placeholder(bytecode.OP_JUMP_IF_FALSE)
@@ -826,7 +944,7 @@ class _FunctionCompiler:
             self.patch(end)
             self.depth = base + 1
             return
-        if node.op == "||":
+        if node.op in ("||", "or"):
             self.compile_expr(node.left)
             base = self.depth - 1
             jump = self.emit_jump_placeholder(bytecode.OP_JUMP_IF_TRUE)
@@ -853,12 +971,31 @@ class _FunctionCompiler:
         self.emit(opcode, pops=2, pushes=1, span=node.span)
 
     def _gen_Cast(self, node: ast.Cast) -> None:
+        if getattr(node, "safe", False):
+            descriptor = getattr(node, "test_desc", None)
+            if descriptor is None:
+                raise CodegenError(f"unsupported safe cast at {node.span}")
+            self.compile_expr(node.value)
+            self.emit(
+                bytecode.OP_SAFE_CAST, descriptor,
+                pops=1, pushes=1, span=node.span,
+            )
+            return
         kind = getattr(node, "cast_kind", None)
         code = _CAST_CODES.get(kind or "")
         if code is None:
             raise CodegenError(f"unsupported cast at {node.span}")
         self.compile_expr(node.value)
         self.emit(bytecode.OP_CAST, code, pops=1, pushes=1, span=node.span)
+
+    def _gen_TypeTest(self, node: ast.TypeTest) -> None:
+        descriptor = getattr(node, "test_desc", None)
+        if descriptor is None:
+            raise CodegenError(f"unsupported type test at {node.span}")
+        self.compile_expr(node.value)
+        self.emit(bytecode.OP_TYPE_IS, descriptor, pops=1, pushes=1, span=node.span)
+        if node.negated:
+            self.emit(bytecode.OP_NOT, pops=1, pushes=1, span=node.span)
 
     def _gen_Unwrap(self, node: ast.Unwrap) -> None:
         self.compile_expr(node.operand)
@@ -1088,6 +1225,38 @@ class _FunctionCompiler:
         for jump in loop["break_jumps"]:
             self.patch_to(jump, len(self.code) - 1)
 
+    def _gen_DoWhileExpr(self, node: ast.DoWhileExpr) -> None:
+        entry_depth = self.depth
+        loop = {
+            "break_jumps": [],
+            "continue_jump": None,
+            "continue_jumps": [],
+            "depth": entry_depth,
+            "continue_depth": entry_depth,
+        }
+        self.loop_stack.append(loop)
+        body_start = len(self.code)
+        self.push_scope()
+        self.compile_block(node.body)
+        self.pop_scope()
+        self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
+        cond_label = len(self.code)
+        loop["continue_jump"] = cond_label
+        for jump in loop["continue_jumps"]:
+            self.patch_to(jump, cond_label)
+        self.compile_expr(node.cond)
+        if node.until:
+            exit_jump = self.emit_jump_placeholder(bytecode.OP_JUMP_IF_TRUE)
+        else:
+            exit_jump = self.emit_jump_placeholder(bytecode.OP_JUMP_IF_FALSE)
+        self.emit(bytecode.OP_JUMP, body_start, pops=0, pushes=0, span=node.span)
+        self.patch(exit_jump)
+        self.depth = entry_depth
+        self.loop_stack.pop()
+        self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
+        for jump in loop["break_jumps"]:
+            self.patch_to(jump, len(self.code) - 1)
+
     def _gen_LoopExpr(self, node: ast.LoopExpr) -> None:
         entry_depth = self.depth
         start = len(self.code)
@@ -1128,8 +1297,19 @@ class _FunctionCompiler:
         self.emit(bytecode.OP_SWAP, pops=0, pushes=0, span=node.span)
         self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
         self.push_scope()
-        slot = self.declare(node.name)
-        self.emit(bytecode.OP_STORE_LOCAL, slot, pops=1, pushes=0, span=node.span)
+        if node.pattern is not None:
+            root_slot = self.new_temp()
+            self.emit(
+                bytecode.OP_STORE_LOCAL, root_slot, pops=1, pushes=0,
+                span=node.span,
+            )
+            self._bind_destructure_pattern(node.pattern, root_slot, node.span)
+        else:
+            slot = self.declare(node.name)
+            self.emit(
+                bytecode.OP_STORE_LOCAL, slot, pops=1, pushes=0,
+                span=node.span,
+            )
         loop = {
             "break_jumps": [],
             "continue_jump": start,
@@ -1149,12 +1329,75 @@ class _FunctionCompiler:
         for jump in loop["break_jumps"]:
             self.patch_to(jump, len(self.code) - 1)
 
+    def _finally_start_for_loop_exit(self) -> int:
+        """First finally entry exited by break/continue of the innermost loop."""
+        target_index = len(self.loop_stack) - 1
+        for index, entry in enumerate(self.finally_stack):
+            if entry["loop_depth"] > target_index:
+                return index
+        return len(self.finally_stack)
+
+    def _emit_finally_cleanup(self, start_index: int) -> None:
+        """Inline-run finally bodies ``start_index..`` (innermost first).
+
+        The emitted code is recorded as a *hole* in every finally handler it
+        belongs to (this entry and any outer entries already entered): if a
+        cleanup body itself raises while a return/break/continue is unwinding,
+        those handlers must not run their finally body a second time.  An
+        outer handler that has not run yet still covers the hole, so its
+        cleanup still executes when an inner cleanup raises.
+        """
+        saved = self.finally_stack
+        try:
+            for index in range(len(saved) - 1, start_index - 1, -1):
+                entry = saved[index]
+                self.finally_stack = saved[:index]
+                code_start = len(self.code)
+                self.compile_block(entry["body"])
+                code_end = len(self.code)
+                for inner in range(index, len(saved)):
+                    saved[inner].setdefault("holes", []).append(
+                        (code_start, code_end)
+                    )
+                self.emit(
+                    bytecode.OP_POP, pops=1, pushes=0,
+                    span=entry["body"].span,
+                )
+        finally:
+            self.finally_stack = saved
+
+    def _add_handler_ranges(
+        self,
+        start: int,
+        end: int,
+        target: int,
+        depth: int,
+        holes: list[tuple[int, int]],
+    ) -> None:
+        """Register ``[start, end)`` as a handler, skipping cleanup holes."""
+        cursor = start
+        for hole_start, hole_end in sorted(holes):
+            if hole_end <= cursor or hole_start >= end:
+                continue
+            segment_start = max(hole_start, cursor)
+            segment_end = min(hole_end, end)
+            if cursor < segment_start:
+                self.function_handlers.append(
+                    [cursor, segment_start, target, depth]
+                )
+            cursor = max(cursor, segment_end)
+        if cursor < end:
+            self.function_handlers.append([cursor, end, target, depth])
+
     def _gen_BreakExpr(self, node: ast.BreakExpr) -> None:
         if not self.loop_stack:  # pragma: no cover - checker reports E2006
             raise CodegenError("break outside loop")
         loop = self.loop_stack[-1]
         while self.depth > loop["depth"]:
             self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
+        start = self._finally_start_for_loop_exit()
+        if start < len(self.finally_stack):
+            self._emit_finally_cleanup(start)
         jump = self.emit(bytecode.OP_JUMP, -1, pops=0, pushes=0, span=node.span)
         loop["break_jumps"].append(jump)
         self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
@@ -1165,8 +1408,16 @@ class _FunctionCompiler:
         loop = self.loop_stack[-1]
         while self.depth > loop["continue_depth"]:
             self.emit(bytecode.OP_POP, pops=1, pushes=0, span=node.span)
-        self.emit(bytecode.OP_JUMP, loop["continue_jump"], pops=0, pushes=0,
-                  span=node.span)
+        start = self._finally_start_for_loop_exit()
+        if start < len(self.finally_stack):
+            self._emit_finally_cleanup(start)
+        if loop.get("continue_jump") is None:
+            jump = self.emit(bytecode.OP_JUMP, -1, pops=0, pushes=0,
+                             span=node.span)
+            loop.setdefault("continue_jumps", []).append(jump)
+        else:
+            self.emit(bytecode.OP_JUMP, loop["continue_jump"], pops=0, pushes=0,
+                      span=node.span)
         self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
 
     def _gen_ReturnExpr(self, node: ast.ReturnExpr) -> None:
@@ -1174,6 +1425,15 @@ class _FunctionCompiler:
             self.compile_expr(node.value)
         else:
             self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
+        if self.finally_stack:
+            result_slot = self.new_temp()
+            self.emit(
+                bytecode.OP_STORE_LOCAL, result_slot, pops=1, pushes=0,
+                span=node.span,
+            )
+            self._emit_finally_cleanup(0)
+            self.emit(bytecode.OP_LOAD_LOCAL, result_slot, pops=0, pushes=1,
+                      span=node.span)
         self.emit(bytecode.OP_RETURN, pops=1, pushes=0, span=node.span)
         # Unreachable, but keeps the stack model well-typed.
         self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)

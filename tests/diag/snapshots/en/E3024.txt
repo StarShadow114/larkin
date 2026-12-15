@@ -6,9 +6,11 @@ error[E3024]: Pattern type mismatch: expected `Int`, found `Str`
   |
   = explanation:
     The pattern can never match the subject's type, for example matching a string
-    literal against an `Int`. Such an arm would be dead code.
+    literal against an `Int`. This also covers destructuring bindings: a tuple
+    pattern must match the tuple's arity and element types, and a struct pattern
+    must name the subject's struct. Such a pattern or arm would be dead code.
   = help:
-    Match the subject's type, or change the subject:
+    Match the subject's type, and keep destructuring patterns the same shape:
       let n = 1
       let text = match n {
         1 => "one",
