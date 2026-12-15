@@ -1602,10 +1602,19 @@ class Parser:
                     )
                 )
                 continue
-            if self.at("fn"):
-                method = self._parse_fn(
-                    [], None, False, in_trait=False, start_span=self.current.span
-                )
+            if self.at("fn") or self.at("@") or self.at("#"):
+                if self.at("fn"):
+                    method = self._parse_fn(
+                        [], None, False, in_trait=False,
+                        start_span=self.current.span,
+                    )
+                else:
+                    # Method attributes/directives (e.g. ``@inline`` or
+                    # ``@test``) are parsed like module-level method items.
+                    parsed = self._parse_method_item(in_trait=False)
+                    if parsed is None:
+                        continue
+                    method = parsed
                 # Python-like methods: an omitted receiver is implicit.
                 if not method.params or method.params[0].name != "self":
                     method.params.insert(

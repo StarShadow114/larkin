@@ -25,7 +25,7 @@ class ParserRecoveryTests(unittest.TestCase):
 
     def test_invalid_class_member_reports_error_without_hanging(self) -> None:
         for source in (
-            "class A { @attr fn f(self) -> Void { } }\n",
+            "class A { @attr let x: Int }\n",
             "class A { struct S { } }\n",
             "class A { @ }\n",
         ):
@@ -33,6 +33,16 @@ class ParserRecoveryTests(unittest.TestCase):
                 module, bag = _parse(source)
                 self.assertTrue(bag.has_errors)
                 self.assertIsNotNone(module)
+
+    def test_class_method_attributes_are_accepted(self) -> None:
+        module, bag = _parse(
+            "class A {\n"
+            "    @inline fn f(self) -> Int { return 1 }\n"
+            "}\n"
+            "fn main() -> Void { println(str(A().f())) }\n"
+        )
+        self.assertFalse(bag.has_errors, [d.code for d in bag.diagnostics])
+        self.assertEqual(len(module.decls), 2)
 
     def test_invalid_class_member_followed_by_valid_code(self) -> None:
         module, bag = _parse(

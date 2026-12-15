@@ -66,7 +66,7 @@ class ParserRecoveryIntegrationTests(unittest.TestCase):
         import subprocess as _subprocess
 
         for source in (
-            "class A { @attr fn f(self) -> Void { } }\nfn main() -> Void { }\n",
+            "class A { @attr let x: Int }\nfn main() -> Void { }\n",
             "class A { struct S { } }\nfn main() -> Void { }\n",
         ):
             with self.subTest(source=source):
