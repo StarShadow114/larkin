@@ -2,6 +2,6 @@
 # Larkin compiler launcher (repository checkout mode).
 # Usage: ./bin/larkin build|run|check|fmt|test|new|dump-tokens|dump-ast
 set -euo pipefail
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd ~/codes/larkin/ && pwd)"
 export PYTHONPATH="${repo_root}${PYTHONPATH:+:${PYTHONPATH}}"
 exec python3 -m larkin "$@"
