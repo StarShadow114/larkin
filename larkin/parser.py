@@ -1566,6 +1566,11 @@ class Parser:
             if self.at("COMMENT") or self.at("DOC_COMMENT"):
                 self.advance()
                 continue
+            if self.at(";"):
+                # Semicolons are optional separators throughout the language;
+                # tolerate them between class members as well.
+                self.advance()
+                continue
             if self.at("let") or self.at("mut"):
                 keyword = self.advance()
                 self._skip_newlines()
@@ -1597,10 +1602,19 @@ class Parser:
                     )
                 )
                 continue
-            if self.at("fn"):
-                method = self._parse_fn(
-                    [], None, False, in_trait=False, start_span=self.current.span
-                )
+            if self.at("fn") or self.at("@") or self.at("#"):
+                if self.at("fn"):
+                    method = self._parse_fn(
+                        [], None, False, in_trait=False,
+                        start_span=self.current.span,
+                    )
+                else:
+                    # Method attributes/directives (e.g. ``@inline`` or
+                    # ``@test``) are parsed like module-level method items.
+                    parsed = self._parse_method_item(in_trait=False)
+                    if parsed is None:
+                        continue
+                    method = parsed
                 # Python-like methods: an omitted receiver is implicit.
                 if not method.params or method.params[0].name != "self":
                     method.params.insert(
@@ -1608,8 +1622,16 @@ class Parser:
                     )
                 methods.append(method)
                 continue
+            before = self.index
             self._error("E1002", self.current.span, found=self._found())
             self._sync_decl()
+            if self.index == before:
+                # ``_sync_decl`` stops at declaration starters (and at ``;`` or
+                # ``}``); inside a class body those tokens are not all consumed
+                # by the member loop, so make progress explicitly.  Without
+                # this guard a single invalid class member produced an
+                # infinite error/recovery loop.
+                self.advance()
         span = merge_spans(start_span, self._prev_span()) or start_span
         return ast.ClassDecl(
             self._ident_text(name_token), base, traits, fields, methods,
