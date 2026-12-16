@@ -3,12 +3,18 @@
 This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
-settings and keyword completion.  It is updated for **Larkin v0.2.3**: the new
-keywords `and`, `or`, `not`, `do`, `until`, `guard`, `defer` and `is`
-(`repeat` is *not* a keyword — it stays an ordinary function name), the
+settings and keyword completion.  It is updated for **Larkin
+v0.2.4-Snapshot1**: the language server now scans the project directories and
+the bundled standard library to derive its module table (there is no temporary
+project copy any more), publishes cross-file diagnostics per file and offers
+module-qualified completion from the scanned modules — see
+[§4](#4-configuration), [§5](#5-what-you-get) and
+[§8](#8-known-limitations).  The v0.2.3 language features — the keywords `and`,
+`or`, `not`, `do`, `until`, `guard`, `defer` and `is` (`repeat` is *not* a
+keyword — it stays an ordinary function name), the
 `do { ... } while/until`, `guard cond else { ... }`, `defer` and `is` /
 `is not` / `not is` / `as?` syntax, destructuring `let`/`for` bindings and
-tuple `.0`/`.1` access are covered as described in
+tuple `.0`/`.1` access — remain covered as described in
 [§5.1](#51-larkin-023-syntax-support).  Earlier features from v0.2.2
 (`believe`, `input`, the `std::py` Python bridge, `.lks` scripts, ISYU
 (`std::isyu`), `std::thread` and the new
@@ -30,12 +36,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.3** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.4-Snapshot1** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.3
+  larkin --version              # should print larkin 0.2.4-Snapshot1
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -98,8 +104,9 @@ vim.filetype.add({ extension = { lk = "larkin", lks = "larkin" } })
 ```
 
 `.lks` files are standalone scripts: they execute top-down and do not need
-`fn main` or a `project.yml`. The language server treats them like normal Larkin
-source for diagnostics, completion and hover.
+`fn main` or a `project.yml`. The language server treats them as standalone
+scripts too: the standard library still resolves for diagnostics, completion
+and hover, but no whole-project scan is performed for a `.lks` file.
 
 Check it worked:
 
@@ -123,35 +130,65 @@ The server accepts settings under `settings.larkin`:
 ```lua
 settings = {
   larkin = {
-    lang = "en",          -- "en" or "zh" (default: project.yml `lang`, else en)
-    diagnostics = true,   -- set false to disable publishDiagnostics
+    lang = "en",                    -- "en" or "zh" (default: project.yml `lang`, else en)
+    diagnostics = true,             -- set false to disable publishDiagnostics
+    diagnostics_on_change = true,   -- false: diagnose on open/save only (light default)
+    project_analysis = true,        -- false: check open files + their imports only
+    max_project_files = 2000,       -- scan budget; light default: 300
+    max_project_bytes = 33554432,   -- scan budget (32 MiB); light default: 4 MiB
   },
 },
 ```
 
-The diagnostic language resolves as: LSP setting → `project.yml` `lang` →
-header `#let head_define::lang` → English.
+The diagnostic language resolves as: LSP setting → header
+`#let head_define::lang` → `project.yml` `lang` → English (the same order as
+`larkin` on the command line, where an entry header overrides `project.yml`).
+
+Project-awareness settings:
+
+* `project_analysis = true` (default) checks every project module found by the
+  directory scan plus the standard-library modules they import; `false` keeps
+  import and stdlib resolution but checks only the open buffers and the current
+  file together with their transitive imports (open files still see each
+  other's cross-file errors).
+* `diagnostics_on_change = false` diagnoses on open and save only; light mode
+  sets this automatically while keeping `project_analysis = true`.
+* `max_project_files` / `max_project_bytes` bound the scan (full defaults 2000
+  files / 32 MiB; light defaults 300 files / 4 MiB). When the budget is
+  exceeded, whole-project cross-file diagnostics fall back to the open buffers
+  (plus the current file) and their transitive imports.
+
+The plugin sets `light` and the per-mode values automatically from
+`vim.g.larkin_lsp`. In light/Termux mode (`vim.g.larkin_lsp = "light"`, or the
+automatic Termux default) diagnostics are computed on open and save only, while
+project and standard-library scanning stays enabled; nothing is copied or built
+for analysis.
 
 ## 5. What you get
 
 | Feature | Detail |
 |---|---|
-| Diagnostics | `textDocument/publishDiagnostics` from the normal compiler pipeline (lexer, parser, checker) with `source = "larkin"`, the real code (`E1001`, `W0001`, …), severity and localised message. Files without a `project.yml` are checked standalone. |
-| Completion | Keywords (including the 0.2.3 words `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`; `repeat` is not a keyword), type keywords, builtins (including `input`), stdlib modules (`std::io`, `std::py`, …), symbols declared in the buffer — including bindings introduced by destructuring, see §5.1 — and common member/method names after `.`/`::`. Triggered on `.` and `:`. |
-| Hover | Markdown help for keywords (0.2.3 keywords included), types, builtins (`input` included), stdlib modules, error kinds (`E`/`W`/`R`) and declared symbols. Hovering `as?` shows the safe-cast help; hovering a destructured binding shows its binding name. |
-| Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants and destructuring bindings). |
+| Diagnostics | `textDocument/publishDiagnostics` from the normal compiler pipeline (lexer, parser, checker) with `source = "larkin"`, the real code (`E1001`, `W0001`, …), severity and localised message. On open/save the server scans the project directories and bundled stdlib, analyses the project modules together with open buffers overlaid (`.lki` headers merged) and publishes per file: every open file gets a publish (possibly empty), non-open files with diagnostics (e.g. an imported dependency) are published too, and diagnostics that disappeared are cleared. Files without a `project.yml` are checked against the workspace or their own directory. |
+| Completion | Keywords (including the 0.2.3 words `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`; `repeat` is not a keyword), type keywords, builtins (including `input`), symbols declared in the buffer — including bindings introduced by destructuring, see §5.1 — and module-qualified names after `::`. Module completion comes from the scanned modules: `std::` lists the scanned standard modules, `std::io::` lists the module's exported symbols, and `alias::`/`module::` lists the exports of scanned project/stdlib modules (e.g. `math::` completes `abs` and `twice` after `import util::math`). Common member/method names are still offered after `.`. Triggered on `.` and `:`. |
+| Hover | Markdown help for keywords (0.2.3 keywords included), types, builtins (`input` included), stdlib modules, error kinds (`E`/`W`/`R`) and declared symbols. Hovering `as?` shows the safe-cast help; hovering a destructured binding shows its binding name. Hover is file-local. |
+| Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants and destructuring bindings). Cross-module definition (jumping into an imported `.lk` file) is not implemented. |
 | Document symbols | Outline for `fn`, `let`/`mut`, `struct`, `enum`, `trait`, `impl`, `class`, `newtype`, `type` declarations and their members. Destructured local bindings are not outline entries; they are available through completion/hover/definition. |
 | Signature help | Function/builtin signatures and the active parameter while typing a call. |
 | Folding | Collapsible function/block/type ranges. |
 | Fallback | Vim `syntax/larkin.vim` highlights without any LSP; `omnifunc=larkin#omni#complete` provides buffer keyword completion (0.2.3 keywords included) when the server is unavailable. |
 
-The buffer is type-checked in a throw-away copy of the project (only `*.lk`,
-`*.lki` and `project.yml` are copied); your working tree and build cache are
-never modified.
+On open and save the server scans the project directories and the bundled
+`stdlib/` to derive the module table — no throw-away copy of the project is made
+any more, and your working tree and build cache are never modified. The project
+root is the nearest `project.yml`; the source root is the `entry` file's
+directory (usually `src/`). Open buffers are overlaid on the scanned files with
+their `.lki` headers merged, so unsaved edits are what gets analysed. Open
+documents are grouped by project/workspace and each group is analysed together
+(see [§8](#8-known-limitations) for the limits).
 
 The compiler pipeline behind the server is the installed Larkin compiler, so
-diagnostics are whatever that compiler reports (matching `larkin check`).  With a
-v0.2.3 compiler this includes the new diagnostics for `guard`/`defer`/`is`/
+diagnostics are whatever that compiler reports (matching `larkin check`).  With
+the current compiler this includes the diagnostics for `guard`/`defer`/`is`/
 `as?`/destructuring/tuple indices (the 0.2.3 diagnostic codes such as `E2019`,
 `E2020`, `E3028`, `E3029` are defined by the compiler and message tables, not
 by this extension) as well as all older codes.
@@ -221,12 +258,23 @@ larkin lsp
 ## 8. Known limitations
 
 * Definition and hover are file-local; cross-module navigation (jump into an
-  imported `.lk` file) is not implemented yet.
-* Only stdlib module prefixes and document members are completed after `.`/
-  `::`; full type-directed method completion needs checker annotations.
-* Diagnostics for files that are unreachable from their own imports are
-  computed with the open file as the entry module (matching `larkin check
-  FILE`), so import paths are resolved relative to that file's directory.
+  imported `.lk` file) and cross-module hover are not implemented yet.
+  Completion after `module::` is cross-module, but hover and `<gd>` on a symbol
+  in another module do not follow it.
+* Only project modules found by the directory scan and the bundled `stdlib/` are
+  indexed. Modules from `path` or `git` dependencies are not scanned, so imports
+  that resolve through those dependency roots are not resolved by the LSP
+  project table.
+* Completion after `module::` is symbol-level and module-scoped (exports of
+  scanned project/stdlib modules); it is not type-directed, and member
+  completion after `.` still offers common member/method names plus buffer
+  declarations.
+* When a project exceeds `max_project_files` / `max_project_bytes`, or when
+  `project_analysis = false`, cross-file diagnostics fall back to the current
+  file and its transitive imports. `.lks` scripts are analysed as standalone
+  scripts: the standard library still resolves, but no whole-project scan is
+  performed for them. Cross-file analysis runs per group of open documents
+  (grouped by project root or workspace root).
 * Tree-sitter highlighting requires a community `larkin` grammar; the shipped
   `queries/` file is optional and harmless without one.
 * Syntax highlighting is pattern-based, not semantic: `not` uses one highlight

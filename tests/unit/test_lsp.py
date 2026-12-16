@@ -403,12 +403,14 @@ class SignatureAndFoldingTests(unittest.TestCase):
 
 
 class LowMemoryTests(unittest.TestCase):
-    def test_termux_default_is_save_only_standalone(self) -> None:
+    def test_termux_default_is_save_only_with_project_analysis(self) -> None:
         with patch.dict(os.environ, {"TERMUX_VERSION": "0.118", "PREFIX": "/data/data/com.termux/files/usr"}):
             server, sent = make_server()
             server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
             self.assertFalse(server.overrides["diagnostics_on_change"])
-            self.assertFalse(server.overrides["project_analysis"])
+            # v0.2.4-Snapshot1: directory scanning is lightweight and stays on
+            # even in Termux light mode, so project/std imports resolve.
+            self.assertTrue(server.overrides["project_analysis"])
             uri = "file:///tmp/termux.lk"
             server.handle({
                 "jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -429,14 +431,22 @@ class LowMemoryTests(unittest.TestCase):
             })
             self.assertGreater(len(published(sent)), opened)
 
-    def test_light_setting_disables_project_analysis(self) -> None:
+    def test_light_setting_keeps_project_analysis_enabled(self) -> None:
         server, _sent = make_server()
         server.handle({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"initializationOptions": {"larkin": {"light": True}}},
         })
-        self.assertFalse(server.overrides["project_analysis"])
+        self.assertTrue(server.overrides["project_analysis"])
         self.assertFalse(server.overrides["diagnostics_on_change"])
+
+    def test_explicit_project_analysis_false_is_respected(self) -> None:
+        server, _sent = make_server()
+        server.handle({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"initializationOptions": {"larkin": {"project_analysis": False}}},
+        })
+        self.assertFalse(server.overrides["project_analysis"])
 
     def test_light_mode_still_offers_completion(self) -> None:
         with patch.dict(os.environ, {"TERMUX_VERSION": "0.118", "PREFIX": "/data/data/com.termux/files/usr"}):

@@ -1,10 +1,19 @@
 """Larkin language server: JSON-RPC 2.0 over a Content-Length framed stdio channel.
 
 Implements the LSP lifecycle, incremental text-document sync, diagnostics from
-the real compiler pipeline (run against a throw-away copy of the project so the
-user's tree is never modified), completion, hover, definition, document symbols
+the real compiler pipeline, completion, hover, definition, document symbols
 and configuration changes.  Standard library only; run with
 ``python3 -m larkin.lsp`` (or ``larkin lsp``).
+
+Project awareness (v0.2.4-Snapshot1): the server scans the project/workspace
+directories to derive the module table and resolves imports against it, scans
+the bundled ``stdlib/`` directory to discover standard-library modules, and
+publishes diagnostics for every affected file (open buffers plus other project
+and dependency files with errors) without copying the project to a temporary
+directory.  Editor buffers are overlaid on the scanned files, so unsaved edits
+drive both the current file and cross-file diagnostics.  See
+:mod:`larkin.lsp_project` for the scanner/analyser and :func:`analyze_documents`
+for the batch entry point.
 
 Framing/position/analysis helpers are plain module functions so they can be
 unit-tested without starting an editor or a subprocess.
@@ -15,16 +24,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sys
-import tempfile
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable, TextIO
 from urllib.parse import unquote, urlparse
 
-from . import __version__, ast
+from . import __version__, ast, lsp_project
 from .diag import Diagnostic, DiagnosticBag
 from .i18n import I18n
 from .span import Span
@@ -33,7 +40,8 @@ __all__ = [
     "JsonRpcError", "Server", "Document", "read_message", "write_message",
     "encode_message", "error_response", "run", "main", "position_to_offset",
     "offset_to_position", "span_to_range", "analyze_document",
-    "completion_items", "hover_at", "definition_at", "document_symbols",
+    "analyze_documents", "completion_items", "hover_at", "definition_at",
+    "document_symbols",
 ]
 
 # JSON-RPC 2.0 error codes.
@@ -308,11 +316,24 @@ _BUILTINS = (
     "panic", "print", "println", "push", "read_file", "read_line", "str",
     "write_file", "CustomError",
 )
-_STDLIB_MODULES = (
+_DEFAULT_STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
     "std::network", "std::crawler", "std::py", "std::time", "std::random",
     "std::path", "std::hash", "std::isyu", "std::thread",
 )
+_STDLIB_SCAN_CACHE: tuple[str, ...] | None = None
+
+
+def _stdlib_modules() -> tuple[str, ...]:
+    """Standard-library module names discovered by scanning ``stdlib/``."""
+    global _STDLIB_SCAN_CACHE
+    if _STDLIB_SCAN_CACHE is None:
+        try:
+            scanned = lsp_project.stdlib_module_names()
+        except Exception:  # pragma: no cover - defensive
+            scanned = []
+        _STDLIB_SCAN_CACHE = tuple(scanned) if scanned else _DEFAULT_STDLIB_MODULES
+    return _STDLIB_SCAN_CACHE
 
 _KEYWORD_HELP: dict[str, str] = {
     "and": "Logical AND with short-circuit evaluation; same as `&&`.",
@@ -454,7 +475,10 @@ def _parse_buffer(source: str, path: Path | None) -> tuple[ast.Module | None, An
     module_name = path.stem if path is not None else "main"
     context: Any = None
     try:
-        cleaned, context = header.preprocess_source(source, file_label, bag)
+        if path is not None and not lsp_project._is_virtual(path):
+            cleaned, context = header.preprocess_source_file(source, path, bag)
+        else:
+            cleaned, context = header.preprocess_source(source, file_label, bag)
         if path is not None and path.suffix.lower() == ".lks":
             module = parser.parse_script(cleaned, file_label, module_name, bag)
         else:
@@ -636,13 +660,6 @@ def _i18n_for(lang: str | None) -> I18n:
     return cached
 
 
-def _same_file(left: str, right: str) -> bool:
-    try:
-        return os.path.normcase(os.path.abspath(left)) == os.path.normcase(os.path.abspath(right))
-    except (OSError, ValueError):  # pragma: no cover - defensive
-        return left == right
-
-
 def _diagnostic_to_lsp(diagnostic: Diagnostic, source: str, i18n: I18n) -> dict[str, Any]:
     code = diagnostic.code
     try:
@@ -666,159 +683,112 @@ def _diagnostic_to_lsp(diagnostic: Diagnostic, source: str, i18n: I18n) -> dict[
     return result
 
 
-def _diagnostics_from_bag(
-    bag: DiagnosticBag, source: str, *, only_file: str | None = None, lang: str | None = None
-) -> list[dict[str, Any]]:
+def _result_to_lsp(
+    result: lsp_project.AnalysisResult, lang: str
+) -> dict[Path, list[dict[str, Any]]]:
+    """Convert raw compiler diagnostics in an analysis result to LSP form."""
     i18n = _i18n_for(lang)
-    result: list[dict[str, Any]] = []
-    seen: set[tuple[Any, ...]] = set()
-    try:
-        diagnostics = bag.sorted()
-    except Exception:  # pragma: no cover - defensive
-        diagnostics = list(bag.diagnostics)
-    for diagnostic in diagnostics:
-        span = getattr(diagnostic, "span", None)
-        if span is None or (only_file is not None and not _same_file(span.file, only_file)):
-            continue
-        try:
-            converted = _diagnostic_to_lsp(diagnostic, source, i18n)
-        except Exception:  # pragma: no cover - defensive
-            continue
-        key = (converted["code"], converted["range"]["start"]["line"],
-               converted["range"]["start"]["character"], converted["message"])
-        if key not in seen:
-            seen.add(key)
-            result.append(converted)
-    return result
-
-
-def _copy_project_tree(
-    source_root: Path,
-    destination: Path,
-    *,
-    max_files: int | None = None,
-    max_bytes: int | None = None,
-) -> bool:
-    """Copy ``*.lk``/``*.lki``/``project.yml`` files, preserving layout.
-
-    Returns ``False`` when the copy would exceed ``max_files``/``max_bytes``;
-    this keeps the language server from allocating a huge temporary project on
-    low-memory devices.
-    """
-    copied = 0
-    total_bytes = 0
-    for directory, dirnames, filenames in os.walk(source_root):
-        dirnames[:] = sorted(n for n in dirnames if n not in _SKIP_DIRS and not n.startswith("."))
-        target = destination / Path(directory).relative_to(source_root)
-        target.mkdir(parents=True, exist_ok=True)
-        for name in filenames:
-            if not (name.endswith(_SOURCE_SUFFIXES) or name == "project.yml"):
-                continue
-            source = Path(directory) / name
+    converted_by_path: dict[Path, list[dict[str, Any]]] = {}
+    for path, diagnostics in result.diagnostics.items():
+        source = result.sources.get(path)
+        if source is None:
+            if path == lsp_project.BUFFER_PATH:
+                source = ""
+            else:
+                try:
+                    source = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+        converted: list[dict[str, Any]] = []
+        seen: set[tuple[Any, ...]] = set()
+        for diagnostic in diagnostics:
             try:
-                size = source.stat().st_size
-            except OSError:
-                continue
-            copied += 1
-            total_bytes += size
-            if max_files is not None and copied > max_files:
-                return False
-            if max_bytes is not None and total_bytes > max_bytes:
-                return False
-            try:
-                shutil.copyfile(source, target / name)
-            except OSError:  # pragma: no cover - unreadable source file
-                continue
-    return True
-
-
-def _analyze_standalone(source: str, path: Path | None, lang: str | None) -> list[dict[str, Any]]:
-    """Check one buffer without a project (parse + type check)."""
-    from . import checker, header, parser
-
-    bag = DiagnosticBag()
-    file_label = str(path) if path is not None else "<buffer>"
-    context: Any = None
-    try:
-        cleaned, context = header.preprocess_source(source, file_label, bag)
-        module_name = path.stem if path is not None else "main"
-        if path is not None and path.suffix.lower() == ".lks":
-            module = parser.parse_script(cleaned, file_label, module_name, bag)
-            entry = "__script"
-        else:
-            module = parser.parse_source(cleaned, file_label, module_name, bag)
-            entry = getattr(context, "entry_name", "main")
-        module.header_context = context
-        if not bag.has_errors:
-            checker.check_module(module, {}, bag, entry_function=entry,
-                                 compile_context=context)
-    except Exception:
-        _log_exception(sys.stderr, "standalone analysis failed")
-    resolved = lang or (getattr(context, "lang", None) if context is not None else None) or "en"
-    return _diagnostics_from_bag(bag, source, only_file=file_label, lang=resolved)
-
-
-def _analyze_project(
-    project_root: Path,
-    source: str,
-    path: Path,
-    lang: str | None,
-    *,
-    max_files: int | None = None,
-    max_bytes: int | None = None,
-) -> list[dict[str, Any]] | None:
-    """Check a buffer inside a temporary copy of its project; ``None`` on failure."""
-    from . import build, project
-
-    try:
-        with tempfile.TemporaryDirectory(prefix="larkin-lsp-") as temporary:
-            temporary_root = Path(temporary)
-            if not _copy_project_tree(
-                project_root,
-                temporary_root,
-                max_files=max_files,
-                max_bytes=max_bytes,
-            ):
-                return None
-            try:
-                temporary_file = temporary_root / path.resolve().relative_to(project_root.resolve())
-            except (ValueError, OSError):
-                return None
-            temporary_file.parent.mkdir(parents=True, exist_ok=True)
-            temporary_file.write_text(source, encoding="utf-8")
-            bag = DiagnosticBag()
-            config = project.load_project(temporary_root, bag)
-            config.entry = temporary_file
-            # Git dependencies would need network access on every keystroke;
-            # path dependencies remain usable and are only read.
-            try:
-                config.dependencies = {name: dep for name, dep in config.dependencies.items()
-                                       if getattr(dep, "path", None) is not None}
+                item = _diagnostic_to_lsp(diagnostic, source, i18n)
             except Exception:  # pragma: no cover - defensive
-                pass
-            build.build_project(config, bag, do_codegen=False, require_main=False)
-            resolved = lang or getattr(config, "lang", "en") or "en"
-            return _diagnostics_from_bag(bag, source, only_file=str(temporary_file), lang=resolved)
-    except Exception:
-        _log_exception(sys.stderr, "project analysis failed")
-        return None
+                continue
+            key = (item["code"], item["range"]["start"]["line"],
+                   item["range"]["start"]["character"], item["message"])
+            if key in seen:
+                continue
+            seen.add(key)
+            converted.append(item)
+        if converted:
+            converted.sort(key=lambda item: (
+                item["range"]["start"]["line"],
+                item["range"]["start"]["character"],
+                item["code"],
+                item["message"],
+            ))
+            converted_by_path[path] = converted
+    return converted_by_path
 
 
-def _project_root_for(path: Path | None, workspace_root: Path | None) -> Path | None:
-    if path is None:
-        return None
-    try:
-        from . import project
-        root = project.find_project(path.parent)
-        if root is not None:
-            return root
-        if workspace_root is not None:
-            path.resolve().relative_to(workspace_root.resolve())
-            if (workspace_root / project.CONFIG_FILENAME).is_file():
-                return workspace_root
-    except (ImportError, ValueError, OSError):  # pragma: no cover - defensive
-        return None
-    return None
+def analyze_documents(
+    documents: dict[Path | str, str],
+    current_path: Path | str | None = None,
+    lang: str | None = None,
+    workspace_root: Path | None = None,
+    *,
+    project_analysis: bool = True,
+    max_project_files: int | None = None,
+    max_project_bytes: int | None = None,
+) -> dict[Path, list[dict[str, Any]]]:
+    """Analyse project/workspace modules with editor buffers overlaid.
+
+    ``documents`` maps source files (or :data:`larkin.lsp_project.BUFFER_PATH`)
+    to in-memory text.  The module table is derived by scanning the project or
+    workspace directories, and the bundled standard library is discovered by
+    scanning ``stdlib/``.  The returned mapping contains LSP diagnostics for
+    every file that has any (the current buffer, imported modules, other
+    project files and standard-library modules with errors).
+
+    ``project_analysis=False`` keeps import/stdlib resolution but checks only
+    the current module and its transitive imports instead of the whole project.
+    """
+    normalized: dict[Path, str] = {}
+    for raw_path, text in documents.items():
+        path = raw_path if isinstance(raw_path, Path) else Path(raw_path)
+        key = path if lsp_project._is_virtual(path) else lsp_project.normalize_path(path)
+        normalized[key] = text
+
+    if current_path is None:
+        current_key = lsp_project.BUFFER_PATH
+        normalized.setdefault(current_key, "")
+    else:
+        current = current_path if isinstance(current_path, Path) else Path(current_path)
+        current_key = (
+            current if lsp_project._is_virtual(current)
+            else lsp_project.normalize_path(current)
+        )
+        if current_key not in normalized:
+            try:
+                normalized[current_key] = current.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                normalized[current_key] = ""
+
+    is_script = (
+        current_key != lsp_project.BUFFER_PATH
+        and current_key.suffix.lower() == ".lks"
+    )
+    index = lsp_project.build_index(
+        None if current_key == lsp_project.BUFFER_PATH else current_key,
+        workspace_root,
+        max_files=max_project_files,
+        max_bytes=max_project_bytes,
+        scan_project=not is_script,
+    )
+    cross_file = bool(project_analysis) and not index.truncated and not is_script
+    result = lsp_project.analyze_modules(
+        index, normalized, current_key, cross_file=cross_file
+    )
+    config_lang = (
+        getattr(index.config, "lang", None) if index.config is not None else None
+    )
+    context_lang = (
+        getattr(result.context, "lang", None) if result.context is not None else None
+    )
+    resolved_lang = lang or context_lang or config_lang or "en"
+    return _result_to_lsp(result, resolved_lang)
 
 
 def analyze_document(
@@ -833,22 +803,30 @@ def analyze_document(
 ) -> list[dict[str, Any]]:
     """Run the compiler pipeline over ``source`` and return LSP diagnostics.
 
-    ``project_analysis=False`` checks only the buffer, which avoids copying and
-    building the whole project — important on ARM32/low-memory Termux devices.
+    The file is analysed in the context of its project or workspace: internal
+    modules and the standard library are discovered by directory scanning, so
+    imports resolve even for unsaved buffers.  The returned list contains the
+    diagnostics for ``source`` itself; use :func:`analyze_documents` (or the
+    language server) to obtain diagnostics for other files as well.
     """
-    project_root = _project_root_for(path, workspace_root)
-    if project_analysis and project_root is not None and path is not None:
-        result = _analyze_project(
-            project_root,
-            source,
-            path,
-            lang,
-            max_files=max_project_files,
-            max_bytes=max_project_bytes,
-        )
-        if result is not None:
-            return result
-    return _analyze_standalone(source, path, lang)
+    if path is None:
+        key = lsp_project.BUFFER_PATH
+        documents: dict[Path, str] = {key: source}
+        current: Path | None = None
+    else:
+        key = path if lsp_project._is_virtual(path) else lsp_project.normalize_path(path)
+        documents = {key: source}
+        current = path
+    diagnostics = analyze_documents(
+        documents,
+        current,
+        lang=lang,
+        workspace_root=workspace_root,
+        project_analysis=project_analysis,
+        max_project_files=max_project_files,
+        max_project_bytes=max_project_bytes,
+    )
+    return diagnostics.get(key, [])
 
 
 # --------------------------------------------------------------------------
@@ -878,7 +856,7 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
         signature, description = _BUILTIN_HELP.get(builtin, ("builtin", ""))
         add({"label": builtin, "kind": _KIND["function"], "detail": signature,
              "documentation": {"kind": "markdown", "value": description}})
-    for module in _STDLIB_MODULES:
+    for module in _stdlib_modules():
         add({"label": module, "kind": _KIND["module"], "detail": "stdlib module",
              "documentation": {"kind": "markdown", "value": _STDLIB_HELP.get(module, "")}})
     module, _context, _bag = _parse_buffer(source, path)
@@ -901,17 +879,110 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
     return _dedupe_by_label(items)
 
 
-def _member_completion_items(source: str, path: Path | None, line_prefix: str) -> list[dict[str, Any]]:
+def _import_aliases(module: Any) -> dict[str, str]:
+    """Module aliases introduced by ``import`` declarations in ``module``."""
+    aliases: dict[str, str] = {}
+    for decl in getattr(module, "decls", []) or []:
+        if not isinstance(decl, ast.ImportDecl) or decl.kind != "path":
+            continue
+        if not decl.path:
+            continue
+        alias = decl.alias or decl.path[-1]
+        aliases[str(alias)] = "::".join(str(segment) for segment in decl.path)
+    return aliases
+
+
+def _module_member_items(
+    source: str,
+    path: Path | None,
+    prefix: str,
+    workspace_root: Path | None,
+) -> list[dict[str, Any]]:
+    """Completion after ``module::`` using directory-scanned modules/exports."""
+    from . import project as project_module
+
+    match = re.search(r"([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)::\s*[A-Za-z_0-9]*$", prefix)
+    if match is None:
+        return []
+    base = match.group(1)
+    module_ast, _context, _bag = _parse_buffer(source, path)
+    aliases = _import_aliases(module_ast) if module_ast is not None else {}
+    parts = base.split("::")
+    if parts and parts[0] in aliases:
+        resolved = aliases[parts[0]]
+        if len(parts) > 1:
+            resolved += "::" + "::".join(parts[1:])
+    else:
+        resolved = base
+    items: list[dict[str, Any]] = []
+    try:
+        index = lsp_project.build_index(
+            path, workspace_root, max_files=2000, max_bytes=32 * 1024 * 1024
+        )
+    except Exception:  # pragma: no cover - defensive
+        index = None
+    all_names: dict[str, Any] = {}
+    if index is not None:
+        for name, info in index.project_modules.items():
+            all_names[name] = info
+        for name, info in index.stdlib_modules.items():
+            all_names.setdefault(name, info)
+    exact = all_names.get(resolved)
+    if exact is not None:
+        module_source: str | None = None
+        if path is not None and lsp_project.normalize_path(path) == exact.path:
+            module_source = source
+        else:
+            try:
+                module_source = exact.path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                module_source = None
+        if module_source is not None:
+            target_ast, _ctx, _head_bag = _parse_buffer(module_source, exact.path)
+            if target_ast is not None:
+                for decl in getattr(target_ast, "decls", []) or []:
+                    name = _decl_name(decl)
+                    if not name or not getattr(decl, "exported", False):
+                        continue
+                    detail = _decl_detail(decl)
+                    items.append({
+                        "label": name,
+                        "kind": _decl_kind(decl),
+                        "detail": detail,
+                        "documentation": {"kind": "markdown", "value": f"```larkin\n{detail}\n```"},
+                    })
+        if items:
+            return _dedupe_by_label(items)
+    # Otherwise list direct child modules of the path prefix (e.g. ``std::``).
+    child_prefix = resolved + "::"
+    for name in sorted(all_names):
+        if not name.startswith(child_prefix):
+            continue
+        remainder = name[len(child_prefix):]
+        if "::" in remainder:
+            continue
+        documentation = _STDLIB_HELP.get(name, "") if name.startswith("std::") else ""
+        items.append({
+            "label": remainder,
+            "kind": _KIND["module"],
+            "detail": name,
+            "documentation": {"kind": "markdown", "value": documentation},
+        })
+    return _dedupe_by_label(items)
+
+
+def _member_completion_items(
+    source: str,
+    path: Path | None,
+    line_prefix: str,
+    workspace_root: Path | None = None,
+) -> list[dict[str, Any]]:
     """Completion after ``::`` (modules) or ``.`` (methods/fields)."""
     items: list[dict[str, Any]] = []
     if re.search(r"::\s*[A-Za-z_0-9]*$", line_prefix):
-        before = re.search(r"([A-Za-z_]\w*::)\s*[A-Za-z_0-9]*$", line_prefix)
-        if before is not None and before.group(1) == "std::":
-            for module in _STDLIB_MODULES:
-                items.append({"label": module.split("::")[-1], "kind": _KIND["module"],
-                              "detail": module,
-                              "documentation": {"kind": "markdown", "value": _STDLIB_HELP.get(module, "")}})
-            return _dedupe_by_label(items)
+        items = _module_member_items(source, path, line_prefix, workspace_root)
+        if items:
+            return items
         module, _context, _bag = _parse_buffer(source, path)
         if module is not None:
             for decl in getattr(module, "decls", []) or []:
@@ -937,7 +1008,8 @@ def _member_completion_items(source: str, path: Path | None, line_prefix: str) -
 
 
 def completion_items(source: str, path: Path | None = None,
-                     position: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+                     position: dict[str, Any] | None = None,
+                     workspace_root: Path | None = None) -> list[dict[str, Any]]:
     """LSP ``CompletionItem`` list for ``position`` in ``source``."""
     position = position or {"line": 0, "character": 0}
     try:
@@ -946,7 +1018,7 @@ def completion_items(source: str, path: Path | None = None,
         offset = 0
     prefix = source[source.rfind("\n", 0, offset) + 1:offset]
     if re.search(r"(?:\.|::)\s*[A-Za-z_0-9]*$", prefix):
-        return _member_completion_items(source, path, prefix)
+        return _member_completion_items(source, path, prefix, workspace_root)
     return _symbol_completion_items(source, path)
 
 
@@ -1243,12 +1315,15 @@ class Server:
             "lang": None,
             "diagnostics": True,
             "diagnostics_on_change": not low_memory,
-            "project_analysis": not low_memory,
+            # Directory scanning is lightweight even in light mode, so project
+            # and standard-library awareness stays enabled on Termux.
+            "project_analysis": True,
             "max_project_files": 300 if low_memory else 2000,
             "max_project_bytes": 4 * 1024 * 1024 if low_memory else 32 * 1024 * 1024,
             "low_memory": low_memory,
         }
         self.workspace_root: Path | None = None
+        self._published_uris: set[str] = set()
         self.initialized = False
         self.shutdown_received = False
         self.exit_requested = False
@@ -1374,8 +1449,7 @@ class Server:
             uri = added[0].get("uri")
             if isinstance(uri, str):
                 self.workspace_root = uri_to_path(uri)
-                for document in list(self.documents.values()):
-                    self._publish_diagnostics(document)
+                self._publish_analysis()
 
     # -- configuration -------------------------------------------------
     def _apply_settings(self, settings: dict[str, Any]) -> None:
@@ -1388,7 +1462,6 @@ class Server:
         if config.get("light") is True:
             self.overrides["low_memory"] = True
             self.overrides["diagnostics_on_change"] = False
-            self.overrides["project_analysis"] = False
             self.overrides["max_project_files"] = 300
             self.overrides["max_project_bytes"] = 4 * 1024 * 1024
         for key in ("diagnostics_on_change", "project_analysis"):
@@ -1403,8 +1476,7 @@ class Server:
         settings = params.get("settings")
         if isinstance(settings, dict):
             self._apply_settings(settings)
-        for document in list(self.documents.values()):
-            self._publish_diagnostics(document)
+        self._publish_analysis()
 
     # -- document sync -------------------------------------------------
     def _on_did_open(self, params: dict[str, Any]) -> None:
@@ -1473,17 +1545,64 @@ class Server:
         if not isinstance(uri, str):
             return
         self.documents.pop(uri, None)
+        self._published_uris.discard(uri)
         self.send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
                    "params": {"uri": uri, "diagnostics": []}})
+        if self.documents:
+            # Cross-file diagnostics: closing a buffer reverts it to the on-disk
+            # version, so other open files may need updated diagnostics.
+            self._publish_analysis(suppress={uri})
 
     # -- diagnostics ---------------------------------------------------
-    def _publish_diagnostics(self, document: Document) -> None:
-        diagnostics: list[dict[str, Any]] = []
-        if self.overrides.get("diagnostics", True):
+    def _scope_key(self, path: Path) -> Path:
+        """Group open documents that belong to the same project/workspace."""
+        norm = lsp_project.normalize_path(path)
+        if norm.suffix.lower() == ".lks":
+            # Scripts are standalone units and are analysed without project
+            # scanning, so keep each one in its own analysis group.
+            return norm
+        try:
+            from . import project
+            root = project.find_project(norm.parent)
+            if root is not None:
+                return lsp_project.normalize_path(root)
+        except Exception:  # pragma: no cover - defensive
+            pass
+        if self.workspace_root is not None:
+            workspace = lsp_project.normalize_path(self.workspace_root)
             try:
-                diagnostics = analyze_document(
-                    document.text,
-                    document.path,
+                norm.relative_to(workspace)
+                return workspace
+            except ValueError:
+                pass
+        return norm.parent
+
+    def _diagnostics_by_uri(self) -> dict[str, list[dict[str, Any]]]:
+        """Analyse every open document group; return diagnostics per URI."""
+        if not self.overrides.get("diagnostics", True):
+            return {}
+        groups: dict[Path, list[Document]] = {}
+        pathless: list[Document] = []
+        for document in self.documents.values():
+            if document.path is None:
+                pathless.append(document)
+                continue
+            groups.setdefault(self._scope_key(document.path), []).append(document)
+        results: dict[str, list[dict[str, Any]]] = {}
+        uri_by_path: dict[Path, str] = {}
+        for document in self.documents.values():
+            if document.path is not None:
+                uri_by_path[lsp_project.normalize_path(document.path)] = document.uri
+        for _scope, docs in groups.items():
+            overlays: dict[Path, str] = {}
+            for document in docs:
+                if document.path is not None:
+                    overlays[lsp_project.normalize_path(document.path)] = document.text
+            anchor = docs[0].path
+            try:
+                diagnostics_by_path = analyze_documents(
+                    overlays,
+                    anchor,
                     lang=self.overrides.get("lang"),
                     workspace_root=self.workspace_root,
                     project_analysis=bool(self.overrides.get("project_analysis", True)),
@@ -1492,16 +1611,82 @@ class Server:
                 )
             except Exception:
                 _log_exception(self.stderr, "diagnostics failed")
-        params: dict[str, Any] = {"uri": document.uri, "diagnostics": diagnostics}
-        if document.version is not None:
-            params["version"] = document.version
-        self.send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params})
+                diagnostics_by_path = {}
+            for path, diagnostics in diagnostics_by_path.items():
+                if path == lsp_project.BUFFER_PATH or not diagnostics:
+                    continue
+                uri = uri_by_path.get(path, path_to_uri(path))
+                results[uri] = diagnostics
+        for document in pathless:
+            try:
+                diagnostics = analyze_document(
+                    document.text,
+                    None,
+                    lang=self.overrides.get("lang"),
+                    workspace_root=self.workspace_root,
+                    project_analysis=bool(self.overrides.get("project_analysis", True)),
+                    max_project_files=self.overrides.get("max_project_files"),
+                    max_project_bytes=self.overrides.get("max_project_bytes"),
+                )
+            except Exception:
+                _log_exception(self.stderr, "diagnostics failed")
+                diagnostics = []
+            results[document.uri] = diagnostics
+        return results
+
+    def _publish_analysis(self, suppress: set[str] | None = None) -> None:
+        """Publish diagnostics for open files and cross-file diagnostics."""
+        suppress = suppress or set()
+        results = self._diagnostics_by_uri()
+        published: set[str] = set()
+        for uri in sorted(self.documents):
+            if uri in suppress:
+                continue
+            document = self.documents[uri]
+            params: dict[str, Any] = {
+                "uri": uri,
+                "diagnostics": results.get(uri, []),
+            }
+            if document.version is not None:
+                params["version"] = document.version
+            self.send({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": params,
+            })
+            published.add(uri)
+        for uri in sorted(results):
+            if uri in self.documents or uri in suppress:
+                continue
+            diagnostics = results[uri]
+            if not diagnostics:
+                continue
+            self.send({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "diagnostics": diagnostics},
+            })
+            published.add(uri)
+        stale = (self._published_uris - published) - suppress
+        for uri in sorted(stale):
+            self.send({
+                "jsonrpc": "2.0",
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "diagnostics": []},
+            })
+        self._published_uris = (self._published_uris - suppress) | published
+
+    def _publish_diagnostics(self, document: Document) -> None:
+        """Recompute and publish diagnostics for every open document."""
+        self._publish_analysis()
 
     # -- language features --------------------------------------------
     def _on_completion(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
         position = self._require_position(params)
-        return [] if document is None else completion_items(document.text, document.path, position)
+        return [] if document is None else completion_items(
+            document.text, document.path, position, workspace_root=self.workspace_root
+        )
 
     def _on_hover(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)

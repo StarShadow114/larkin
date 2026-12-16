@@ -107,7 +107,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.3"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4-Snapshot1"`）。 |
 
 ### 示例
 

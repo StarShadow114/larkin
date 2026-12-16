@@ -1,4 +1,4 @@
--- Larkin language support for LazyVim (v0.2.3).
+-- Larkin language support for LazyVim (v0.2.4-Snapshot1).
 --
 -- Copy this file to ~/.config/nvim/lua/plugins/larkin.lua (see
 -- editors/lazyvim/README.md).  It registers the `larkin` server with
@@ -18,7 +18,8 @@ return {
     opts = function(_, opts)
       -- Low-memory / Termux mode.  Set `vim.g.larkin_lsp` before the plugin
       -- loads: "auto" (default), "full", "light" or "off".
-      --   light: diagnostics only on save, no project-wide analysis/copy
+      --   light: diagnostics only on save; directory scanning of project and
+      --          stdlib modules stays enabled (no temporary project copy)
       --   off:   no language server at all (syntax/ftplugin still work)
       local requested = vim.g.larkin_lsp or "auto"
       if requested == "off" then
@@ -51,11 +52,12 @@ return {
           larkin = {
             -- "en" or "zh"; `larkin lsp` falls back to project.yml's `lang`.
             lang = "en",
-            -- Termux defaults: never copy/build the whole project on each
-            -- keystroke; check the buffer standalone and publish on save.
+            -- Termux defaults: publish diagnostics on save (not on every
+            -- keystroke), but keep project/stdlib scanning enabled so imports
+            -- resolve and cross-file diagnostics work.
             light = light,
             diagnostics_on_change = not light,
-            project_analysis = not light,
+            project_analysis = true,
             max_project_files = light and 300 or 2000,
             max_project_bytes = light and (4 * 1024 * 1024) or (32 * 1024 * 1024),
           },
@@ -64,7 +66,7 @@ return {
           larkin = {
             light = light,
             diagnostics_on_change = not light,
-            project_analysis = not light,
+            project_analysis = true,
           },
         },
       })

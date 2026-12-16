@@ -422,6 +422,32 @@ def preprocess_source(
     return cleaned, context
 
 
+def preprocess_source_file(
+    source: str, path: str | Path, bag: DiagnosticBag
+) -> tuple[str, CompileContext]:
+    """Preprocess in-memory ``source`` as the content of ``path``.
+
+    Unlike :func:`preprocess_source`, the companion ``.lki`` file next to
+    ``path`` is merged first, matching :func:`preprocess_file`.  The language
+    server uses this for unsaved editor buffers while still honouring header
+    includes on disk.
+    """
+    path = Path(path)
+    context = CompileContext()
+    include = path.with_suffix(".lki")
+    try:
+        if include.is_file():
+            include_source = include.read_text(encoding="utf-8")
+            _preprocess_text(include_source, str(include), bag, context)
+    except (OSError, UnicodeError):
+        from .span import synthetic_span
+
+        bag.add("E5001", synthetic_span(str(path)), module=str(path))
+        return "", context
+    cleaned = _preprocess_text(source, str(path), bag, context)
+    return cleaned, context
+
+
 def preprocess_file(
     path: str | Path, bag: DiagnosticBag
 ) -> tuple[str, CompileContext]:
@@ -429,22 +455,17 @@ def preprocess_file(
     from . import langdebug
 
     path = Path(path)
-    context = CompileContext()
-    include = path.with_suffix(".lki")
-    cleaned = ""
-    langdebug.log("header/start", path=str(path), include=str(include))
+    langdebug.log("header/start", path=str(path), include=str(path.with_suffix(".lki")))
     try:
-        if include.is_file():
-            include_source = include.read_text(encoding="utf-8")
-            _preprocess_text(include_source, str(include), bag, context)
         source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
         from .span import synthetic_span
 
         langdebug.log("header/read-failed", path=str(path), error=str(exc))
+        empty = CompileContext()
         bag.add("E5001", synthetic_span(str(path)), module=str(path))
-        return "", context
-    cleaned = _preprocess_text(source, str(path), bag, context)
+        return "", empty
+    cleaned, context = preprocess_source_file(source, path, bag)
     langdebug.log(
         "header/done",
         path=str(path),

@@ -11,10 +11,12 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current release is **v0.2.3** (see
-> [What's new in v0.2.3](docs/en/v0.2.3.md)). Features that are intentionally not implemented are
-> listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
-> [docs/zh/faq.md](docs/zh/faq.md).
+> are the reference implementation. The current version is **v0.2.4-Snapshot1**
+> (a pre-release snapshot; the previous formal release is **v0.2.3**). See
+> [What's new in v0.2.4](docs/en/v0.2.4.md) for the current snapshot and
+> [What's new in v0.2.3](docs/en/v0.2.3.md) for the last formal release.
+> Features that are intentionally not implemented are listed explicitly in
+> [docs/en/faq.md](docs/en/faq.md) and [docs/zh/faq.md](docs/zh/faq.md).
 
 ## Quick start
 
@@ -149,6 +151,17 @@ dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
   `break` and `continue`. Four new diagnostics (`E2019`, `E2020`, `E3028`,
   `E3029`) bring the catalog to 133 codes; `repeat` remains an ordinary
   identifier.
+* **v0.2.4-Snapshot1 LSP project awareness** (pre-release snapshot): the
+  language server scans the project directories and the bundled `stdlib/` on
+  open/save instead of copying the project to a temporary directory, derives
+  the module table from the scan (`mod.lk` directory modules included), resolves
+  imports in the compiler's order and overlays unsaved buffers (merging `.lki`
+  headers). Diagnostics are published per file across the project, so a removed
+  export (`E0503`), an import cycle (`E0501`) or an ill-typed dependency
+  refreshes the affected files. Completion after `module::` lists the exports
+  of scanned project and standard-library modules. Light/Termux mode keeps
+  project scanning enabled and diagnoses on open/save only. Hover and definition
+  remain file-local; cross-module navigation is not implemented.
 
 ## Documentation
 
@@ -162,6 +175,7 @@ Bilingual and structurally symmetric:
 | [What's new in v0.2.1](docs/en/v0.2.1.md) | [v0.2.1 新特性](docs/zh/v0.2.1.md) |
 | [What's new in v0.2.2](docs/en/v0.2.2.md) | [v0.2.2 新特性](docs/zh/v0.2.2.md) |
 | [What's new in v0.2.3](docs/en/v0.2.3.md) | [v0.2.3 新特性](docs/zh/v0.2.3.md) |
+| [What's new in v0.2.4](docs/en/v0.2.4.md) | [v0.2.4 新特性](docs/zh/v0.2.4.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
@@ -207,7 +221,7 @@ Individual gates (all must pass before a change is merged):
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
 python3 ci/check-messages.py             # 133 codes present in en + zh
-python3 tools/check-docs.py              # 36 docs, symmetric, links, codes
+python3 tools/check-docs.py              # 38 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output
 ```
@@ -232,7 +246,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
-`__pycache__`. Inspect it with `unzip -l larkin-0.2.3.zip | head`.
+`__pycache__`. Inspect it with `unzip -l larkin-0.2.4-Snapshot1.zip | head`.
 
 ## Engineering conventions
 

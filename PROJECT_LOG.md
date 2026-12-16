@@ -228,3 +228,85 @@ bilingual `docs/{en,zh}/v0.2.1.md`, and version bump to 0.2.1.
   of copying/building the whole tree.
 * Tests: script mode (standalone and project), ISYU run/capture, thread
   spawn/join/failure and LSP signature/folding/script analysis.
+
+## Phase 3 — v0.2.4-Snapshot1: language-server project awareness and cross-file diagnostics
+
+Snapshot on `develop` (the release lifecycle keeps snapshots on `develop`; the
+last formal release remains v0.2.3 until a pre-release is validated and merged
+to `main`).
+
+### Directory-scanning module index (`larkin/lsp_project.py`)
+
+* New `ProjectIndex` derives the module table by scanning directories instead
+  of copying the project to a temporary directory:
+  * project root = nearest `project.yml`; source root = the entry file's
+    directory (normally `src/`), plus the project root and extra source roots;
+  * without `project.yml`, the workspace root is used (preferring its `src/`
+    subdirectory), or the opened file's own directory; lone files in `/tmp`,
+    `/var/tmp`, `/home` or the home directory skip recursive project scanning;
+  * nested projects (directories with their own `project.yml`) and the bundled
+    `stdlib/` are excluded from the project scan;
+  * `mod.lk` names its directory (`util/mod.lk` → `util`), `a.lk` wins over
+    `a/mod.lk`, and import resolution follows the compiler's order:
+    importer root → source root → project root → extra roots → stdlib.
+* Standard-library modules are discovered by scanning the bundled `stdlib/`
+  directory (`stdlib/std/*.lk` → `std::io`, …); the hard-coded list is only a
+  fallback for completion if the directory is missing. Unknown `std` modules
+  report `E0502`, unknown members `E0503`.
+* Editor buffers are overlaid on scanned files (including `.lki` header
+  merging via `header.preprocess_source_file`); new unsaved project files are
+  registered for import resolution before they are saved. `.lks` scripts remain
+  standalone (stdlib resolves; no whole-project scan).
+
+### Cross-file diagnostics
+
+* `analyze_documents` / `analyze_modules` parse and type-check all project
+  modules plus imported stdlib modules in topological order, using the real
+  checker with directory-scanned interfaces. Import/parse errors that the build
+  would report first are kept, and checker cascades in those modules are
+  dropped; other modules are still checked.
+* Diagnostics are grouped per real source file and converted to LSP with the
+  correct per-file ranges. `textDocument/publishDiagnostics` is sent for every
+  open document (possibly empty), for non-open files with diagnostics
+  (dependencies, importers, cycles), and stale published URIs are cleared.
+* Open documents in one project/workspace are analysed together. A changed
+  dependency refreshes open importers (`E0503`/`E0501`/`E0502`), and an
+  ill-typed dependency is reported in that file even when it is not open.
+* `project_analysis = true` (default) checks all scanned project modules;
+  `project_analysis = false` still resolves imports/stdlib but checks only the
+  open buffers and current file with their transitive imports.
+* Low-memory/Termux mode keeps `project_analysis = true` (scanning is
+  lightweight; no temp copy/build) and only disables diagnostics on every
+  keystroke (`diagnostics_on_change = false`: open/save only), with the
+  300-file / 4 MB budget. The LazyVim plugin sends `project_analysis = true`.
+
+### Completion and version
+
+* `std::` lists modules found by scanning `stdlib/`; `std::io::` lists exports;
+  `alias::`/`module::` lists exported symbols from scanned project/stdlib
+  modules (`import util::math` → `math::` offers `abs`, `twice`).
+* Version string is `0.2.4-Snapshot1` (`larkin --version`, `sys.version()`,
+  decompiler header, project default, docs); `pyproject.toml` carries the
+  PEP 440 form `0.2.4.dev1` so `pip install -e .` keeps working.
+* New bilingual `docs/en|zh/v0.2.4.md`; README, FAQ, content index, project
+  config, stdlib and LazyVim README updated (38 docs). No new diagnostic codes:
+  the catalog remains at 133.
+
+### Verification (snapshot)
+
+* `tests/unit/test_lsp_project.py` (23 tests): module/stdlib scanning,
+  directory modules, workspace without `project.yml`, stdlib imports and
+  unknown module/member, cross-file missing export and dependency errors,
+  import cycle, unsaved overlay modules, lightweight mode, server publishing,
+  light-mode save behaviour, project-qualified completion.
+* `tests/unit/test_lsp.py` (42 tests) updated for light-mode defaults;
+  `tests/integration/test_v024.py` drives a real `larkin lsp` subprocess in
+  Termux light mode.
+* `./ci/run-tests.sh` — see the release commit message for the final counts.
+
+### Deliberately still missing
+
+Hover and definition remain file-local (cross-module navigation is not
+implemented). `path`/`git` dependencies are not scanned into the LSP module
+table. Projects exceeding the scan budget and `.lks` scripts fall back to the
+open/current-file-plus-imports scope.
