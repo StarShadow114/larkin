@@ -15,6 +15,7 @@ use the links below to jump straight to the page you need.
 | [What's new in v0.2.1](v0.2.1.md) | The `believe` block and the source-level debugger |
 | [What's new in v0.2.2](v0.2.2.md) | input, Python bridge, LKO/Nestle/FlowerLarkin, AST and stdlib expansion, Python network servers |
 | [What's new in v0.2.3](v0.2.3.md) | Word operators, do/until loops, guard, defer, `is`/`as?`, destructuring, tuple fields, early-exit `finally` |
+| [What's new in v0.2.4](v0.2.4.md) | LSP project and stdlib scanning, cross-file diagnostics, module-qualified completion, light mode |
 
 ## 2. Learn the language
 
@@ -37,6 +38,7 @@ use the links below to jump straight to the page you need.
 
 ## 4. Phase 2 quick links
 
+* v0.2.4 changes → [v0.2.4.md](v0.2.4.md)
 * v0.2.3 changes → [v0.2.3.md](v0.2.3.md)
 * v0.2.2 changes → [v0.2.2.md](v0.2.2.md)
 * v0.2.1 changes → [v0.2.1.md](v0.2.1.md)

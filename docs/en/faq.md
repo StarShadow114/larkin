@@ -1,8 +1,9 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.3**. For release-by-release changes see
-[What's new in v0.2.3](v0.2.3.md), [v0.2.2](v0.2.2.md), [v0.2.1](v0.2.1.md) and
-[v0.2](v0.2.md).
+This page describes Larkin **0.2.4-Snapshot1** (the current pre-release
+snapshot; the previous formal release is 0.2.3). For release-by-release changes
+see [What's new in v0.2.4](v0.2.4.md), [v0.2.3](v0.2.3.md),
+[v0.2.2](v0.2.2.md), [v0.2.1](v0.2.1.md) and [v0.2](v0.2.md).
 
 ## 1. Why is Larkin implemented in Python?
 
@@ -99,6 +100,13 @@ The following are **implemented** and must not be listed as limitations:
   `guard`, `defer`, runtime type tests `is`/`is not`/`not is`, safe casts `as?`,
   tuple/struct destructuring, tuple field access `.N`, and `finally` running on
   early exits.
+* **v0.2.4-Snapshot1** (pre-release snapshot) — LSP project awareness: directory
+  scanning of project and bundled standard-library modules instead of a
+  temporary project copy, cross-file diagnostics published per file, and
+  module-qualified completion built from the scanned module table, with light
+  mode keeping project scanning enabled while diagnosing on open/save only.
+  Hover and definition remain file-local; cross-module navigation is not
+  implemented.
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -273,3 +281,9 @@ consistent.
   `is`/`is not`/`not is`, `as?`, destructuring bindings, tuple field access and
   early-exit `finally`; these are part of the current language, not experimental
   extensions. See [v0.2.3](v0.2.3.md) for the full notes and limitations.
+* **v0.2.4-Snapshot1** is a pre-release LSP snapshot: the language server scans
+  the project and bundled standard library, publishes cross-file diagnostics per
+  file, and completes exports after `module::`. Hover and definition are still
+  file-local; cross-module navigation (jump into an imported module) is not
+  implemented. See [v0.2.4](v0.2.4.md) for the details and the remaining limits
+  (dependencies are not scanned; `.lks` scripts are analysed standalone).
