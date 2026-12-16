@@ -180,6 +180,15 @@ def build_parser() -> argparse.ArgumentParser:
     decompile.add_argument("--no-restore-names", action="store_true",
                            help="keep Nestle-mangled names")
 
+    lmm = subparsers.add_parser(
+        "lmm",
+        help="Larkin module manager: install, pack and publish third-party packages",
+    )
+    lmm.add_argument(
+        "lmm_args", nargs=argparse.REMAINDER,
+        help="lmm arguments (run `larkin lmm --help`)",
+    )
+
     lsp = subparsers.add_parser(
         "lsp", help="run the language server on stdin/stdout (for editors)"
     )
@@ -639,6 +648,17 @@ def _cmd_decompile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_lmm(args: argparse.Namespace) -> int:
+    from . import lmm
+
+    rest = list(getattr(args, "lmm_args", []) or [])
+    return lmm.main(
+        rest,
+        lang=_arg(args, "lang"),
+        color=_arg(args, "color"),
+    )
+
+
 def _cmd_lsp(args: argparse.Namespace) -> int:
     from .lsp import main as lsp_main
 
@@ -731,6 +751,7 @@ def _cmd_fmt(args: argparse.Namespace) -> int:
                 path
                 for path in sorted(target.rglob("*.lk"))
                 if ".larkin-cache" not in path.parts
+                and ".larkin-venv" not in path.parts
                 and "build" not in path.parts
                 and ".git" not in path.parts
             )
@@ -853,6 +874,7 @@ _COMMANDS = {
     "run": _cmd_run,
     "check": _cmd_check,
     "lsp": _cmd_lsp,
+    "lmm": _cmd_lmm,
     "debug": _cmd_debug,
     "lko": _cmd_lko,
     "nestle": _cmd_nestle,
@@ -931,6 +953,46 @@ def _langdebug_startup(command: str | None) -> None:
             pass
 
 
+def _lmm_argv(raw_argv: list[str]):
+    """Recognise ``larkin [--lang X] [--color Y] lmm ...`` before argparse.
+
+    ``lmm`` has its own argument parser and must receive its full argument list
+    verbatim (including ``--help`` and options that overlap with larkin's), so
+    the subcommand is dispatched directly.  Returns ``(args, lang, color)`` or
+    ``None`` when the command is not ``lmm``.
+    """
+    index = 0
+    lang: str | None = None
+    color: str | None = None
+    length = len(raw_argv)
+    while index < length:
+        token = raw_argv[index]
+        if token == "--lang":
+            if index + 1 >= length:
+                return None
+            lang = raw_argv[index + 1]
+            index += 2
+            continue
+        if token.startswith("--lang="):
+            lang = token.split("=", 1)[1]
+            index += 1
+            continue
+        if token == "--color":
+            if index + 1 >= length:
+                return None
+            color = raw_argv[index + 1]
+            index += 2
+            continue
+        if token.startswith("--color="):
+            color = token.split("=", 1)[1]
+            index += 1
+            continue
+        break
+    if index < length and raw_argv[index] == "lmm":
+        return raw_argv[index + 1 :], lang, color
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
@@ -940,7 +1002,16 @@ def main(argv: list[str] | None = None) -> int:
     langdebug.set_langdebug(debug_enabled)
     _install_watchdog()
     parser = build_parser()
-    args = parser.parse_args(cleaned_argv)
+    lmm_call = _lmm_argv(cleaned_argv)
+    if lmm_call is not None:
+        rest, lang, color = lmm_call
+        args = argparse.Namespace(command="lmm", lmm_args=rest)
+        if lang:
+            setattr(args, "lang", lang)
+        if color:
+            setattr(args, "color", color)
+    else:
+        args = parser.parse_args(cleaned_argv)
     command = getattr(args, "command", None)
     if not command:
         parser.print_help()

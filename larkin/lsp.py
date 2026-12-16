@@ -5,7 +5,7 @@ the real compiler pipeline, completion, hover, definition, document symbols
 and configuration changes.  Standard library only; run with
 ``python3 -m larkin.lsp`` (or ``larkin lsp``).
 
-Project awareness (v0.2.4-Snapshot1): the server scans the project/workspace
+Project awareness (v0.2.4-Snapshot1/Snapshot2): the server scans the project/workspace
 directories to derive the module table and resolves imports against it, scans
 the bundled ``stdlib/`` directory to discover standard-library modules, and
 publishes diagnostics for every affected file (open buffers plus other project

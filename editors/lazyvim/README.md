@@ -4,11 +4,12 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin
-v0.2.4-Snapshot1**: the language server now scans the project directories and
-the bundled standard library to derive its module table (there is no temporary
-project copy any more), publishes cross-file diagnostics per file and offers
-module-qualified completion from the scanned modules — see
-[§4](#4-configuration), [§5](#5-what-you-get) and
+v0.2.4-Snapshot2**: the language server scans the project directories and the
+bundled standard library to derive its module table (there is no temporary
+project copy any more), resolves declared packages installed in
+`.larkin-venv`, publishes cross-file diagnostics per file and offers
+module-qualified completion from the scanned project, package and standard
+library modules — see [§4](#4-configuration), [§5](#5-what-you-get) and
 [§8](#8-known-limitations).  The v0.2.3 language features — the keywords `and`,
 `or`, `not`, `do`, `until`, `guard`, `defer` and `is` (`repeat` is *not* a
 keyword — it stays an ordinary function name), the
@@ -36,12 +37,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.4-Snapshot1** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.4-Snapshot2** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.4-Snapshot1
+  larkin --version              # should print larkin 0.2.4-Snapshot2
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -186,6 +187,15 @@ their `.lki` headers merged, so unsaved edits are what gets analysed. Open
 documents are grouped by project/workspace and each group is analysed together
 (see [§8](#8-known-limitations) for the limits).
 
+Declared third-party packages are also part of the picture: when
+`project.yml` lists `packages:`, the server ensures them through `lmm` (the
+same automatic installation as `larkin build`/`check`) and scans the installed
+package modules from `.larkin-venv/packages/` as module namespaces
+(`mathx`, `mathx::shapes`, …). Package imports therefore resolve in
+diagnostics and completion (`mathx::`), and exported package classes are
+importable and subclassable like project classes. `.larkin-venv/` itself is not
+scanned as project source. See [lmm.md](../../docs/en/lmm.md).
+
 The compiler pipeline behind the server is the installed Larkin compiler, so
 diagnostics are whatever that compiler reports (matching `larkin check`).  With
 the current compiler this includes the diagnostics for `guard`/`defer`/`is`/
@@ -261,12 +271,12 @@ larkin lsp
   imported `.lk` file) and cross-module hover are not implemented yet.
   Completion after `module::` is cross-module, but hover and `<gd>` on a symbol
   in another module do not follow it.
-* Only project modules found by the directory scan and the bundled `stdlib/` are
-  indexed. Modules from `path` or `git` dependencies are not scanned, so imports
-  that resolve through those dependency roots are not resolved by the LSP
-  project table.
+* Project modules found by the directory scan, package modules installed in
+  `.larkin-venv` and the bundled `stdlib/` are indexed. Modules from `path` or
+  `git` `dependencies:` entries are not scanned, so imports that resolve only
+  through those dependency roots are not resolved by the LSP project table.
 * Completion after `module::` is symbol-level and module-scoped (exports of
-  scanned project/stdlib modules); it is not type-directed, and member
+  scanned project/package/stdlib modules); it is not type-directed, and member
   completion after `.` still offers common member/method names plus buffer
   declarations.
 * When a project exceeds `max_project_files` / `max_project_bytes`, or when

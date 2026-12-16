@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4-Snapshot1** (the current pre-release
+This page describes Larkin **0.2.4-Snapshot2** (the current pre-release
 snapshot; the previous formal release is 0.2.3). For release-by-release changes
 see [What's new in v0.2.4](v0.2.4.md), [v0.2.3](v0.2.3.md),
 [v0.2.2](v0.2.2.md), [v0.2.1](v0.2.1.md) and [v0.2](v0.2.md).
@@ -107,6 +107,15 @@ The following are **implemented** and must not be listed as limitations:
   mode keeping project scanning enabled while diagnosing on open/save only.
   Hover and definition remain file-local; cross-module navigation is not
   implemented.
+* **v0.2.4-Snapshot2** (current pre-release snapshot) — the `lmm` package
+  manager: deterministic `.lm` packages, a GitHub registry
+  (`StarShadow114/larkin-packages`, with local directory/`file://` registries
+  for offline use), the per-project `.larkin-venv` environment with automatic
+  installation before builds and in the LSP, package namespaces for imports, and
+  cross-module classes (export, import, construct, type, subclass, inherited
+  fields, `super`, virtual dispatch). Six new diagnostics `E1201`–`E1206` bring
+  the catalog to 139 codes. Hover/definition remain file-local; package
+  requirements are exact versions or `*`/`latest` only.
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -287,3 +296,59 @@ consistent.
   file-local; cross-module navigation (jump into an imported module) is not
   implemented. See [v0.2.4](v0.2.4.md) for the details and the remaining limits
   (dependencies are not scanned; `.lks` scripts are analysed standalone).
+* **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
+  packs/installs/publishes `.lm` packages, declared packages live in
+  `.larkin-venv` and are ensured automatically, package modules are imported
+  through their package namespace, and `export class` classes can be imported,
+  constructed, used as types and subclassed across modules. Error codes
+  `E1201`–`E1206` (catalog 139) cover missing packages, fetch failures, invalid
+  archives/publish conflicts, requirement conflicts, dependency cycles and
+  environment failures. Limits: exact versions or `*`/`latest` only, no
+  path/git dependencies inside `.lm`, `index.json` is trusted (SHA-256 is not a
+  signature), and hover/definition remain file-local. See [lmm.md](lmm.md) and
+  [v0.2.4](v0.2.4.md).
+
+## 15. How do packages, `lmm` and the local environment work?
+
+* **Declaring and importing.** List packages under `packages:` in `project.yml`
+  (for example `mathx: "1.0.0"`), then import them by package name:
+  `import mathx`, `import mathx::shapes`, `import { Circle, Shape } from
+  mathx::shapes`, `import mathx as m` or `import * from mathx::shapes`. A
+  package's `src/mod.lk` is its root module; `src/foo.lk` is `<pkg>::foo`.
+* **Installation is automatic.** `larkin build`, `run`, `check`, `test`,
+  `debug`, `lko`, `nestle` and the LSP project index ensure declared packages
+  before use; missing or wrong-version packages are downloaded and installed
+  automatically, while a matching version and checksum already in
+  `.larkin-venv` needs no network. `lmm install` syncs the environment;
+  `lmm add`/`lmm remove` edit `project.yml` and install; `lmm list` is local
+  only.
+* **Where packages live.** In `.larkin-venv/` inside the project:
+  `packages/<name>/` (extracted manifest and `src/`), `cache/<name>-<version>.lm`
+  (downloaded archives), `packages.json` (state: version, sha256, source,
+  dependencies) and `lock`. The directory is disposable and ignored by git in
+  new projects; `larkin fmt` and the LSP source scan skip it. Deleting it is
+  safe — the next build/check reinstalls what `packages:` declares.
+* **Registries.** The default is the GitHub repository
+  `StarShadow114/larkin-packages` (`main` branch, raw base
+  `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main`), where
+  anyone can add a package through a pull request (add
+  `packages/<name>/<name>-<version>.lm` and the entry in `index.json`).
+  `lmm publish` can fork, branch and open that PR with a GitHub token, or you
+  can edit by hand. A local directory or `file://` registry with the same layout
+  works fully offline; select it with `packages.<name>.registry`, `--registry`,
+  `LMM_REGISTRY` or `lmm.registry`.
+* **Offline.** Either use a local registry or keep the `.lm` files in
+  `.larkin-venv/cache/`; an environment where every required package is already
+  installed and valid is reused without network access.
+* **Classes across modules.** `export class` makes a class importable; class
+  names can be used as types, constructed (`lib::Animal(...)` or `Animal(...)`
+  after a named import) and subclassed (`class Cat(lib::Animal)`), with
+  `super.init`, `super.method`, inherited fields, overrides and virtual dispatch
+  through a base-typed reference. Package classes work the same way. Generic
+  classes and multiple inheritance are still unsupported.
+* **Offline/troubleshooting errors.** `E1201` missing package/version, `E1202`
+  fetch/registry/checksum failure, `E1203` invalid archive or already-published
+  version without `--force`, `E1204` conflicting requirements, `E1205`
+  dependency cycle, `E1206` environment/lock/filesystem failure. The full
+  reference is [lmm.md](lmm.md) and
+  [error-codes.md](error-codes.md).

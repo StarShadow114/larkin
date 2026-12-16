@@ -1,0 +1,25 @@
+/// Exported classes: a base class and a subclass that overrides `speak`.
+export class Animal {
+    let name: Str
+    mut energy: Int
+
+    fn init(name: Str) -> Void {
+        self.name = name
+        self.energy = 100
+    }
+
+    fn speak(self) -> Str { return "..." }
+
+    fn describe(self) -> Str {
+        return self.name + " says " + self.speak()
+    }
+}
+
+export class Dog(Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+        self.energy = 120
+    }
+
+    fn speak(self) -> Str { return "woof" }
+}

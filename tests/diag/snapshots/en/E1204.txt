@@ -1,0 +1,19 @@
+error[E1204]: Conflicting requirements for `base`: need `2.0.0`, selected `1.0.0`
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_conflict
+  | ^
+  |
+  = explanation:
+    Two packages, or the project and a package, require different versions of
+    the same dependency, and no single version satisfies both. lmm resolves
+    exact versions and `*`/`latest` only; it reports the conflict instead of
+    silently picking one side.
+  = help:
+    Align the requirements so every dependent asks for the same exact version,
+    or relax one of them to `*`:
+      packages:
+        mathx: "1.0.0"
+        textkit: "2.0.0"
+
+aborting due to 1 error(s)

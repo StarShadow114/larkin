@@ -10,12 +10,15 @@ file *before* changing an interface.
 > third-party dependencies; the bundled YAML subset parser exists for exactly
 > that reason). The VM is a stack machine implemented in Python. The `native`
 > target emits a self-contained executable Python zipapp embedding the VM and
-> bytecode; it is *not* machine code, which is documented honestly.
+> bytecode; the `elf` target wraps that same zipapp payload in a real ELF
+> launcher (built with `cc`/`gcc`, execs the system `python3` at run time).
+> Neither target is machine code, which is documented honestly.
 
 ## 1. Repository layout
 
 ```
-larkin                          launcher script (python3 -m larkin)
+bin/larkin            launcher script (python3 -m larkin)
+bin/lmm               standalone Larkin Module Manager launcher
 larkin/
   __init__.py  __main__.py  cli.py
   span.py        Span (frozen)
@@ -30,10 +33,14 @@ larkin/
   vm.py          stack VM + builtins + runtime errors
   modules.py     module discovery/import resolution/topological order
   project.py     project.yml model (dataclasses + validation + defaults)
+  lmm.py         package manager: .lm archives, registries, .larkin-venv, CLI
+  lsp.py         language server (stdio JSON-RPC)
+  lsp_project.py directory-scanning project index for the LSP
   incremental.py cache keys, manifest, lock, unit cache
   diag.py  i18n.py  yamlparse.py   diagnostics / localisation / YAML
   fmt.py         formatter
 messages/en.yml  messages/zh.yml
+stdlib/std/*.lk  bundled standard library (imported as std::<name>)
 docs/en/*.md docs/zh/*.md
 tests/…  examples/…  benchmarks/…  ci/…
 ```
@@ -50,7 +57,7 @@ source files
   -> codegen.compile_module(annotated AST, interfaces)  # unit bytecode
   -> incremental.store (only on miss)
   -> linker: combine unit bytecode, clone generic instantiations  (gateway.py? -> in incremental/build)
-  -> vm.run(program)  |  incremental.package(program)  # native=zipapp, vm=bundle
+  -> vm.run(program)  |  incremental.package(program)  # vm=bundle, native=zipapp, elf=ELF launcher
 ```
 
 Each **module = one `.lk` file = one compilation unit**.  `project.yml` `entry`
@@ -248,13 +255,47 @@ each global has a synthesized thunk function (`module::__init_<name>` /
   `@test` functions. For runnable modules the entry function defaults to
   `main` and can be renamed with `head_define::entry`.
 
+### Packages, class exports and cross-module imports (v0.2.4)
+
+* **Package namespaces.** A third-party package named `<pkg>` is installed in
+  `.larkin-venv/packages/<pkg>/` and is imported like a dependency root:
+  `import <pkg>` maps to `src/mod.lk`, `import <pkg>::foo` to `src/foo.lk`,
+  `<pkg>::foo::bar` to `src/foo/bar.lk`, and `<pkg>::foo` also to
+  `src/foo/mod.lk`. Imports inside a package use the full package path
+  (`import <pkg>::...`); relative internal paths are not rewritten by the
+  packer. Package modules are compiled like any other imported module; package
+  names are added to `_prepare_dependencies` roots, so a path whose first
+  segment is a package/dependency name resolves inside that root before the
+  normal per-root search (importer root → source root → project root → extra
+  roots → stdlib).
+* **Project scan exclusion.** `.larkin-venv/` is project-local state, not source:
+  the LSP directory scan skips hidden directories, `larkin fmt` skips
+  `.larkin-venv`, and `larkin new` writes `.larkin-venv/` into `.gitignore`.
+  Declared packages are ensured before module discovery (`modules.discover` calls
+  `lmm.ensure_installed`); the LSP project index does the same and scans the
+  installed package `src/` trees into package module namespaces.
+* **Classes across modules.** `export class` contributes the class to the module
+  `Interface`; all five import forms bind classes, and a class imported from
+  another module can be constructed (`lib::Animal(...)`, `l::Animal(...)`,
+  `Animal(...)` after a named import), used in type annotations, parameters and
+  return types (`lib::Animal` or the imported name), and used as a base class
+  (`class Cat(Animal)`, `class Cat(lib::Animal)`) with `super.init`,
+  `super.method`, inherited fields, overrides and virtual dispatch through a
+  base-typed reference. The same rules apply to classes exported by package
+  modules (`mathx::Shape`). Generic classes and multiple inheritance remain
+  unsupported.
+* **LSP resolution.** The LSP project index keeps a separate `package_roots`
+  map; package modules appear in the module table under their canonical package
+  names (`<pkg>`, `<pkg>::foo`), so cross-file diagnostics and module-qualified
+  completion include them.
+
 ## 7. project.yml (`project.py`)
 
 Defaults (also documented in docs/{en,zh}/project-config.md):
 
 ```yaml
 name: my-project            # default: directory name
-version: 0.1.0
+version: 0.2.4-Snapshot2
 authors: []                 # default []
 description: ""             # default ""
 lang: en                    # en|zh, default en
@@ -262,6 +303,8 @@ entry: src/main.lk          # default src/main.lk
 output: build/my-project    # default build/<name>
 compiler: {optimization: 2, debug_info: true, warnings_as_errors: false, target: vm}
 dependencies: {}            # {name: {git: url, tag: v} | {path: relpath}}
+packages: {}                # {name: "1.0.0" | {version: "*", registry: URL}} (lmm, v0.2.4)
+lmm: {registry: https://raw.githubusercontent.com/StarShadow114/larkin-packages/main, venv: .larkin-venv, timeout: 20}
 incremental: {enabled: true, cache_dir: .larkin-cache, lock_timeout_ms: 5000}
 format: {indent: 4, max_width: 100, trailing_comma: true}
 test: {dir: tests, pattern: "*_test.lk"}
@@ -270,7 +313,55 @@ test: {dir: tests, pattern: "*_test.lk"}
 Unknown keys → **W0601** (warning, not error). Wrong type → **E0602** with
 expected/actual types. Invalid enum/range → **E0603**. YAML syntax errors →
 **E0611** with line, column and YAML path. Missing entry file → **E0604**.
-`target` accepts `vm` | `native`.
+`target` accepts `vm` | `native` | `elf`. `vm` writes a bytecode bundle executed
+by the VM; `native` writes a self-contained executable Python zipapp embedding
+the VM, bytecode and message tables; `elf` writes a real ELF launcher that
+embeds the same zipapp payload and execs the system `python3` (build needs
+`cc`/`gcc`, run time needs `python3`). None of the targets emits machine code:
+the route-A VM still executes the bytecode.
+
+### Package manager (`lmm.py`), `.lm` archives and `.larkin-venv` (v0.2.4)
+
+* **`.lm` archive**: deterministic ZIP (entries sorted, fixed 1980-01-01
+  timestamps, regular files only, ≤ 64 MiB uncompressed, ≤ 4096 entries) with a
+  required `larkin-package.json` manifest (`format: "larkin-lm"`,
+  `format_version: 1`, `name`, `version`, `description`, `authors`, `larkin`,
+  `dependencies`, `files`), `src/**/*.lk` / `.lki` entries, and optional
+  root `README.md` / `LICENSE`. `files` must equal every archive entry except
+  the manifest. Names match `[a-z][a-z0-9_]*`; versions match
+  `MAJOR[.MINOR[.PATCH]][-suffix][+build]`; requirements are exact versions or
+  `*`/`latest`. Package `dependencies` come from the package project's
+  `packages:` section; project-level `dependencies:` (path/git) cannot be packed
+  (E1203).
+* **Registry**: static layout `index.json` (`format: "larkin-index"`,
+  `format_version: 1`, `packages.<name>.versions.<version>` with `file`,
+  `sha256`, `dependencies` and optional metadata) plus
+  `packages/<name>/<name>-<version>.lm`. Default raw base is
+  `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main`
+  (with github.com raw and jsDelivr fallbacks); local directories, `file://`
+  and plain `http(s)` bases are also supported. `lmm publish` updates a local
+  registry in place or forks/branches/opens a PR through the GitHub API.
+* **Project environment (`.larkin-venv`)**: `packages/<name>/` (extracted
+  manifest + `src/`), `cache/<name>-<version>.lm`, `packages.json`
+  (`format: "larkin-venv"`, `format_version: 1`, per package `version`,
+  `sha256`, `source` = registry used, `dependencies`), and an `O_EXCL` `lock`.
+  Resolution is depth-first with exact/`*` selection, conflict detection
+  (E1204) and cycle detection (E1205); installs are atomic (temp dir +
+  `os.replace`) and `packages.json` writes are atomic. Lock timeout and
+  filesystem/state failures are E1206; network/index/checksum failures are
+  E1202; missing package/version is E1201; invalid archive or refused
+  overwrite is E1203.
+* **Auto-install**: `modules.discover` and the LSP project index call
+  `lmm.ensure_installed`; if every declared package and transitive dependency is
+  already installed and valid, nothing is fetched (no network); otherwise the
+  environment lock is taken and missing/mismatched packages are fetched.
+  `lmm install` syncs the environment with `packages:` (install, update and
+  prune); `lmm add`/`remove` edit the `packages:` block of `project.yml`
+  (comment-preserving) and sync.
+* **Settings precedence**: CLI (`--registry` / `--venv`) > environment
+  (`LMM_REGISTRY` / `LMM_VENV` / `LMM_TIMEOUT`) > `lmm:` in `project.yml` >
+  defaults (raw GitHub base, `.larkin-venv`, 20 s). A per-package `registry`
+  overrides the default registry for that package.
 
 ## 8. Incremental compilation (`incremental.py`)
 
@@ -347,6 +438,17 @@ superseded by E0502–E0504 and no longer emitted.
 mismatch · E0603 config value invalid · E0604 entry file missing · E0605
 output path invalid · E0610 lock timeout · E0611 YAML syntax error.
 
+**Package manager E12xx (v0.2.4; `lmm.py`)**: E1201 package or version not
+found (args `name`, `requirement`, `registry`; title `name` + `requirement`,
+explain uses `registry`) · E1202 cannot fetch package or registry (args `name`,
+`source`, `reason`; title `name` + `reason`, explain uses `source`) · E1203
+cannot use package / invalid archive (args `path`, `reason`; covers malformed
+`.lm`/manifest, unsafe entries, unsupported dependencies and publish conflicts
+such as an already-published version without `--force`) · E1204 conflicting
+requirements (args `name`, `requirement`, `selected`) · E1205 circular package
+dependency (args `chain`) · E1206 cannot update `.larkin-venv`/lock/filesystem
+(args `path`, `reason`; title `path` + `reason`).
+
 **Headers/lazy (phase 2)**: E0701 malformed header · E0702 header value type
 mismatch · E0801 lazy initialization cycle · E0802 unsupported `lazy` target ·
 W0701 duplicate header key · W0702 unrecognized `head_define::*` key.
@@ -378,22 +480,34 @@ Also required top-level keys: `footer.errors`, `footer.warnings`.
 ## 10. CLI contract (`cli.py`)
 
 ```
-larkin build [PATH] [--verbose] [--release] [--target vm|native] [--lang en|zh] [--color auto|always|never]
-larkin run   [PATH] [--lang …] [--release] [--target vm|native]
+larkin build [PATH] [--verbose] [--release] [--target vm|native|elf] [--lang en|zh] [--color auto|always|never]
+larkin run   [PATH] [--lang …] [--release] [--target vm|native|elf]
 larkin check [PATH] [--verbose]
 larkin fmt   [PATH] [--check] [--write]
 larkin test  [PATH]
 larkin new   NAME
 larkin dump-tokens FILE
 larkin dump-ast    FILE
+larkin lsp                         # JSON-RPC language server over stdio
+larkin lmm <command> ...           # forwards to lmm.py
 larkin --version | --help
 ```
 
 `PATH` = project root (contains project.yml) or a `.lk` file; default `"."`.
-`larkin run` does not forward program arguments (there is no `argv` runtime
-channel in route A); this is documented as not implemented.
-Exit codes: 0 success, 1 compile/runtime error, 2 usage error, 3 internal
-error. `--lang` beats project.yml beats `LARKIN_LANG` beats locale.
+Arguments after `--` on `larkin run` are forwarded to `main(argv: [Str])` and
+`std::sys::args()`.
+
+`lmm` commands: `install`, `add <name>[@version] [--registry URL]`,
+`remove`/`rm`/`uninstall <name>`, `list`, `search [query]`,
+`info <name>[@version]`, `pack [path] [-o OUT]`, `publish [path]
+[--file PKG.lm] [--dry-run] [--force] [--token TOKEN] [--registry URL]
+[-m MESSAGE]`; global options `--project/-C`, `--registry`, `--venv`, `--lang`,
+`--color`, `--json`, `--version`, `--token`. It runs as `larkin lmm ...`,
+`bin/lmm`, or `python3 -m larkin.lmm ...` and writes diagnostics to stderr
+(exit 0 success, 1 failure, 2 usage). The standalone tool sits in `lmm.py`.
+
+Exit codes for `larkin`: 0 success, 1 compile/runtime error, 2 usage error, 3
+internal error. `--lang` beats project.yml beats `LARKIN_LANG` beats locale.
 
 ## 11. Ambiguities resolved by this implementation (documented in docs)
 

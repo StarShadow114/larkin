@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "larkin-compiler"
 # PEP 440 form of the development snapshot shown as 0.2.4-Snapshot1 by the CLI.
-version = "0.2.4.dev1"
+version = "0.2.4.dev2"
 description = "Larkin: a statically typed systems language with a bytecode VM (compiler, runtime, toolchain)"
 readme = "README.md"
 requires-python = ">=3.10"

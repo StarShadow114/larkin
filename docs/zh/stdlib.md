@@ -1,7 +1,8 @@
 # 标准库
 
 Larkin 自带一个小型标准库，使用 Larkin 自身（`stdlib/std/*.lk`）在本机原语
-之上实现。标准库模块使用 `std::` 前缀导入，所有项目都可用，无需声明依赖。
+之上实现。标准库模块使用 `std::` 前缀导入，所有项目都可用，无需声明依赖。第三方包是另一套
+机制：由 `lmm` 安装到 `.larkin-venv`，并以各自的包名导入；见 [lmm.md](lmm.md)。
 
 ## 1. 导入标准库
 
@@ -107,7 +108,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4-Snapshot1"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4-Snapshot2"`）。 |
 
 ### 示例
 

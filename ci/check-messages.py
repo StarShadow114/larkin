@@ -49,6 +49,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (5001, 5007),  # modules
         (601, 605),    # project.yml
         (610, 611),    # incremental cache / build
+        (1201, 1206),  # lmm package manager (v0.2.4)
     ],
     "W": [
         (1, 8),        # warnings

@@ -9,13 +9,14 @@ use the links below to jump straight to the page you need.
 |---|---|
 | [Getting started](getting-started.md) | Installation, the first program, build/run/check in five minutes |
 | [Command-line interface](cli.md) | Every subcommand, flag, exit code and environment variable |
-| [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`) and `cfg()` |
+| [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`), `cfg()`, `packages` and `lmm` |
+| [Larkin Module Manager (`lmm`)](lmm.md) | `.lm` packages, registries, `.larkin-venv`, automatic installation, publishing |
 | [Frequently asked questions](faq.md) | Common errors, design rationale, phase-2 notes and limitations |
 | [What's new in v0.2](v0.2.md) | try/except/finally, with, class, Long, pointers, stdlib, macros, LSP and ELF |
 | [What's new in v0.2.1](v0.2.1.md) | The `believe` block and the source-level debugger |
 | [What's new in v0.2.2](v0.2.2.md) | input, Python bridge, LKO/Nestle/FlowerLarkin, AST and stdlib expansion, Python network servers |
 | [What's new in v0.2.3](v0.2.3.md) | Word operators, do/until loops, guard, defer, `is`/`as?`, destructuring, tuple fields, early-exit `finally` |
-| [What's new in v0.2.4](v0.2.4.md) | LSP project and stdlib scanning, cross-file diagnostics, module-qualified completion, light mode |
+| [What's new in v0.2.4](v0.2.4.md) | LSP project awareness and cross-file diagnostics (Snapshot 1); packages, `lmm` and cross-module classes (Snapshot 2) |
 
 ## 2. Learn the language
 
@@ -32,13 +33,14 @@ use the links below to jump straight to the page you need.
 | Page | What it covers |
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
-| [Diagnostic code reference](error-codes.md) | All 133 error, warning and runtime codes, with triggers and fixes |
+| [Diagnostic code reference](error-codes.md) | All 139 error, warning and runtime codes, with triggers and fixes |
 | [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path, hash, isyu and thread |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links
 
 * v0.2.4 changes → [v0.2.4.md](v0.2.4.md)
+* Package manager guide → [lmm.md](lmm.md)
 * v0.2.3 changes → [v0.2.3.md](v0.2.3.md)
 * v0.2.2 changes → [v0.2.2.md](v0.2.2.md)
 * v0.2.1 changes → [v0.2.1.md](v0.2.1.md)

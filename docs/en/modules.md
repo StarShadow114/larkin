@@ -87,9 +87,11 @@ export fn abs(n: Int) -> Int {
 fn private_helper() -> Int { 0 }   // invisible outside this file
 ```
 
-`export` applies to functions, structs, enums and traits. Items not exported are
-private to their module: importing or naming them from another module is
-**E5007** (private import) or **E2013** (private item).
+`export` applies to functions, structs, enums, traits and **classes**. Items not
+exported are private to their module: importing or naming them from another
+module is **E5007** (private import) or **E2013** (private item). Classes can be
+exported, imported, constructed, used as types and subclassed across modules —
+see section 10.
 
 ## 3. Resolution and diagnostics
 
@@ -234,10 +236,12 @@ import * from lib::strings           // bind every exported name
 from util::math import abs as abs2   // bind `abs2`
 ```
 
-Imports resolve relative to the importing file's directory, then the project
-root (the directory containing `project.yml`), then declared dependency roots.
-`path::to::module` maps to `path/to/module.lk`, or to `path/to/module/mod.lk`
-when the file is missing.
+Imports resolve relative to the importing file's directory, then the source
+root, then the project root, then extra roots (test directories and the bundled
+`stdlib/`). A path whose first segment is an installed package or a declared
+`dependencies:` entry resolves inside that package/dependency root instead (see
+section 11). `path::to::module` maps to `path/to/module.lk`, or to
+`path/to/module/mod.lk` when the file is missing.
 
 Import errors are **E0501** (cycle, with the full chain), **E0502** (module not
 found), **E0503** (missing or non-exported name) and **E0504** (two imports bind
@@ -249,3 +253,124 @@ A module may carry a companion `.lki` (Larkin Include) file next to it, and any
 `.lk` file may start with `#let` header definitions. Both are collected before
 lexing and are described in
 [project-config.md](project-config.md#11-header-definitions-let).
+
+## 10. Exporting and importing classes
+
+Classes follow the same export rules as functions and types: a class is visible
+to other modules only when declared `export class`. All five import forms bind
+classes, and a class name can be used in type annotations, parameters, return
+types, constructor calls and base-class lists. The same rules apply to classes
+exported by package modules (for example `mathx::Shape`).
+
+```larkin
+// lib.lk
+export class Animal {
+    let name: Str
+
+    fn init(name: Str) -> Void {
+        self.name = name
+    }
+
+    fn speak(self) -> Str { "..." }
+}
+
+export class Dog(Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+    }
+
+    fn speak(self) -> Str { "woof" }
+}
+```
+
+```larkin
+// main.lk
+import lib
+
+class Cat(lib::Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+    }
+
+    fn speak(self) -> Str { self.name + ": meow" }
+}
+
+fn describe(animal: lib::Animal) -> Str {
+    animal.speak()
+}
+
+fn main() -> Void {
+    let dog = lib::Dog("rex")
+    let cat = Cat("tom")
+    println(dog.speak())          // woof
+    println(describe(dog))        // woof: virtual dispatch through the base type
+    println(describe(cat))        // tom: meow: inherited field `name` via `self`
+    let plain = lib::Animal("a")
+    println(describe(plain))      // ...
+}
+```
+
+Import forms for classes:
+
+```larkin
+import lib                                 // lib::Animal(...), lib::Dog(...)
+import lib as l                            // l::Animal(...), l::Dog(...)
+import { Animal, Dog } from lib            // Animal(...), Dog(...)
+from lib import Animal                     // Animal(...)
+import lib::Animal                         // binds the class `Animal` directly
+import * from lib                          // binds every exported class and item
+```
+
+* **Constructors**: call the class — `lib::Animal("a")`, `l::Animal("a")` or
+  `Animal("a")` after a named import. The `init` function is the constructor.
+* **Types**: use a qualified (`lib::Animal`) or imported name in annotations,
+  parameter types and return types.
+* **Subclassing**: a local class may extend an imported class, written as
+  `class Cat(Animal)` after a named import or `class Cat(lib::Animal)` with a
+  qualified name. `super.init(...)` and `super.method(...)` call the base
+  implementation; inherited fields are visible through `self` in subclasses.
+* **Virtual dispatch**: overriding a method in a subclass and calling it through
+  a base-typed reference (`let a: lib::Animal = dog; a.speak()`) calls the
+  subclass implementation.
+* **Limits**: generic classes, multiple inheritance and trait objects remain
+  unsupported; a class implements traits with `impl Trait for Class` as in a
+  single module.
+
+## 11. Packages and the package namespace
+
+Third-party packages installed by [`lmm`](lmm.md) are imported through their
+**package name** as the first module-path segment. A package `<pkg>` exposes:
+
+| File in the package | Module path |
+|---|---|
+| `src/mod.lk` | `<pkg>` (the package root module) |
+| `src/foo.lk` | `<pkg>::foo` |
+| `src/foo/bar.lk` | `<pkg>::foo::bar` |
+| `src/foo/mod.lk` | `<pkg>::foo` |
+
+All five import forms work with packages, and classes can be imported and
+subclassed exactly as local classes (section 10):
+
+```larkin
+import mathx                              // mathx::abs(...)
+import mathx as m                         // m::twice(...)
+import mathx::text                        // text::shout(...)
+import { Shape, Circle } from mathx::shapes
+import * from mathx::shapes               // Shape, Circle
+from mathx::shapes import Circle          // Circle
+```
+
+Imports **inside** a package use the full package path; for example
+`mathx/src/text.lk` starts with `import mathx` to reach the package root module.
+
+Resolution order: if the first segment of an import path is the name of an
+installed package or a declared `dependencies:` entry, the rest of the path is
+looked up inside that root; otherwise the import is searched in the importing
+file's directory, then the source root, then the project root, then extra roots
+(test directories and the bundled `stdlib/`). Declared packages are installed
+into `.larkin-venv/` before module discovery, so a missing package is reported as
+an `E12xx` package-manager diagnostic rather than as an `E0502` import error.
+`.larkin-venv/` is not part of the project source tree: the LSP directory scan
+skips it, `larkin fmt` skips it, and `larkin new` writes `.larkin-venv/` into
+`.gitignore`. See [lmm.md](lmm.md) for the package format, registry and
+commands.

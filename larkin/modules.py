@@ -105,8 +105,22 @@ def _dependency_source_root(dep_path: Path) -> Path:
 
 
 def _prepare_dependencies(config, bag: DiagnosticBag) -> dict[str, Path]:
-    """Materialise dependency roots; returns ``{dep_name: source_root}``."""
+    """Materialise dependency roots; returns ``{dep_name: source_root}``.
+
+    LMM packages already installed in the project environment (``.larkin-venv``)
+    are appended to the roots under their package name, so ``import pkg`` and
+    ``import pkg::module`` resolve exactly like dependency-prefixed imports.
+    """
     roots: dict[str, Path] = {}
+    try:
+        from . import lmm
+
+        for name, root in lmm.package_roots(config).items():
+            path = Path(root)
+            if path.is_dir():
+                roots[name] = path
+    except Exception:  # pragma: no cover - defensive: package layer unavailable
+        pass
     for name, dep in getattr(config, "dependencies", {}).items():
         dep_path = getattr(dep, "path", None)
         git_url = getattr(dep, "git", None)
@@ -453,6 +467,11 @@ class _Discoverer:
 def discover(config, bag: DiagnosticBag) -> LoadedProject:
     """Parse the entry module and every transitively imported module.
 
+    Declared third-party packages are ensured before module discovery: any
+    missing package is downloaded and installed into the project environment
+    automatically (``lmm.ensure_installed``).  Install failures are reported as
+    ``E12xx`` diagnostics and abort discovery before import errors could cascade.
+
     Args:
         config: A :class:`larkin.project.ProjectConfig`.
         bag: Diagnostic sink; module/import errors are reported here.
@@ -460,4 +479,17 @@ def discover(config, bag: DiagnosticBag) -> LoadedProject:
     Returns:
         A :class:`LoadedProject` with parsed modules in dependency order.
     """
+    packages = getattr(config, "packages", None)
+    if packages:
+        from . import lmm
+
+        lmm.ensure_installed(config, bag)
+        if bag.has_errors:
+            entry = Path(getattr(config, "entry", Path("main.lk")))
+            return LoadedProject(
+                root=Path(getattr(config, "root", entry.parent)),
+                config=config,
+                entry_module=module_name_for(entry, entry.parent),
+                src_root=entry.parent,
+            )
     return _Discoverer(config, bag).run()

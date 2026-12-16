@@ -50,6 +50,8 @@ __all__ = [
     "FormatOptions",
     "TestOptions",
     "Dependency",
+    "PackageSpec",
+    "LmmOptions",
     "ProjectConfig",
     "find_project",
     "locate_config",
@@ -61,11 +63,16 @@ __all__ = [
 
 CONFIG_FILENAME = "project.yml"
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.2.4-Snapshot1"
+DEFAULT_VERSION = "0.2.4-Snapshot2"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"
 DEFAULT_TEST_PATTERN = "*_test.lk"
+DEFAULT_LMM_REGISTRY = (
+    "https://raw.githubusercontent.com/StarShadow114/larkin-packages/main"
+)
+DEFAULT_LMM_VENV = ".larkin-venv"
+DEFAULT_LMM_TIMEOUT = 20.0
 
 SUPPORTED_LANGS: tuple[str, ...] = ("en", "zh")
 SUPPORTED_TARGETS: tuple[str, ...] = ("vm", "native", "elf")
@@ -149,6 +156,29 @@ class Dependency:
 
 
 @dataclass
+class PackageSpec:
+    """One third-party package declared under ``packages:``.
+
+    ``version`` is a requirement string: an exact version such as ``1.0.0`` or
+    ``*``/``latest`` for the newest version in the registry.  ``registry``
+    optionally overrides the project-level registry for this package.
+    """
+
+    name: str
+    version: str = "*"
+    registry: str | None = None
+
+
+@dataclass
+class LmmOptions:
+    """Package-manager settings (``lmm:`` section)."""
+
+    registry: str = DEFAULT_LMM_REGISTRY
+    venv: str = DEFAULT_LMM_VENV
+    timeout: float = DEFAULT_LMM_TIMEOUT
+
+
+@dataclass
 class ProjectConfig:
     """A fully loaded, validated project configuration."""
 
@@ -167,6 +197,8 @@ class ProjectConfig:
     format: FormatOptions
     test: TestOptions
     nestle: NestleOptions = field(default_factory=NestleOptions)
+    packages: dict[str, PackageSpec] = field(default_factory=dict)
+    lmm: LmmOptions = field(default_factory=LmmOptions)
     raw: dict[str, Any] = field(default_factory=dict)
     #: Additional module search roots (used by ``larkin test`` so test files
     #: can import the project's own modules).
@@ -311,6 +343,8 @@ def default_config(root: Path) -> ProjectConfig:
         format=FormatOptions(),
         test=TestOptions(),
         nestle=NestleOptions(),
+        packages={},
+        lmm=LmmOptions(),
         raw={},
     )
 
@@ -334,6 +368,8 @@ _TOP_LEVEL_KEYS = frozenset(
         "format",
         "test",
         "nestle",
+        "packages",
+        "lmm",
     }
 )
 _COMPILER_KEYS = frozenset(
@@ -346,6 +382,9 @@ _NESTLE_KEYS = frozenset(
     {"output", "key", "encrypt", "strip_debug", "mangle", "junk", "junk_count"}
 )
 _DEPENDENCY_KEYS = frozenset({"git", "tag", "path"})
+_PACKAGE_KEYS = frozenset({"version", "registry"})
+_LMM_KEYS = frozenset({"registry", "venv", "timeout"})
+_PACKAGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class _ConfigValidator:
@@ -655,6 +694,123 @@ class _ConfigValidator:
             junk_count=junk_count,
         )
 
+    def _packages(self) -> dict[str, PackageSpec]:
+        node = self._mapping(self.raw, "packages", "packages")
+        dependencies = self.raw.get("dependencies")
+        dependency_names = (
+            set(dependencies.keys()) if isinstance(dependencies, dict) else set()
+        )
+        packages: dict[str, PackageSpec] = {}
+        for name, spec in node.items():
+            spec_path = f"packages.{name}"
+            if not isinstance(name, str) or not _PACKAGE_NAME_RE.match(name):
+                self._add(
+                    "E0603",
+                    spec_path,
+                    path=spec_path,
+                    value=name,
+                    expected=(
+                        "a package name matching [a-z][a-z0-9_]* "
+                        "(valid module segment)"
+                    ),
+                )
+                continue
+            if name in dependency_names:
+                self._add(
+                    "E0603",
+                    spec_path,
+                    path=spec_path,
+                    value=name,
+                    expected=(
+                        "a package name that is not also declared under "
+                        "`dependencies`"
+                    ),
+                )
+                continue
+            if isinstance(spec, str):
+                version = spec.strip()
+                if not version:
+                    self._add(
+                        "E0603",
+                        spec_path,
+                        path=spec_path,
+                        value=spec,
+                        expected="a version requirement such as `1.0.0` or `*`",
+                    )
+                    continue
+                packages[name] = PackageSpec(name=name, version=version)
+                continue
+            if not isinstance(spec, dict):
+                self._type_error(spec_path, "string or mapping", spec)
+                continue
+            self._unknown(spec, spec_path, _PACKAGE_KEYS)
+            raw_version = spec.get("version", "*")
+            if raw_version is None:
+                raw_version = "*"
+            if not isinstance(raw_version, str):
+                self._type_error(f"{spec_path}.version", "string", raw_version)
+                raw_version = "*"
+            version = raw_version.strip() or "*"
+            raw_registry = spec.get("registry")
+            registry: str | None = None
+            if raw_registry is not None:
+                if not isinstance(raw_registry, str):
+                    self._type_error(
+                        f"{spec_path}.registry", "string", raw_registry
+                    )
+                elif not raw_registry.strip():
+                    self._add(
+                        "E0603",
+                        f"{spec_path}.registry",
+                        path=f"{spec_path}.registry",
+                        value=raw_registry,
+                        expected="a non-empty registry URL or directory",
+                    )
+                else:
+                    registry = raw_registry.strip()
+            packages[name] = PackageSpec(
+                name=name, version=version, registry=registry
+            )
+        return packages
+
+    def _lmm(self) -> LmmOptions:
+        node = self._mapping(self.raw, "lmm", "lmm")
+        self._unknown(node, "lmm", _LMM_KEYS)
+        registry = self._string(
+            node,
+            "registry",
+            "lmm.registry",
+            DEFAULT_LMM_REGISTRY,
+            allow_empty=False,
+        )
+        assert registry is not None
+        venv = self._string(
+            node,
+            "venv",
+            "lmm.venv",
+            DEFAULT_LMM_VENV,
+            allow_empty=False,
+        )
+        assert venv is not None
+        raw_timeout = node.get("timeout", _MISSING)
+        timeout = DEFAULT_LMM_TIMEOUT
+        if raw_timeout is not _MISSING and raw_timeout is not None:
+            if isinstance(raw_timeout, bool) or not isinstance(
+                raw_timeout, (int, float)
+            ):
+                self._type_error("lmm.timeout", "number", raw_timeout)
+            elif raw_timeout <= 0:
+                self._add(
+                    "E0603",
+                    "lmm.timeout",
+                    path="lmm.timeout",
+                    value=raw_timeout,
+                    expected="a positive number of seconds",
+                )
+            else:
+                timeout = float(raw_timeout)
+        return LmmOptions(registry=registry, venv=venv, timeout=timeout)
+
     def _dependencies(self, root: Path) -> dict[str, Dependency]:
         node = self._mapping(self.raw, "dependencies", "dependencies")
         dependencies: dict[str, Dependency] = {}
@@ -819,6 +975,8 @@ class _ConfigValidator:
             format=self._format(),
             test=self._test(),
             nestle=self._nestle(),
+            packages=self._packages(),
+            lmm=self._lmm(),
             raw=self.raw,
         )
 
@@ -915,7 +1073,7 @@ def load_project_for_target(target: Path, bag: DiagnosticBag) -> ProjectConfig:
 # `larkin new` scaffolding
 # ---------------------------------------------------------------------------
 
-_GITIGNORE = "build/\n.larkin-cache/\n"
+_GITIGNORE = "build/\n.larkin-cache/\n.larkin-venv/\n"
 
 _HELLO_WORLD = '''fn main() -> Void {
     println("Hello, Larkin!")
@@ -961,6 +1119,11 @@ def write_default_project(root: Path) -> Path:
         "  warnings_as_errors: false\n"
         "  target: vm\n"
         "dependencies:\n"
+        "packages:\n"
+        "lmm:\n"
+        f"  registry: {dump_scalar(DEFAULT_LMM_REGISTRY)}\n"
+        f"  venv: {DEFAULT_LMM_VENV}\n"
+        f"  timeout: {int(DEFAULT_LMM_TIMEOUT)}\n"
         "incremental:\n"
         "  enabled: true\n"
         f"  cache_dir: {DEFAULT_CACHE_DIR}\n"

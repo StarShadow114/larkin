@@ -1,0 +1,18 @@
+error[E1201]: Package `nope` (1.0.0) not found
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_missing
+  | ^
+  |
+  = explanation:
+    The package, or the version requested for it, is not listed in
+    `<project>/registry`'s `index.json`. The name may be misspelled, the version may
+    never have been published, or the project may be pointing at a different
+    registry than the one that hosts the package.
+  = help:
+    Check the name and the available versions, then pin an existing version in
+    `project.yml`:
+      lmm search mathx
+      lmm info mathx
+
+aborting due to 1 error(s)

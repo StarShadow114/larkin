@@ -1,0 +1,18 @@
+error[E1203]: 无法使用包 `<project>/.larkin-venv/cache/bad-1.0.0.lm`：bad-1.0.0.lm: not a readable ZIP archive (File is not a zip file)
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_bad
+  | ^
+  |
+  = explanation:
+    该包无法使用。这包括归档或清单无效（ZIP 损坏或不是 ZIP、`larkin-package.json`
+    缺失或格式错误、包名/版本/格式不符合规则、归档条目不安全，或依赖不是精确版本或
+    `*`/`latest`）、包项目无法打包，以及发布冲突：该版本已存在于注册表中且不允许
+    覆盖。
+  = help:
+    从干净的包源码树用 `lmm pack` 重新打包。若该版本已经发布，请在 `project.yml` 中
+    提升版本号后重新打包；对本地注册表可使用 `--force` 覆盖已有版本：
+      lmm pack path/to/package -o dist/pkg.lm
+      lmm publish path/to/package --force
+
+因 1 个错误而中止

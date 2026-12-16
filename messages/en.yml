@@ -1474,6 +1474,89 @@ E0910:
   help: |
     Use `allow`, `deny`, `warn`, `cfg`, `entry` or `macro` attributes.
 
+E1201:
+  title: "Package `{name}` ({requirement}) not found"
+  explain: |
+    The package, or the version requested for it, is not listed in
+    `{registry}`'s `index.json`. The name may be misspelled, the version may
+    never have been published, or the project may be pointing at a different
+    registry than the one that hosts the package.
+  help: |
+    Check the name and the available versions, then pin an existing version in
+    `project.yml`:
+      lmm search mathx
+      lmm info mathx
+      # packages:
+      #   mathx: "1.0.0"
+
+E1202:
+  title: "Cannot fetch `{name}`: {reason}"
+  explain: |
+    lmm could not obtain the package from `{source}`. This covers HTTP and
+    network failures, an invalid or unreadable `index.json`, a missing archive
+    file, and a SHA-256 mismatch between a downloaded `.lm` file and its index
+    entry. Nothing was installed for the failed package.
+  help: |
+    Check the registry URL and the network connection, then retry. For a local
+    registry, make sure the directory contains a valid `index.json` and the
+    referenced `.lm` files:
+      lmm install --registry file:///path/to/registry
+
+E1203:
+  title: "Cannot use package `{path}`: {reason}"
+  explain: |
+    The package could not be used. This covers an invalid archive or manifest
+    (corrupt or non-ZIP file, missing or malformed `larkin-package.json`, bad
+    name/version/format, unsafe archive entry, or a dependency that is not an
+    exact version or `*`/`latest`), a package project that cannot be packed, and
+    publishing conflicts: the version is already present in the registry and
+    overwriting it was refused.
+  help: |
+    Rebuild the archive with `lmm pack` from a clean package source tree. If the
+    version is already published, bump the version in `project.yml` and repack;
+    for a local registry `--force` overwrites the existing version:
+      lmm pack path/to/package -o dist/pkg.lm
+      lmm publish path/to/package --force
+
+E1204:
+  title: "Conflicting requirements for `{name}`: need `{requirement}`, selected `{selected}`"
+  explain: |
+    Two packages, or the project and a package, require different versions of
+    the same dependency, and no single version satisfies both. lmm resolves
+    exact versions and `*`/`latest` only; it reports the conflict instead of
+    silently picking one side.
+  help: |
+    Align the requirements so every dependent asks for the same exact version,
+    or relax one of them to `*`:
+      packages:
+        mathx: "1.0.0"
+        textkit: "2.0.0"
+
+E1205:
+  title: "Circular package dependency: {chain}"
+  explain: |
+    Packages depend on each other in a cycle, so none of them can be installed
+    first. The chain lists the dependency path that closes the cycle (for
+    example `mathx 1.0.0 -> textkit 2.0.0 -> mathx 1.0.0`). The cycle is
+    rejected before anything is installed.
+  help: |
+    Remove one dependency edge to break the cycle, or move the shared code into
+    a third package that both sides depend on:
+      packages:
+        mathx: "1.0.0"
+
+E1206:
+  title: "Cannot update `{path}`: {reason}"
+  explain: |
+    lmm could not update the project's package environment. The `.larkin-venv`
+    directory or one of its files could not be created, written or removed, the
+    state file or lock file could not be written, or waiting for the environment
+    lock timed out. The project's own files are left untouched.
+  help: |
+    Check that the path is writable and not read-only, remove a stale lock if no
+    other lmm process is running, or point the environment somewhere writable:
+      lmm install --venv .larkin-venv
+
 labels:
   defined_here: "defined here"
   declared_here: "declared here"

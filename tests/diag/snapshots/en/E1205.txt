@@ -1,0 +1,18 @@
+error[E1205]: Circular package dependency: a -> b -> a
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_cycle
+  | ^
+  |
+  = explanation:
+    Packages depend on each other in a cycle, so none of them can be installed
+    first. The chain lists the dependency path that closes the cycle (for
+    example `mathx 1.0.0 -> textkit 2.0.0 -> mathx 1.0.0`). The cycle is
+    rejected before anything is installed.
+  = help:
+    Remove one dependency edge to break the cycle, or move the shared code into
+    a third package that both sides depend on:
+      packages:
+        mathx: "1.0.0"
+
+aborting due to 1 error(s)

@@ -1,0 +1,14 @@
+/// A class in a package-like module (`mathx::shapes`).
+export class Shape {
+    let label: Str
+    let sides: Int
+
+    fn init(label: Str, sides: Int) -> Void {
+        self.label = label
+        self.sides = sides
+    }
+
+    fn describe(self) -> Str {
+        return self.label + "(" + str(self.sides) + ")"
+    }
+}

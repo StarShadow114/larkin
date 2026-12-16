@@ -3,7 +3,9 @@
 Larkin ships a small standard library implemented in Larkin itself
 (`stdlib/std/*.lk`) on top of native primitives. The modules are imported with
 the `std::` prefix and are available to every project without declaring a
-dependency.
+dependency. Third-party packages are separate: they are installed by `lmm` into
+`.larkin-venv` and imported under their own package names; see
+[lmm.md](lmm.md).
 
 ## 1. Importing the standard library
 
@@ -113,7 +115,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.4-Snapshot1"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.4-Snapshot2"` in this release). |
 
 ### Example
 

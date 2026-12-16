@@ -1,0 +1,21 @@
+error[E1203]: Cannot use package `<project>/.larkin-venv/cache/bad-1.0.0.lm`: bad-1.0.0.lm: not a readable ZIP archive (File is not a zip file)
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_bad
+  | ^
+  |
+  = explanation:
+    The package could not be used. This covers an invalid archive or manifest
+    (corrupt or non-ZIP file, missing or malformed `larkin-package.json`, bad
+    name/version/format, unsafe archive entry, or a dependency that is not an
+    exact version or `*`/`latest`), a package project that cannot be packed, and
+    publishing conflicts: the version is already present in the registry and
+    overwriting it was refused.
+  = help:
+    Rebuild the archive with `lmm pack` from a clean package source tree. If the
+    version is already published, bump the version in `project.yml` and repack;
+    for a local registry `--force` overwrites the existing version:
+      lmm pack path/to/package -o dist/pkg.lm
+      lmm publish path/to/package --force
+
+aborting due to 1 error(s)

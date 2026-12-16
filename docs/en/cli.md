@@ -10,8 +10,8 @@ documented exit codes.
 larkin <command> [arguments] [options]
 
 commands:
-  build [PATH] [--verbose] [--release] [--target vm|native]
-  run   [PATH]
+  build [PATH] [--verbose] [--release] [--target vm|native|elf]
+  run   [PATH] [--target vm|native|elf]
   check [PATH] [--verbose]
   fmt   [PATH] [--check] [--write]
   test  [PATH]
@@ -22,6 +22,8 @@ commands:
   lko   [PATH] [--output PATH] [--stdout]
   nestle [PATH] [--output PATH] [--key KEY]
   decompile [FILE] [--output PATH] [--asm]
+  lsp
+  lmm   <command> [arguments] [options]
 
   larkin --version
   larkin --help
@@ -41,17 +43,24 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics. `auto` is the default and colourises only on a TTY. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>`. |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-Snapshot2`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
 (exit code 2); an unsupported `lang:` in `project.yml` is the configuration
 error E0603.
 
+If `project.yml` declares third-party packages under `packages:`, `build`,
+`run`, `check`, `test`, `debug`, `lko` and `nestle` ensure them through `lmm`
+before compiling: missing or wrong-version packages are downloaded and installed
+automatically, while packages already installed with the required version and
+checksum need no network access. Failures are reported as `E1201`–`E1206`; see
+section 14 and [lmm.md](lmm.md).
+
 ## 3. `larkin build`
 
 ```sh
-larkin build [PATH] [--verbose] [--release] [--target vm|native] [--emit-lko PATH]
+larkin build [PATH] [--verbose] [--release] [--target vm|native|elf] [--emit-lko PATH]
 ```
 
 Compiles the project and writes the output named by `output` in `project.yml`.
@@ -63,6 +72,10 @@ Compiles the project and writes the output named by `output` in `project.yml`.
   executable bakes the project's `lang:` into the artefact so runtime error
   messages use the same language; at run time, `LARKIN_LANG` overrides it and
   `NO_COLOR` disables ANSI colour.
+* `--target elf` — a real ELF launcher that embeds the same zipapp payload and
+  executes the system `python3`; building it needs `cc`/`gcc` on `PATH`, and
+  running it needs `python3`. It still runs bytecode on the VM, **not** machine
+  code.
 * `--release` — request an optimised build for distribution. The exact
   optimisation level is compiler-defined; debug information is not needed by a
   release artefact.
@@ -87,11 +100,13 @@ The `[hit ]` / `[miss]` lines are the incremental cache report; see
 ```sh
 larkin run [PATH]
 larkin run [PATH] [--lang en|zh]
+larkin run [PATH] [--target vm|native|elf]
 ```
 
 Compiles the project (using the incremental cache) and immediately executes it
-in the VM. When `PATH` is an `.lko` file, or starts with the `LKO1` magic, the
-already-linked bytecode is executed directly without compiling (see section 10).
+in the VM. `--target` accepts `vm`, `native` or `elf` as for `build`. When
+`PATH` is an `.lko` file, or starts with the `LKO1` magic, the already-linked
+bytecode is executed directly without compiling (see section 10).
 
 A `.lks` file is a standalone script: it runs top-down and needs neither
 `fn main` nor `project.yml`. A `.lk` file still must define `main` (**E2016**).
@@ -266,3 +281,48 @@ cd demo
 ../larkin build --target native
 ./build/demo
 ```
+
+## 14. `larkin lmm` and the standalone `lmm` command
+
+```sh
+larkin lmm <command> [arguments] [options]
+lmm <command> [arguments] [options]          # bin/lmm, if on PATH
+python3 -m larkin.lmm <command> [arguments]  # run the module directly
+```
+
+`larkin lmm ...` forwards everything after `lmm` to the Larkin Module Manager,
+which is also available as the standalone `lmm` command (`bin/lmm`). It also
+accepts `larkin`'s `--lang` and `--color` before the command. Commands:
+
+| Command | Purpose |
+|---|---|
+| `install` | synchronise `.larkin-venv` with the project's `packages:` (install, update, prune). |
+| `add <name>[@version] [--registry URL]` | add or update a package in `project.yml` and install it. |
+| `remove <name>` (aliases `rm`, `uninstall`) | remove a package from `project.yml` and the environment. |
+| `list` | list installed packages (local only; no network). |
+| `search [query]` | search the registry index. |
+| `info <name>[@version]` | show registry information for a package. |
+| `pack [path] [-o OUT]` | build a deterministic `.lm` archive from a package project. |
+| `publish [path] [--file PKG.lm] [--dry-run] [--force] [--token TOKEN] [--registry URL] [-m MESSAGE]` | publish a package to the registry (GitHub PR or local directory). |
+
+Global options: `--project/-C PATH`, `--registry URL`, `--venv PATH`,
+`--lang en|zh`, `--color auto|always|never`, `--json`, `--token TOKEN`,
+`--version`, `--help`. `--token` or the `GITHUB_TOKEN` / `GH_TOKEN` environment
+variable supplies the GitHub API token for `publish`. `lmm` prints diagnostics
+(`E1201`–`E1206`) to stderr and exits `0` on success, `1` on failure and `2` for
+usage errors. See [lmm.md](lmm.md) for the package format, configuration,
+registry layout and automatic installation.
+
+## 15. `larkin lsp`
+
+```sh
+larkin lsp
+```
+
+Runs the language server on stdin/stdout using LSP JSON-RPC (content-length
+framing) for editors such as the bundled LazyVim/Neovim extension. It scans the
+project directories and bundled standard library, overlays open buffers, resolves
+declared packages installed in `.larkin-venv`, and publishes `E…`/`W…`
+diagnostics per file on open/save; it is a long-running server that exits when
+stdin closes. See [v0.2.4.md](v0.2.4.md) and
+[editors/lazyvim/README.md](../../editors/lazyvim/README.md).

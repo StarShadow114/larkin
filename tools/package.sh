@@ -17,7 +17,7 @@ from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
 archive = Path(sys.argv[2])
-skip_dirs = {".larkin-cache", "build", "__pycache__", ".pytest_cache", ".mypy_cache",
+skip_dirs = {".larkin-cache", ".larkin-venv", "build", "__pycache__", ".pytest_cache", ".mypy_cache",
              ".eggs", "node_modules"}
 skip_suffixes = (".pyc", ".pyo")
 count = 0

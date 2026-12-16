@@ -1,0 +1,4 @@
+// @mode: check
+// @project.yml: name: pkg_registry\nentry: src/main.lk\npackages:\n  demo: "1.0.0"\nlmm:\n  registry: "{{PROJECT}}/missing-registry"\n  timeout: 2
+fn main() -> Void {
+}

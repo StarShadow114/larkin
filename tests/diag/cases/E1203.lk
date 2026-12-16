@@ -1,0 +1,5 @@
+// @mode: check
+// @project.yml: name: pkg_bad\nentry: src/main.lk\npackages:\n  bad: "1.0.0"\nlmm:\n  registry: "{{PROJECT}}/registry"\n  timeout: 2
+// @setup: lmm-bad-archive
+fn main() -> Void {
+}

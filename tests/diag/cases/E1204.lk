@@ -1,0 +1,5 @@
+// @mode: check
+// @project.yml: name: pkg_conflict\nentry: src/main.lk\npackages:\n  app1: "1.0.0"\n  app2: "1.0.0"\nlmm:\n  registry: "{{PROJECT}}/registry"\n  timeout: 2
+// @setup: lmm-conflict
+fn main() -> Void {
+}

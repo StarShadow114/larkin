@@ -34,6 +34,7 @@ comments, so they never change the program:
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -167,6 +168,11 @@ def load_case(code: str) -> CaseSpec:
                 "live-lock",
                 "corrupt-manifest",
                 "format-mismatch",
+                "lmm-empty",
+                "lmm-conflict",
+                "lmm-cycle",
+                "lmm-bad-archive",
+                "lmm-blocked-venv",
             ):
                 raise ValueError(f"{path}: unknown setup `{setup}`")
             spec.setup = setup
@@ -241,6 +247,103 @@ def _dead_pid() -> int:
     return int(child.pid)
 
 
+def _lmm_archive(name: str, version: str, deps: dict[str, str]) -> bytes:
+    """Build a minimal valid ``.lm`` archive for an LMM diagnostic fixture."""
+    import hashlib  # noqa: F401  (kept local to the fixture helper)
+    import zipfile
+
+    manifest = {
+        "format": "larkin-lm",
+        "format_version": 1,
+        "name": name,
+        "version": version,
+        "description": f"{name} fixture",
+        "authors": ["diagnostics"],
+        "larkin": "0.2.4",
+        "dependencies": dict(deps),
+        "files": ["src/mod.lk"],
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("larkin-package.json", json.dumps(manifest, sort_keys=True))
+        archive.writestr("src/mod.lk", "export fn value() -> Int { return 1 }\n")
+    return buffer.getvalue()
+
+
+def _write_lmm_registry(
+    project_dir: Path,
+    packages: dict[str, dict[str, tuple[dict[str, str], bytes]]],
+) -> None:
+    """Write a local registry under ``<project>/registry`` for a fixture."""
+    import hashlib
+
+    registry = project_dir / "registry"
+    registry.mkdir(parents=True, exist_ok=True)
+    index: dict = {
+        "format": "larkin-index",
+        "format_version": 1,
+        "packages": {},
+    }
+    for name, versions in sorted(packages.items()):
+        entry = {"description": f"{name} fixture", "versions": {}}
+        for version, (deps, data) in sorted(versions.items()):
+            relative = f"packages/{name}/{name}-{version}.lm"
+            target = registry / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            entry["versions"][version] = {
+                "file": relative,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "dependencies": dict(deps),
+                "description": f"{name} fixture",
+                "authors": ["diagnostics"],
+                "larkin": "0.2.4",
+            }
+        index["packages"][name] = entry
+    (registry / "index.json").write_text(
+        json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def _lmm_setup(setup: str, project_dir: Path) -> None:
+    """Materialise the registry/environment used by an LMM diagnostic case."""
+    if setup == "lmm-blocked-venv":
+        (project_dir / "blocked").write_text("not a directory\n", encoding="utf-8")
+        return
+    if setup == "lmm-empty":
+        _write_lmm_registry(project_dir, {})
+        return
+    if setup == "lmm-conflict":
+        _write_lmm_registry(
+            project_dir,
+            {
+                "base": {
+                    "1.0.0": ({}, _lmm_archive("base", "1.0.0", {})),
+                    "2.0.0": ({}, _lmm_archive("base", "2.0.0", {})),
+                },
+                "app1": {"1.0.0": ({"base": "1.0.0"}, _lmm_archive("app1", "1.0.0", {"base": "1.0.0"}))},
+                "app2": {"1.0.0": ({"base": "2.0.0"}, _lmm_archive("app2", "1.0.0", {"base": "2.0.0"}))},
+            },
+        )
+        return
+    if setup == "lmm-cycle":
+        _write_lmm_registry(
+            project_dir,
+            {
+                "a": {"1.0.0": ({"b": "1.0.0"}, _lmm_archive("a", "1.0.0", {"b": "1.0.0"}))},
+                "b": {"1.0.0": ({"a": "1.0.0"}, _lmm_archive("b", "1.0.0", {"a": "1.0.0"}))},
+            },
+        )
+        return
+    if setup == "lmm-bad-archive":
+        _write_lmm_registry(
+            project_dir,
+            {"bad": {"1.0.0": ({}, b"this is not a zip archive")}},
+        )
+        return
+    raise ValueError(f"unknown lmm setup `{setup}`")
+
+
 def _run_with_setup(
     spec: CaseSpec, lang: str, project_dir: Path
 ) -> tuple[str, str, int]:
@@ -268,6 +371,9 @@ def _run_with_setup(
         finally:
             child.kill()
             child.wait()
+    if setup.startswith("lmm-"):
+        _lmm_setup(setup, project_dir)
+        return _run_cli(spec, lang, project_dir)
     if setup == "corrupt-manifest":
         # Populate the cache first, then corrupt the manifest and rebuild.
         _run_cli(spec, lang, project_dir)
@@ -290,7 +396,8 @@ def _materialise(spec: CaseSpec) -> Path:
         (source_dir / "main.lk").write_text(spec.source, encoding="utf-8")
         if spec.project_yml is not None:
             (project_dir / "project.yml").write_text(
-                spec.project_yml, encoding="utf-8"
+                spec.project_yml.replace("{{PROJECT}}", str(project_dir)),
+                encoding="utf-8",
             )
     else:
         (project_dir / "main.lk").write_text(spec.source, encoding="utf-8")

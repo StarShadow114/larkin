@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .larkin-cache/
+.larkin-venv/
 build/
 dist/
 *.zip

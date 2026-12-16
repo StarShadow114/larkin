@@ -1,0 +1,18 @@
+error[E1202]: Cannot fetch `registry`: cannot fetch registry index: cannot read <project>/missing-registry/index.json: [Errno 2] No such file or directory: '<project>/missing-registry/index.json'
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_registry
+  | ^
+  |
+  = explanation:
+    lmm could not obtain the package from `<project>/missing-registry`. This covers HTTP and
+    network failures, an invalid or unreadable `index.json`, a missing archive
+    file, and a SHA-256 mismatch between a downloaded `.lm` file and its index
+    entry. Nothing was installed for the failed package.
+  = help:
+    Check the registry URL and the network connection, then retry. For a local
+    registry, make sure the directory contains a valid `index.json` and the
+    referenced `.lm` files:
+      lmm install --registry file:///path/to/registry
+
+aborting due to 1 error(s)
