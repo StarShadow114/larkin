@@ -1,0 +1,4 @@
+// E2020 defer body cannot use return.
+fn main() -> Void {
+    defer { return }
+}

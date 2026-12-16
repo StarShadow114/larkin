@@ -1,0 +1,23 @@
+error[E3028]: 不支持对 `Char` 做运行时类型判断
+  --> <file>:4:17
+  |
+4 |     println(str(value is Char))
+  |                 ^~~~~~~~~~~~~
+  |
+  = explanation:
+    `is` 与 `as?` 在运行时把值的表示与类型进行比较，因此只支持虚拟机能够识别的类型：
+    `Any`、`Int`、`Float`、`Bool`、`Str`、`Error`、class（包括被测 class 的子类）、
+    struct、enum、元素类型可判断的数组与元组，以及仅用于 `is` 的 `T?`。`Char`、
+    `Long`、`Void`、泛型类型参数、子类别类型、函数类型与指针类型没有运行时判断；被测
+    类型中的泛型实参会被擦除，只比较基础 class、struct 或 enum 名。`as?` 还拒绝可选
+    类型作为目标。
+  = help:
+    改为判断受支持的类型，或显式转换该值：
+      let value: Any = 41
+      let n = value as? Int
+      let text = match n {
+        nil => "not an Int",
+        v => str(v),
+      }
+
+因 1 个错误而中止

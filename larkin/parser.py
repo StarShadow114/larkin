@@ -50,17 +50,22 @@ _ASSIGN_OPS: frozenset[str] = frozenset({"=", "+=", "-=", "*=", "/=", "%="})
 
 #: Binary operators from lowest to highest precedence.
 _BINARY_LEVELS: tuple[tuple[str, ...], ...] = (
-    ("||",),
-    ("&&",),
+    ("||", "or"),
+    ("&&", "and"),
     ("|",),
     ("^",),
     ("&",),
     ("==", "!="),
     ("<", "<=", ">", ">="),
+    ("__is__",),
     ("<<", ">>"),
     ("+", "-"),
     ("*", "/", "%"),
 )
+
+#: Sentinel level for ``is`` / ``is not`` / ``not is`` (binds tighter than
+#: comparisons, looser than arithmetic/shifts/casts).
+_IS_LEVEL: int = _BINARY_LEVELS.index(("__is__",))
 
 _CLOSERS: frozenset[str] = frozenset({")", "]", "}"})
 _CLOSER_TO_OPENER: dict[str, str] = {")": "(", "]": "[", "}": "{"}
@@ -73,7 +78,7 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "true", "false", "nil",
         "if", "while", "for", "loop", "match", "return", "break", "continue",
         "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
-        "believe",
+        "believe", "do", "not",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
     }
 )
@@ -1037,6 +1042,10 @@ class Parser:
             self._sync({"NEWLINE", ";", "}", "let", "mut"})
 
     def _parse_statement(self) -> ast.Node:
+        if self.at("guard"):
+            return self._parse_guard()
+        if self.at("defer"):
+            return self._parse_defer()
         if self.at("let"):
             return self._parse_let(leading_mut=False)
         if self.at("mut"):
@@ -1054,7 +1063,7 @@ class Parser:
         finally:
             self._no_struct_lit = saved
 
-    def _parse_let(self, *, leading_mut: bool) -> ast.LetStmt:
+    def _parse_let(self, *, leading_mut: bool) -> ast.Node:
         start_token = self.current
         mutable = False
         if leading_mut:
@@ -1065,7 +1074,8 @@ class Parser:
             if self.at("mut"):
                 self.advance()
                 mutable = True
-        name_token = self._expect_ident("variable name")
+        self._skip_newlines()
+        pattern = self._parse_binding_target()
         declared_type: ast.TypeExpr | None = None
         if self.at(":"):
             self.advance()
@@ -1081,9 +1091,156 @@ class Parser:
                 "E1001", self.current.span, expected="`=`", found=self._found()
             )
         span = merge_spans(start_token.span, self._prev_span()) or start_token.span
-        return ast.LetStmt(
-            self._ident_text(name_token), declared_type, init, mutable, span
+        if isinstance(pattern, ast.BindingPat):
+            return ast.LetStmt(
+                pattern.name, declared_type, init, mutable, span
+            )
+        return ast.DestructureStmt(pattern, declared_type, init, mutable, span)
+
+    # -- destructuring patterns (v0.2.3) --------------------------------
+    def _looks_like_struct_pattern(self) -> bool:
+        """True when the upcoming tokens are ``Name {`` or ``a::Name {``."""
+        index = self.index
+        tokens = self.tokens
+        if index >= len(tokens) or tokens[index].kind != "IDENT":
+            return False
+        index += 1
+        while (
+            index + 1 < len(tokens)
+            and tokens[index].kind == "::"
+            and tokens[index + 1].kind == "IDENT"
+        ):
+            index += 2
+        return index < len(tokens) and tokens[index].kind == "{"
+
+    def _parse_binding_target(self) -> ast.Pattern:
+        """Parse one binding target: name, ``_``, tuple or struct pattern."""
+        token = self.current
+        if token.kind == "(":
+            return self._parse_tuple_destructure()
+        if self._looks_like_struct_pattern():
+            return self._parse_struct_destructure()
+        if token.kind == "IDENT":
+            self.advance()
+            return ast.BindingPat(self._ident_text(token), token.span)
+        self._error(
+            "E1001",
+            token.span,
+            expected="variable name or destructuring pattern",
+            found=self._found(),
         )
+        if token.kind not in ("EOF", "NEWLINE", ";", "}", ")", "]", ","):
+            self.advance()
+        return ast.BindingPat("", token.span)
+
+    def _parse_tuple_destructure(self) -> ast.TuplePat:
+        open_token = self.advance()  # (
+        items: list[ast.Pattern] = []
+        self._skip_newlines()
+        while not self.at(")") and not self.at("EOF"):
+            items.append(self._parse_binding_target())
+            self._skip_newlines()
+            if self.at(","):
+                self.advance()
+                self._skip_newlines()
+                continue
+            break
+        close = self._expect(")", expected="`)`")
+        span = merge_spans(open_token.span, close.span) or open_token.span
+        if not items:
+            self._error("E1003", span, found="`)`")
+        return ast.TuplePat(items, span)
+
+    def _parse_struct_destructure(self) -> ast.StructPat:
+        start = self.current.span
+        parts: list[str] = []
+        first = self._expect_ident("type name")
+        parts.append(self._ident_text(first))
+        while self.at("::"):
+            self.advance()
+            nxt = self._expect_ident("type name")
+            parts.append(self._ident_text(nxt))
+        type_name = "::".join(parts)
+        open_token = self._expect("{", expected="`{`")
+        fields: list[ast.StructPatField] = []
+        while True:
+            self._skip_newlines()
+            if self.at("}"):
+                close = self.advance()
+                break
+            if self.at("EOF"):
+                self._error("E1007", open_token.span, ch="{")
+                close = open_token
+                break
+            if self.at(",") or self.at(";"):
+                self.advance()
+                continue
+            before = self.index
+            field_token = self._expect_ident("field name")
+            field_name = self._ident_text(field_token)
+            self._skip_newlines()
+            if self.at(":"):
+                self.advance()
+                self._skip_newlines()
+                sub = self._parse_binding_target()
+            else:
+                sub = ast.BindingPat(field_name, field_token.span)
+            fields.append(
+                ast.StructPatField(
+                    field_name,
+                    sub,
+                    merge_spans(field_token.span, self._prev_span())
+                    or field_token.span,
+                )
+            )
+            self._skip_newlines()
+            if self.at(","):
+                self.advance()
+                continue
+            if not self.at("}"):
+                if self.index == before:
+                    self.advance()
+                if not self.at("}") and not self.at("EOF"):
+                    self._error(
+                        "E1001",
+                        self.current.span,
+                        expected="`,` or `}`",
+                        found=self._found(),
+                    )
+                    self._sync({"NEWLINE", ",", "}"})
+        span = merge_spans(start, close.span) or start
+        return ast.StructPat(type_name, fields, span)
+
+    def _parse_guard(self) -> ast.GuardStmt:
+        start_token = self.advance()  # guard
+        cond = self._parse_condition()
+        self._skip_newline_before("else")
+        else_block: ast.Block
+        if self.at("else"):
+            self.advance()
+            self._skip_newlines()
+            else_block = self._parse_block()
+        else:
+            self._error(
+                "E1001",
+                self.current.span,
+                expected="`else`",
+                found=self._found(),
+            )
+            else_block = ast.Block([], self.current.span)
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.GuardStmt(cond, else_block, span)
+
+    def _parse_defer(self) -> ast.DeferStmt:
+        start_token = self.advance()  # defer
+        self._skip_newlines()
+        if self.at("{"):
+            body = self._parse_block()
+        else:
+            expr = self._parse_expr()
+            body = ast.Block([expr], expr.span)
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.DeferStmt(body, span)
 
     # ------------------------------------------------------------------
     # Expressions
@@ -1121,9 +1278,36 @@ class Parser:
             )
         return low
 
+    def _parse_is(self, level: int) -> ast.Expr:
+        expr = self._parse_binary(level)
+        while True:
+            negated = False
+            if self.at("is"):
+                self.advance()
+                if self.at("not"):
+                    self.advance()
+                    negated = True
+            elif self.at("not") and self.tokens[self.index + 1].kind == "is":
+                self.advance()  # not
+                self.advance()  # is
+                negated = True
+            else:
+                break
+            self._skip_newlines()
+            target = self._parse_type()
+            expr = ast.TypeTest(
+                expr,
+                target,
+                negated,
+                merge_spans(expr.span, target.span) or expr.span,
+            )
+        return expr
+
     def _parse_binary(self, level: int) -> ast.Expr:
         if level >= len(_BINARY_LEVELS):
             return self._parse_cast()
+        if level == _IS_LEVEL:
+            return self._parse_is(level + 1)
         ops = _BINARY_LEVELS[level]
         left = self._parse_binary(level + 1)
         while self.kind in ops:
@@ -1142,13 +1326,22 @@ class Parser:
         expr = self._parse_unary()
         while self.at("as") and not self._no_as_cast:
             self.advance()
+            safe = False
+            if self.at("?"):
+                safe = True
+                self.advance()
             self._skip_newlines()
             target = self._parse_type()
-            expr = ast.Cast(expr, target, merge_spans(expr.span, target.span) or expr.span)
+            expr = ast.Cast(
+                expr,
+                target,
+                merge_spans(expr.span, target.span) or expr.span,
+                safe,
+            )
         return expr
 
     def _parse_unary(self) -> ast.Expr:
-        if self.kind in ("-", "!", "~", "&", "*"):
+        if self.kind in ("-", "!", "~", "&", "*", "not"):
             op_token = self.advance()
             operand = self._parse_unary()
             return ast.Unary(
@@ -1199,11 +1392,22 @@ class Parser:
             elif self.at("."):
                 self.advance()
                 self._skip_newlines()
-                name_token = self._expect_ident("field or method name")
+                if self.kind == "INT":
+                    index_token = self.advance()
+                    field_name = str(
+                        index_token.value
+                        if isinstance(index_token.value, int)
+                        else 0
+                    )
+                    field_span = index_token.span
+                else:
+                    name_token = self._expect_ident("field or method name")
+                    field_name = self._ident_text(name_token)
+                    field_span = name_token.span
                 field = ast.FieldAccess(
                     expr,
-                    self._ident_text(name_token),
-                    merge_spans(expr.span, name_token.span) or expr.span,
+                    field_name,
+                    merge_spans(expr.span, field_span) or expr.span,
                 )
                 if self.at("["):
                     spec = self._try_generic_type_args()
@@ -1315,6 +1519,8 @@ class Parser:
             return self._parse_for()
         if token.kind == "loop":
             return self._parse_loop()
+        if token.kind == "do":
+            return self._parse_do_while()
         if token.kind == "match":
             return self._parse_match()
         if token.kind == "try":
@@ -1769,8 +1975,10 @@ class Parser:
         body = self._parse_block()
         handlers: list[ast.ExceptHandler] = []
         while True:
+            checkpoint = self.index
             self._skip_newlines()
             if not self.at("except"):
+                self.index = checkpoint
                 break
             except_token = self.advance()
             self._skip_newlines()
@@ -1786,11 +1994,17 @@ class Parser:
                 )
             )
         finally_body: ast.Block | None = None
+        checkpoint = self.index
         self._skip_newlines()
         if self.at("finally"):
             self.advance()
             self._skip_newlines()
             finally_body = self._parse_block()
+        else:
+            # Leave the newline for the enclosing block: a try/except without
+            # ``finally`` may be followed by another statement at the same
+            # indentation level.
+            self.index = checkpoint
         span = merge_spans(start_token.span, self._prev_span()) or start_token.span
         return ast.TryExpr(body, handlers, finally_body, span)
 
@@ -1913,14 +2127,42 @@ class Parser:
 
     def _parse_for(self) -> ast.ForExpr:
         start_token = self.advance()  # for
-        name_token = self._expect_ident("loop variable")
+        self._skip_newlines()
+        pattern: ast.Pattern | None = None
+        name = ""
+        if self.at("(") or self._looks_like_struct_pattern():
+            pattern = self._parse_binding_target()
+        else:
+            name_token = self._expect_ident("loop variable")
+            name = self._ident_text(name_token)
+        self._skip_newlines()
         self._expect("in", expected="`in`")
         iterable = self._parse_condition()
         body = self._parse_block()
         span = merge_spans(start_token.span, self._prev_span()) or start_token.span
-        return ast.ForExpr(
-            self._ident_text(name_token), iterable, body, span
-        )
+        return ast.ForExpr(name, iterable, body, span, pattern)
+
+    def _parse_do_while(self) -> ast.DoWhileExpr:
+        start_token = self.advance()  # do
+        self._skip_newlines()
+        body = self._parse_block()
+        self._skip_newline_before("while", "until")
+        until = False
+        cond: ast.Expr
+        if self.at("while") or self.at("until"):
+            until = self.at("until")
+            self.advance()
+            cond = self._parse_condition()
+        else:
+            self._error(
+                "E1001",
+                self.current.span,
+                expected="`while` or `until`",
+                found=self._found(),
+            )
+            cond = ast.NilLit(self.current.span)
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.DoWhileExpr(body, cond, until, span)
 
     def _parse_loop(self) -> ast.LoopExpr:
         start_token = self.advance()  # loop

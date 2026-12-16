@@ -1,0 +1,25 @@
+error[E3028]: Runtime type test is not supported for `Char`
+  --> <file>:4:17
+  |
+4 |     println(str(value is Char))
+  |                 ^~~~~~~~~~~~~
+  |
+  = explanation:
+    `is` and `as?` compare the runtime representation of a value against a type,
+    which is only possible for types the VM can recognise: `Any`, `Int`, `Float`,
+    `Bool`, `Str`, `Error`, classes (including subclasses of the tested class),
+    structs, enums, arrays and tuples of testable element types, and `T?` for
+    `is`. `Char`, `Long`, `Void`, generic type parameters, subcategory types,
+    function types and pointer types have no runtime test; a generic argument in
+    the tested type is erased, so only the base class, struct or enum name is
+    compared. `as?` additionally rejects an optional target type.
+  = help:
+    Test a supported type instead, or convert the value explicitly:
+      let value: Any = 41
+      let n = value as? Int
+      let text = match n {
+        nil => "not an Int",
+        v => str(v),
+      }
+
+aborting due to 1 error(s)

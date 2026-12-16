@@ -117,6 +117,8 @@ OP_ADDR_GLOBAL = 75
 OP_LOAD_PTR = 76
 OP_STORE_PTR = 77
 OP_ADDR_FIELD = 78
+OP_TYPE_IS = 79
+OP_SAFE_CAST = 80
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -198,6 +200,8 @@ OPCODE_NAMES: dict[int, str] = {
     OP_LOAD_PTR: "LOAD_PTR",
     OP_STORE_PTR: "STORE_PTR",
     OP_ADDR_FIELD: "ADDR_FIELD",
+    OP_TYPE_IS: "TYPE_IS",
+    OP_SAFE_CAST: "SAFE_CAST",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -291,6 +295,8 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_LOAD_PTR: (),
     OP_STORE_PTR: (),
     OP_ADDR_FIELD: ("u",),
+    OP_TYPE_IS: ("type",),
+    OP_SAFE_CAST: ("type",),
 }
 
 CAST_INT_TO_FLOAT = 0
@@ -991,6 +997,12 @@ class Function:
         if kind in ("name", "call"):
             if not isinstance(value, str) or not value:
                 raise BytecodeError(f"{label}: {kind} operand must be a non-empty string")
+            return
+        if kind == "type":
+            if not isinstance(value, (str, list)):
+                raise BytecodeError(
+                    f"{label}: type operand must be a string or list descriptor"
+                )
             return
         raise BytecodeError(f"{label}: internal error, unknown operand kind {kind!r}")
 

@@ -1,0 +1,19 @@
+error[E2020]: `defer` body cannot use `return`
+  --> <file>:3:13
+  |
+3 |     defer { return }
+  |             ^~~~~~
+  |
+  = explanation:
+    A `defer` body runs while the surrounding block is leaving, after its normal
+    value or result has already been decided. Jumping out of it with `return`,
+    `break` or `continue` would override that control flow, so those statements
+    are rejected inside a `defer` body. Calling functions and raising an error
+    with `raise` are allowed there.
+  = help:
+    Move the control-transfer statement out of the `defer` body and keep only
+    cleanup work inside it:
+      defer { println("cleanup") }
+      return 1
+
+aborting due to 1 error(s)

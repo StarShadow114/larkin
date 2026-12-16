@@ -26,15 +26,22 @@ digit      = "0"…"9"
 保留的小写关键字：
 
 ```text
-fn  let  mut  if  else  while  for  in  return  break  continue
+fn  let  mut  if  else  while  for  in  return  break  continue  loop
 struct  enum  impl  trait  match  import  export  as  from
+try  except  finally  raise  with  class  newtype  type  super  believe
+lazy
+and  or  not  do  until  guard  defer  is
 true  false  nil
 ```
+
+`repeat` **不是**关键字：它仍是普通标识符，已有名为 `repeat` 的函数或变量继续可用。
+v0.2.3 的单词运算符 `and`、`or`、`not` 是 `&&`、`||`、`!` 的别名；`do`、`until`、
+`guard`、`defer`、`is` 见第 13–20 节。
 
 保留的类型关键字（首字母大写，区分大小写）：
 
 ```text
-Int  Float  Bool  Char  Str  Void  Any
+Int  Float  Bool  Char  Str  Void  Any  Long  Error
 ```
 
 关键字不能用作标识符（**E1015**）。
@@ -119,11 +126,13 @@ let absent: Int? = nil
 ```text
 ...  **  ==  !=  <=  >=  &&  ||  ->  =>  ::  ..
 +=  -=  *=  /=  %=  <<  >>  +  -  *  /  %  !  =  &  |  ^  ~  <  >
-(  )  [  ]  {  }  :  ;  ,  @  #  .  ?
+$  (  )  [  ]  {  }  :  ;  ,  @  #  .  ?
 ```
 
-`!` 既是前缀逻辑非，也是后缀可选类型解包，由上下文决定。`&`、`*`、`~` 只能出现在下文
-描述的位置；前缀 `&` 与 `*`（类似引用/指针的运算符）**未实现**，会以 **E3027** 拒绝。
+`!` 既是前缀逻辑非，也是后缀可选类型解包；`?` 出现在可选类型（`T?`）与安全转换 `as?`
+中。在表达式位置 `&` 与 `*` 是按位/二元运算符；在前缀位置它们是 v0.2 的受管理指针运算符
+（`&x` 取地址，`*p` 解引用）。`$name` 是宏体中的参数写法。单词形式 `and`、`or`、`not`
+见第 13 节。
 
 ## 2. 程序文法（EBNF）
 
@@ -312,24 +321,36 @@ fn answer() -> Int {
 
 | 层级 | 运算符 | 说明 |
 |---|---|---|
-| 1 | `f(x)`、`a[i]`、`a[1..2]`、`x.field`、`x!` | 后缀，从左到右 |
-| 2 | `-x`、`!x`、`~x` | 前缀，右结合 |
-| 3 | `x as T` | 类型转换 |
-| 4 | `**` | 右结合 |
+| 1 | `f(x)`、`a[i]`、`a[1..2]`、`x.field`、`x.0`、`x!` | 后缀，从左到右 |
+| 2 | `**` | 右结合 |
+| 3 | `-x`、`!x`、`not x`、`~x`、`&x`、`*x` | 前缀，右结合 |
+| 4 | `x as T`、`x as? T` | 类型转换，左结合链 |
 | 5 | `*` `/` `%` | |
 | 6 | `+` `-` | |
 | 7 | `<<` `>>` | |
-| 8 | `&` | 按位与 |
-| 9 | `^` | 按位异或 |
-| 10 | `\|` | 按位或 |
-| 11 | `<` `<=` `>` `>=` | |
-| 12 | `==` `!=` | |
-| 13 | `&&` | 短路 |
-| 14 | `\|\|` | 短路 |
-| 15 | `a..b` | 范围，供 `for` 与切片使用 |
-| 16 | `=`、`+=`、`-=`、`*=`、`/=`、`%=` | 赋值，右结合，语句级 |
+| 8 | `is`、`is not`、`not is` | 运行时类型判断 |
+| 9 | `<` `<=` `>` `>=` | |
+| 10 | `==` `!=` | |
+| 11 | `&` | 按位与 |
+| 12 | `^` | 按位异或 |
+| 13 | `\|` | 按位或 |
+| 14 | `&&`、`and` | 短路 |
+| 15 | `\|\|`、`or` | 短路 |
+| 16 | `a..b` | 范围，供 `for` 与切片使用 |
+| 17 | `=`、`+=`、`-=`、`*=`、`/=`、`%=` | 赋值，右结合，语句级 |
 
-`&&` 与 `||` 会短路：当结果已确定时不再计算右操作数。
+`&&` 与 `||` 会短路：当结果已确定时不再计算右操作数。`and` 与 `or` 分别与 `&&`、`||`
+处于同一层级，`not` 是与 `!` 同层的前缀一元运算符。
+
+类型判断比关系与相等运算符、位运算符以及 `and`/`or` 绑定得**更紧**，比移位、算术、类型转换
+与一元运算符更**松**。因此：
+
+* `a and b is Int` 解析为 `a and (b is Int)`；
+* `1 + 2 is Int` 解析为 `(1 + 2) is Int`；
+* `a is Int == true` 解析为 `(a is Int) == true`。
+
+要把整个判断作为布尔值取反，请写 `not (x is Int)`（或使用否定类型判断形式 `x is not Int` /
+`x not is Int`）。`match` 中的范围模式写法与范围表达式相同，但为闭区间；见第 8 节。
 
 ### 4.2 算术
 
@@ -372,7 +393,18 @@ let shifted = 1 << 4           // 16
 let complement = ~0            // -1
 ```
 
-按位运算符要求 `Int`。移位次数会被掩码到 `0..63`。`&&`、`||`、`!` 要求 `Bool`。
+按位运算符要求 `Int`。移位次数会被掩码到 `0..63`。`&&`、`||`、`!` 以及单词形式
+`and`、`or`、`not` 要求 `Bool`。
+
+```larkin
+let both = true and false            // 同 `&&`
+let either = false or true           // 同 `||`
+let neither = not (true and true)    // 同 `!`
+let still_ok = true && not false     // 符号形式与单词形式可以混用
+```
+
+`and` 与 `or` 和 `&&`/`||` 一样短路；`not` 是前缀一元运算符。`is not` 与 `not is` 是
+类型判断形式（第 17 节），不是对判断结果取布尔非——后者请写 `not (value is Int)`。
 
 ### 4.5 类型转换
 
@@ -381,9 +413,13 @@ let f = 3 as Float
 let n = 3.9 as Int              // 3，向零截断
 let c = 66 as Char              // 'B'
 let code = 'B' as Int           // 66
+let maybe = value as? Int       // Int? —— 运行时判断，不匹配时为 nil
 ```
 
-完整转换表见 [type-system.md](type-system.md#4-casts)。非法的转换是 **E3022**。
+（这里的 `value` 是一个 `Any` 值；完整示例见第 18 节。）
+
+完整转换表见 [type-system.md](type-system.md#4-casts)。非法的转换是 **E3022**。安全转换
+`as?` 是运行时类型判断，不做数值转换，见第 18 节。
 
 ### 4.6 可选类型与解包
 
@@ -401,10 +437,12 @@ let xs = [1, 2, 3]
 let pair = (1, "one")
 let first = xs[0]
 let second = pair.1             // 元组按下标访问
+println(str(pair.0))            // 1
 ```
 
-元组用 `.0`、`.1`……（常量下标）访问。数组/元组/字符串的索引越界在运行时报 **R0002**。
-切片见 [brackets.md](brackets.md)。
+元组用 `.0`、`.1`……（v0.2.3 的常量数字字段）访问。下标超出元组元数是 **E3029**；元组上的
+非数字字段、或结构体上的数字字段是 **E2009**。数组/元组/字符串的索引越界在运行时报
+**R0002**。切片见 [brackets.md](brackets.md)。解构绑定见第 19 节。
 
 ### 4.8 函数值
 
@@ -435,6 +473,8 @@ let empty: [Int] = []
 * 给不可变绑定赋值是 **E2005**；多余的 `mut` 是 **W0004**。
 * `match` 内部的模式绑定始终不可变；`mut` 只用于 `let` 绑定的局部变量。
 * 重新声明一个可见名字会遮蔽它，并产生 **W0005**。
+* `let` 也可以**解构**元组与结构体——`let (a, b) = pair`、`let Point { x, y } = p`——
+  而 `let mut` 让解构出的绑定可赋值。见第 19 节。
 
 ## 6. 控制流
 
@@ -505,6 +545,17 @@ fn main() -> Void {
 `for` 使用的范围是半开区间：`0..5` 产生 `0,1,2,3,4`。内部范围类型只能作为 `for` 的
 可迭代对象。循环变量是循环体局部的不可变绑定。
 
+循环头部也可以用元组或结构体模式**解构**每个元素；绑定不可变，作用域为循环体（v0.2.3）：
+
+```larkin
+fn main() -> Void {
+    let pairs = [(1, "one"), (2, "two")]
+    for (n, s) in pairs {
+        println(str(n) + " " + s)
+    }
+}
+```
+
 ### 6.5 `break` 与 `continue`
 
 ```larkin
@@ -535,6 +586,31 @@ fn sign(n: Int) -> Int {
 
 从 `Void` 函数返回值是类型错误；非 `Void` 函数存在不返回值的路径是 **E3026**；返回类型
 不符是 **E3015**；在函数之外 `return` 是 **E2008**。
+
+### 6.7 `do ... while`、`do ... until` 与 `guard`
+
+v0.2.3 增加两种后测试循环（先执行一次循环体再判断条件）以及 `guard` 语句（其 `else` 块
+必须退出作用域）：
+
+```larkin
+fn main() -> Void {
+    let mut n = 0
+    do {
+        n = n + 1
+    } until n == 2
+    println(str(n))        // 2
+
+    guard n == 2 else {
+        return
+    }
+    println("ok")
+}
+```
+
+`do { ... } while cond` 在 `cond` 为真时继续循环；`do { ... } until cond` 在 `cond` 为假时
+继续循环。`guard cond else { ... }` 在 `cond` 为假时执行 `else` 块；该块必须以 `return`、
+`raise`、`break`、`continue` 结束，或以每个分支都会退出的 `if`/`match` 结束（**E2019**）。
+完整说明见第 14、15 节。
 
 ## 7. 声明
 
@@ -712,6 +788,8 @@ match 规则：
 * 范围模式是**闭区间**（`1..9` 包含 9），而切片范围是**半开区间**（`a[1..3]` 不含 3）。
   这种不对称是刻意的：语言规范的示例要求 `1..9` 匹配 9，而切片遵循通用的半开约定。
 * 范围模式的两端都可以为负（`-9..-1`）；负数字面量模式用前导 `-` 书写。
+* 元组模式与通配符与解构绑定共用；像 `Point { x, y }` 这样的结构体模式可作为
+  `let`/`mut`/`for` 的解构目标（第 19 节），不能出现在 `match` 分支中。
 
 ## 9. 内建函数
 
@@ -729,13 +807,17 @@ match 规则：
 | `int(value: Float \| Char \| Int)` | `Int` | 数值转换 |
 | `float(value: Int \| Float)` | `Float` | 数值转换 |
 
-没有参数访问、文件 I/O、网络，也没有其他标准库；Larkin 程序做的是计算与打印。
+除这些内建函数外没有宏或特殊形式；库功能位于标准模块（`std::io`、`std::os`、`std::sys`、
+`std::json`、`std::base64`、`std::ast`、`std::network`、`std::crawler`、`std::py`、
+`std::time`、`std::random`、`std::path`、`std::hash`、`std::isyu`、`std::thread`），
+文档见 [stdlib.md](stdlib.md)。程序参数可通过 `fn main(argv: [Str])` 与
+`std::sys::args()` 获取。
 
 ## 10. 编译期模型
 
 * 顶层声明与顺序无关（两遍解析）。
-* 一个程序只有一个入口模块（`entry` 指定的文件），它必须定义
-  `fn main() -> Void`（**E2016**）。
+* 一个程序只有一个入口模块（`entry` 指定的文件），它必须定义 `main`：`fn main() -> Void`
+  或 `fn main(argv: [Str]) -> Void`（**E2016**）。
 * 模块见 [modules.md](modules.md)。
 * 泛型实例化见 [generics.md](generics.md)。
 * 类型检查在代码生成之前运行；有错误的程序不会被执行。
@@ -744,20 +826,19 @@ match 规则：
 
 以下内容**不属于** Larkin，要么被拒绝，要么根本不存在，大多会报 **E3027**：
 
-* 借用检查、生命周期、所有权标注 —— **E4xxx 为未来的借用检查器保留，当前未实现**；
-* 前缀 `&` 与 `*`（引用/解引用运算符）；
+* 借用检查、生命周期、所有权标注 —— **E4xxx 为未来的借用检查器保留，当前未实现**。
+  自 v0.2 起存在受管理指针（`&x`、`*p`、`&T`），但没有借用检查器或生命周期系统；
 * lambda、闭包与匿名函数；
-* 特质约束（`[T: Show]`）与 `where` 子句；
-* 动态特质对象（`dyn Trait`），以及一般意义上的特质对象；
+* 特质约束（`[T: Show]`）与 `where` 子句，以及把泛型函数当作值使用（**E3027**）；
+* 动态特质对象（`dyn Trait`），以及一般意义上的特质对象（把特质当作类型会报 **E3020**）；
 * 按参数类型重载方法/函数；
 * 默认参数、具名参数或可变参数函数；
-* 异常（`try`/`catch`、`throw`）；
-* 字符串插值、宏、`async`/`await`、线程；
+* 字符串插值、`async`/`await`；
 * 自定义运算符、隐式转换；
 * 在函数内部声明模块（一个文件就是一个模块）。
 
-这些限制的原因见 [faq.md](faq.md)。较新版本增加了 `input`（上表）与可选的
-`std::py` Python 桥接，见 [v0.2.2](v0.2.2.md)。
+`try`/`except`/`finally`/`raise`/`with`（v0.2）、class 与 `Long`、宏与 `std::thread`
+已经实现，**不在**这份清单中。当前权威的未实现清单见 [faq.md](faq.md)。
 
 
 ## 12. 模块级绑定与 `lazy`
@@ -789,3 +870,518 @@ lazy import heavy::module
 
 v0.1 的 VM 采用提前编译：因此“惰性函数体”和“惰性模块加载”的**可观察语义**（全局初始化
 与副作用）复用同一套一次性初始化机制，但代码本身仍在编译期生成。
+
+## 13. 单词运算符：`and`、`or`、`not`
+
+v0.2.3 增加了三个符号运算符的单词写法：
+
+| 单词 | 符号 | 含义 |
+|---|---|---|
+| `and` | `&&` | 短路逻辑与 |
+| `or` | `\|\|` | 短路逻辑或 |
+| `not` | `!` | 前缀逻辑非 |
+
+`and` 与 `or` 的优先级与 `&&`/`||` 完全相同（第 4.1 节），短路行为也相同。`not` 是要求
+`Bool` 的前缀一元运算符。
+
+```larkin
+fn is_even(n: Int) -> Bool {
+    n % 2 == 0
+}
+
+fn main() -> Void {
+    let n = 4
+    if n > 0 and is_even(n) {
+        println("positive even")
+    }
+    let zero_or_negative = n <= 0 or n == 0
+    println(str(zero_or_negative))
+    if not (n < 0) {
+        println("not negative")
+    }
+}
+```
+
+```text
+positive even
+false
+not negative
+```
+
+单词形式是保留关键字；把 `and`、`or`、`not` 用作标识符的程序必须改名（**E1015**）。`not`
+还参与否定类型判断 `x is not T` 与 `x not is T`（第 17 节）；要把整个判断作为布尔值取反，
+请写 `not (x is T)`。`repeat` 仍然是普通标识符，不是关键字。
+
+## 14. `do ... while` 与 `do ... until`
+
+```text
+do { body } while cond      # cond 为真时重复
+do { body } until cond      # cond 为假时重复
+```
+
+循环体先执行一次，再判断条件，因此循环至少运行一次。`while cond` 在 `cond` 为 `true` 时
+继续；`until cond` 在 `cond` 为 `false` 时继续，条件变为 `true` 时停止。条件必须是 `Bool`
+（**E3004**）。
+
+```larkin
+fn main() -> Void {
+    let mut n = 0
+    do {
+        n = n + 1
+    } while n < 3
+    println(str(n))          // 3
+
+    let mut k = 0
+    do {
+        k = k + 1
+    } until k == 2
+    println(str(k))          // 2
+}
+```
+
+* `continue` 跳到条件判断处，而不是循环体开头；`break` 正常离开循环。
+* 每轮迭代结束后都会判断条件，包括由 `continue` 结束的迭代。
+* `while`/`until` 子句可以写在结束 `}` 的下一行。
+* 循环是 `Void` 类型的表达式，通常作为语句使用。
+* 与 `if`、`while` 一样，条件解析时没有结构体字面量歧义，因此 `do { ... } while flags[0]`
+  可以安全书写。
+* `do` 循环不为条件引入新作用域：循环之前声明的 `n` 在循环体与条件中都可见。
+
+```larkin
+fn main() -> Void {
+    let mut i = 0
+    let mut total = 0
+    do {
+        i = i + 1
+        if i == 2 {
+            continue
+        }
+        total = total + i
+    } while i < 4
+    println(str(total))      // 1 + 3 + 4
+}
+```
+
+```text
+8
+```
+
+## 15. `guard`
+
+```text
+guard cond else { ... }
+```
+
+`guard` 是语句。它求值 `cond`：条件为 `true` 时什么也不做，继续执行下一条语句；条件为
+`false` 时执行 `else` 块。`cond` 必须是 `Bool`（**E3004**），且 `else` 是必需的。
+
+`else` 块必须**退出作用域**，当它的最后一个条目是以下之一时才算合法：
+
+* `return`、`raise`、`break` 或 `continue`；
+* 带 `else` 且两个分支都会退出的 `if`；
+* 没有守卫且每个分支都会退出的 `match`；
+* 最后一个条目会退出的块。
+
+能继续执行到下一条语句的块会以 **E2019**（`guard` else block must exit）拒绝。循环内的
+`guard` 可以在 `else` 块中使用 `break` 或 `continue`。
+
+```larkin
+fn describe(n: Int) -> Str {
+    guard n >= 0 else {
+        return "negative"
+    }
+    if n == 0 { "zero" } else { "positive" }
+}
+
+fn main() -> Void {
+    let mut i = 0
+    while true {
+        i = i + 1
+        guard i < 3 else {
+            break
+        }
+        println(str(i))
+    }
+}
+```
+
+所有分支都会退出的 `else` 块同样合法：
+
+```larkin
+fn check(n: Int) -> Int {
+    guard n > 0 else {
+        if n == 0 {
+            return 0
+        } else {
+            return -1
+        }
+    }
+    n * 10
+}
+```
+
+`guard` 不能作为表达式使用，也不能替代产出值的 `if`；它是提前退出检查。
+
+## 16. `defer`
+
+```text
+defer { ... }            # 块形式
+defer expr               # 单表达式形式
+```
+
+`defer` 登记在离开外层块时执行的清理工作。它是语句，不产生值。
+
+块退出时——执行到末尾，或通过 `return`、`raise`、`break`、`continue` 离开——被延迟的主体
+会执行。同一个块中的多个 `defer` 按**后进先出**顺序执行：最后登记的最先运行。
+
+```larkin
+fn process(ok: Bool) -> Int {
+    defer { println("cleanup") }
+    if not ok {
+        return 1
+    }
+    println("done")
+    0
+}
+
+fn main() -> Void {
+    defer { println("first registered") }
+    defer { println("second registered") }
+    println(str(process(true)))
+}
+```
+
+```text
+done
+cleanup
+0
+second registered
+first registered
+```
+
+规则：
+
+* 主体在**退出时**运行，而不是在 `defer` 语句处运行。它可以读取书写 `defer` 时在作用域内
+  的绑定（参数与更早的局部变量）；在它之后引入的绑定对它不可见。
+* 被延迟的清理工作在控制流真正到达调用方/下一条语句之前运行；`defer` 主体不会改变块或
+  函数的结果。
+* `defer` 主体内的 `return`、`break`、`continue` 会以 **E2020**
+  （`defer body cannot use <keyword>`）拒绝；块内允许调用函数与 `raise`。
+* 循环体内的 `defer` 在每轮迭代离开循环体时运行，包括 `continue` 与 `break` 时。
+* `defer` 通过降级为嵌套的 `try`/`finally` 块实现，因此依赖 v0.2.3 关于 `finally` 在提前
+  退出时执行的保证（第 20 节）。
+
+```larkin
+fn main() -> Void {
+    for i in 0..3 {
+        defer { println("end " + str(i)) }
+        if i == 1 {
+            continue
+        }
+        println("body " + str(i))
+    }
+}
+```
+
+```text
+body 0
+end 0
+end 1
+body 2
+end 2
+```
+
+## 17. 运行时类型判断：`is`、`is not`、`not is`
+
+```larkin
+let b: Bool = value is Type
+let c: Bool = value is not Type
+let d: Bool = value not is Type       // 与 `value is not Type` 相同
+```
+
+`is` 在**运行时**用类型测试值并返回 `Bool`。`is not` 与 `not is` 是等价的否定形式。类型
+判断从不抛出错误，也不转换值。
+
+```larkin
+fn kind(value: Any) -> Str {
+    if value is Int {
+        "int"
+    } else if value is Str {
+        "str"
+    } else if value is not Float {
+        "not a float"
+    } else {
+        "float"
+    }
+}
+
+fn main() -> Void {
+    println(kind(1))
+    println(kind("hi"))
+    println(kind(1.5))
+    let value: Any = "text"
+    println(str(value is Str))
+    println(str(value not is Int))
+    println(str(not (value is Int)))
+}
+```
+
+```text
+int
+str
+float
+true
+true
+true
+```
+
+### 17.1 支持的目标
+
+| 目标 | `is` 匹配的内容 |
+|---|---|
+| `Any` | 任意值 |
+| `Int` | 任意整数运行时值——`Int`、`Char`、`Long` 共用一种整数表示，因此 `'a' is Int` 与 `1L is Int` 均为 `true` |
+| `Float`、`Bool`、`Str`、`Error` | 对应运行时类型的值 |
+| class `C` | `C` 的实例以及 `C` 的任意子类的实例 |
+| struct `S` | 结构体类型为 `S` 的值 |
+| enum `E` | 枚举类型为 `E` 的值 |
+| `[T]` | 所有元素都匹配 `T` 的数组；空数组匹配任意 `[T]` |
+| `(T1, T2, ...)` | 元数相同、各位置元素类型分别匹配的元组 |
+| `T?`（仅用于 `is`） | `nil`，或匹配 `T` 的值 |
+
+`Error` 匹配运行时错误值（`CustomError` 与内建错误）。
+
+### 17.2 不支持的目标与泛型擦除
+
+以下目标无法在运行时判断，会报 **E3028**：
+
+* `Char` 与 `Long`（它们共用整数表示；请改为测试 `Int`）；
+* `Void`；
+* 像 `T` 这样的泛型类型参数；
+* 像 `Int::Signed` 这样的子类别类型；
+* 函数类型或指针类型。
+
+被测类型中的泛型实参会被擦除：只比较基础 class、struct 或 enum 名。
+
+```larkin
+struct Box[T] {
+    value: T,
+}
+
+fn main() -> Void {
+    let b: Any = Box[Int] { value: 1 }
+    println(str(b is Box[Int]))
+    println(str(b is Box[Str]))
+}
+```
+
+```text
+true
+true
+```
+
+### 17.3 优先级
+
+`is`、`is not` 与 `not is` 比关系与相等运算符、位运算符以及 `&&`/`||`/`and`/`or` 绑定得
+更紧，比移位、算术、`as`/`as?` 与一元运算符更松（第 4.1 节）。在这些位置不需要给类型
+判断加括号：
+
+```larkin
+let ready = true
+let value: Any = 41
+let ok = ready and value is Int        // ready and (value is Int)
+let sum = 1 + 2 is Int                  // (1 + 2) is Int
+let same = value is Int == true         // (value is Int) == true
+if value is Int and not (value is Str) {
+    println("an integer")
+}
+```
+
+要把整个判断作为布尔值取反，请写 `not (value is Int)`；`value is not Int` 与
+`value not is Int` 是否定类型判断形式。
+
+## 18. 安全转换：`as?`
+
+```larkin
+let maybe: T? = expr as? T
+```
+
+`as?` 与 `is` 一样在运行时测试值，并返回 `T?`：匹配时得到该值，不匹配时得到 `nil`。它
+从不抛出错误，也不做数值或值转换。
+
+```larkin
+fn describe(value: Any) -> Str {
+    let n = value as? Int
+    match n {
+        nil => "not an integer",
+        v => "integer " + str(v),
+    }
+}
+
+fn main() -> Void {
+    println(describe(41))
+    println(describe("41"))
+    let value: Any = 1
+    println(str(value as? Float))    // nil：不做数值转换
+}
+```
+
+```text
+integer 41
+not an integer
+nil
+```
+
+* 支持的目标与 `is` 相同（第 17.1 节）。
+* 可选类型作为目标会被拒绝：`x as? Int?` 报 **E3028**。需要判断 `nil` 时请用带可选目标的
+  `is`。
+* 即使源值的静态类型已经是 `T`，结果类型仍是 `T?`；用 `!` 或 `match` 取出值。
+* `as?` **不是**数值转换：`1 as? Float` 得到 `nil`，因为运行时值是整数；这种情况请用
+  `as`。
+* 由于 `Int` 匹配所有整数运行时值，`('a' as? Int)` 得到 `97`；需要字符时请显式使用
+  `as Char`。
+* 泛型实参与 `is` 一样会被擦除：当 `b` 持有 `Box[Int]` 时，`b as? Box[Str]` 也会成功。
+
+## 19. 解构绑定与元组字段访问
+
+### 19.1 `let` / `mut` 解构
+
+```larkin
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() -> Void {
+    let pair = (1, "one")
+    let (n, label) = pair
+    println(str(n) + " " + label)
+
+    let nested = ((1, 2), 3)
+    let ((a, b), c) = nested
+    println(str(a + b + c))
+
+    let p = Point { x: 3, y: 4 }
+    let Point { x, y } = p
+    println(str(x + y))
+
+    let Point { x: px, y: _ } = p
+    println(str(px))
+
+    let (first, _) = pair
+    println(str(first))
+}
+```
+
+```text
+1 one
+6
+7
+3
+1
+```
+
+文法：
+
+```text
+binding_target = IDENT | "_" | tuple_pattern | struct_pattern ;
+tuple_pattern  = "(" binding_target { "," binding_target } ")" ;
+struct_pattern = path "{" [ struct_field { "," struct_field } [ "," ] ] "}" ;
+struct_field   = IDENT [ ":" binding_target ] ;
+```
+
+* **元组模式**必须与元组的元数及元素类型一致，否则是 **E3024**；模式可以任意深度嵌套。
+* **结构体模式**写出结构体名，允许 `mod::Point` 这样的模块限定。`field` 以字段名绑定局部
+  变量；`field: target` 重命名或嵌套绑定；`field: _` 忽略该字段。模式写出的结构体与值的
+  类型不同是 **E3024**；未知字段是 **E2009**；重复字段是 **E2011**。
+* `_` 是通配符，不绑定任何名字。
+* 除非用 `let mut` 声明，否则绑定不可变：`let mut (a, b) = (1, 2)` 让两个绑定都可赋值。
+* 可选类型标注写在模式之后：`let (a, b): (Int, Str) = pair`。
+* 初始化表达式只求值一次；随后每个绑定取得对应的元素或字段。
+
+### 19.2 `for` 解构
+
+`for` 接受同样的元组与结构体模式；循环绑定不可变，作用域为循环体。
+
+```larkin
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+fn main() -> Void {
+    let pairs = [(1, "one"), (2, "two")]
+    for (n, s) in pairs {
+        println(str(n) + " " + s)
+    }
+    let points = [Point { x: 3, y: 4 }, Point { x: 5, y: 6 }]
+    for Point { x, y } in points {
+        println(str(x + y))
+    }
+}
+```
+
+```text
+1 one
+2 two
+7
+11
+```
+
+### 19.3 元组字段访问 `.N`
+
+元组元素用常量数字字段读取：`pair.0`、`pair.1`……。下标必须是 `0..arity-1` 范围内的
+字面量。
+
+```larkin
+fn main() -> Void {
+    let pair: (Int, Str) = (1, "one")
+    println(str(pair.0))
+    println(pair.1)
+    let nested = ((1, 2), 3)
+    println(str(nested.0.1))
+}
+```
+
+```text
+1
+one
+2
+```
+
+* 下标超出元组元数是 **E3029**。
+* 元组上的非数字字段、或结构体上的数字字段是 **E2009**。
+* 下标是编译期常量，不是运行时计算的表达式；位置动态时请使用 `match` 或解构。
+
+## 20. 提前退出时的 `finally`
+
+v0.2.3 修复了 `finally`：现在从 `try` 块退出的每种方式都会执行它，包括 `return`、`break`
+与 `continue`（此前只覆盖正常执行完毕和抛出错误）。`with` 块与 `defer` 使用同一套机制。
+
+```larkin
+fn pick(n: Int) -> Int {
+    try {
+        if n < 0 {
+            return -1
+        }
+        n * 2
+    } finally {
+        println("cleanup")
+    }
+}
+
+fn main() -> Void {
+    println(str(pick(5)))
+    println(str(pick(-1)))
+}
+```
+
+```text
+cleanup
+10
+cleanup
+-1
+```
+
+退出路径上每个外层 `try` 的 `finally` 块都会在控制转移之前执行。`return`、`break` 或
+`continue` 无法跳过 `finally` 块；这正是 `defer` 所依赖的保证（第 16 节）。

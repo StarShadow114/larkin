@@ -441,6 +441,30 @@ E2017:
     改用普通参数，或把函数移进 `impl` 块：
       fn total(p: Point) -> Int { p.x + p.y }
 
+E2019:
+  title: "`guard` 的 else 块必须退出"
+  explain: |
+    `guard` 语句在条件为假时执行 `else` 块，而 `else` 块必须离开当前作用域：它必须以
+    `return`、`raise`、`break` 或 `continue` 结束，或者以每个分支都会退出的
+    `if`/`match` 结束。能执行到下一条语句的 `else` 块会被拒绝，因为这样的 guard 既没有
+    跳过剩余语句，也没有退出作用域。
+  help: |
+    让 `else` 块的每条路径都退出，或者把检查改写成普通的 `if` 语句：
+      guard input != "" else {
+        return
+      }
+
+E2020:
+  title: "`defer` 块不能使用 `{keyword}`"
+  explain: |
+    `defer` 块在外层块离开时执行，此时该块的正常值或结果已经确定。用 `return`、
+    `break` 或 `continue` 从中跳出会覆盖这一控制流，因此这些语句在 `defer` 块内被拒绝；
+    在 `defer` 块内调用函数以及用 `raise` 抛出错误是允许的。
+  help: |
+    把控制转移语句移出 `defer` 块，块内只保留清理工作：
+      defer { println("cleanup") }
+      return 1
+
 E3001:
   title: "类型不匹配：期望 `{expected}`，实际为 `{found}`"
   explain: |
@@ -685,10 +709,11 @@ E3023:
 E3024:
   title: "模式类型不匹配：期望 `{expected}`，实际为 `{found}`"
   explain: |
-    该模式永远无法匹配主题的类型，例如用字符串字面量去匹配 `Int`。这样的分支属于
-    死代码。
+    该模式永远无法匹配主题的类型，例如用字符串字面量去匹配 `Int`。解构绑定也受此检查：
+    元组模式必须与元组的元数及元素类型一致，结构体模式必须写出主题的结构体。这样的模式
+    或分支属于死代码。
   help: |
-    匹配主题的类型，或更换主题：
+    匹配主题的类型，并让解构模式保持相同的形状：
       let n = 1
       let text = match n {
         1 => "一",
@@ -717,11 +742,41 @@ E3026:
 E3027:
   title: "不支持的特性"
   explain: |
-    该语法结构不属于已实现的 Larkin 子集。例如特质约束（`[T: Show]`）、lambda、
-    闭包、动态特质对象，以及前缀 `&`、`*` 这类引用/指针运算符都会被拒绝；E4xxx
-    错误码为未来的借用检查器保留，当前没有借用检查器。
+    该语法结构不属于已实现的 Larkin 子集。例如特质约束（`[T: Show]`）、lambda、闭包、
+    动态特质对象，以及把泛型函数当作值使用。E4xxx 错误码为未来的借用检查器保留，当前
+    没有借用检查器。
   help: |
-    用已支持的特性重写：普通泛型参数、通过 `impl` 的静态特质派发，以及具名函数。
+    用已支持的特性重写：普通泛型参数、通过 `impl` 的静态特质派发、具名函数，以及非泛型
+    的函数值。
+
+E3028:
+  title: "不支持对 `{type}` 做运行时类型判断"
+  explain: |
+    `is` 与 `as?` 在运行时把值的表示与类型进行比较，因此只支持虚拟机能够识别的类型：
+    `Any`、`Int`、`Float`、`Bool`、`Str`、`Error`、class（包括被测 class 的子类）、
+    struct、enum、元素类型可判断的数组与元组，以及仅用于 `is` 的 `T?`。`Char`、
+    `Long`、`Void`、泛型类型参数、子类别类型、函数类型与指针类型没有运行时判断；被测
+    类型中的泛型实参会被擦除，只比较基础 class、struct 或 enum 名。`as?` 还拒绝可选
+    类型作为目标。
+  help: |
+    改为判断受支持的类型，或显式转换该值：
+      let value: Any = 41
+      let n = value as? Int
+      let text = match n {
+        nil => "not an Int",
+        v => str(v),
+      }
+
+E3029:
+  title: "元组下标 `{index}` 超出 `{type}` 的范围"
+  explain: |
+    元组元素用数字字段访问，例如 `pair.0` 或 `pair.1`。下标必须是从 `0` 到元组元数减一
+    的常量；更大的下标在元组中不存在。
+  help: |
+    为元组类型使用合法的下标：
+      let pair: (Int, Str) = (1, "one")
+      println(str(pair.0))
+      println(pair.1)
 
 E5001:
   title: "找不到模块 `{module}`"

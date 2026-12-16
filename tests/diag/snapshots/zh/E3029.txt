@@ -1,0 +1,16 @@
+error[E3029]: 元组下标 `2` 超出 `(Int, Int)` 的范围
+  --> <file>:4:17
+  |
+4 |     println(str(pair.2))
+  |                 ^~~~~~
+  |
+  = explanation:
+    元组元素用数字字段访问，例如 `pair.0` 或 `pair.1`。下标必须是从 `0` 到元组元数减一
+    的常量；更大的下标在元组中不存在。
+  = help:
+    为元组类型使用合法的下标：
+      let pair: (Int, Str) = (1, "one")
+      println(str(pair.0))
+      println(pair.1)
+
+因 1 个错误而中止

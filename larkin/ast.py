@@ -22,14 +22,15 @@ __all__ = [
     "Program", "Module", "FnDecl", "Param", "StructDecl", "FieldDecl",
     "EnumDecl", "VariantDecl", "TraitDecl", "ImplDecl", "ImportDecl",
     "ImportName", "Attr", "Directive",
-    "Block", "LetStmt", "Assign", "WhileExpr", "ForExpr", "LoopExpr",
+    "Block", "LetStmt", "DestructureStmt", "Assign", "WhileExpr",
+    "DoWhileExpr", "ForExpr", "LoopExpr", "GuardStmt", "DeferStmt",
     "BreakExpr", "ContinueExpr", "ReturnExpr", "IfExpr", "MatchExpr",
     "MatchArm", "IntLit", "FloatLit", "BoolLit", "CharLit", "StrLit",
     "NilLit", "Var", "Path", "ArrayLit", "TupleLit", "StructLit",
     "FieldInit", "Call", "FieldAccess", "Index", "Slice", "Unary",
-    "Binary", "Cast", "Unwrap", "RangeExpr",
+    "Binary", "Cast", "TypeTest", "Unwrap", "RangeExpr",
     "WildcardPat", "BindingPat", "LitPat", "RangePat", "EnumPat",
-    "TuplePat", "NilPat",
+    "TuplePat", "NilPat", "StructPat", "StructPatField",
     "TypeName", "TypeArray", "TypeTuple", "TypeFn", "TypeOptional",
 ]
 
@@ -316,6 +317,23 @@ class LetStmt(Stmt):
 
 
 @dataclass
+class DestructureStmt(Stmt):
+    """``let (a, b) = pair`` / ``let Point { x, y } = p`` destructuring.
+
+    ``pattern`` is a tuple or struct pattern (``TuplePat``,
+    ``StructPat``, ``BindingPat`` or ``WildcardPat``); at code-generation
+    time the initializer is evaluated once and each binding receives the
+    corresponding element/field.
+    """
+
+    pattern: Pattern
+    type: TypeExpr | None
+    init: Expr | None
+    mutable: bool
+    span: Span
+
+
+@dataclass
 class Assign(Expr):
     """``target = value`` and compound assignments (``op`` is ``=`` or ``+=``…)."""
 
@@ -334,10 +352,42 @@ class WhileExpr(Expr):
 
 @dataclass
 class ForExpr(Expr):
-    """``for name in iterable { body }``."""
+    """``for name in iterable { body }`` (or a destructuring pattern)."""
 
     name: str
     iterable: Expr
+    body: Block
+    span: Span
+    pattern: Pattern | None = None
+
+
+@dataclass
+class DoWhileExpr(Expr):
+    """``do { body } while cond`` / ``do { body } until cond``.
+
+    The body runs once before the condition is tested.  ``until`` negates the
+    condition: the loop repeats while it is false.
+    """
+
+    body: Block
+    cond: Expr
+    until: bool
+    span: Span
+
+
+@dataclass
+class GuardStmt(Stmt):
+    """``guard cond else { ... }``: exit the scope when ``cond`` is false."""
+
+    cond: Expr
+    else_: Block
+    span: Span
+
+
+@dataclass
+class DeferStmt(Stmt):
+    """``defer { ... }`` / ``defer expr``: run at block exit (LIFO)."""
+
     body: Block
     span: Span
 
@@ -626,6 +676,17 @@ class Cast(Expr):
     value: Expr
     target: TypeExpr
     span: Span
+    safe: bool = False
+
+
+@dataclass
+class TypeTest(Expr):
+    """``value is Type`` / ``value is not Type`` / ``value not is Type``."""
+
+    value: Expr
+    target: TypeExpr
+    negated: bool
+    span: Span
 
 
 @dataclass
@@ -697,6 +758,28 @@ class TuplePat(Pattern):
 
 @dataclass
 class NilPat(Pattern):
+    span: Span
+
+
+@dataclass
+class StructPatField(Node):
+    """One ``field`` or ``field: pattern`` entry of a struct destructuring."""
+
+    name: str
+    pattern: Pattern
+    span: Span
+
+
+@dataclass
+class StructPat(Pattern):
+    """``Point { x, y }`` / ``mod::Point { x, y }`` destructuring.
+
+    ``type_name`` is the spelling written in the pattern; the checker resolves
+    the subject type's field layout and annotates each field's index.
+    """
+
+    type_name: str
+    fields: list[StructPatField]
     span: Span
 
 

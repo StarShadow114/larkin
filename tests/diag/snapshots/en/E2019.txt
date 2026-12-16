@@ -1,0 +1,24 @@
+error[E2019]: `guard` else block must exit
+  --> <file>:3:21
+  |
+3 |     guard true else {
+  |                     ^
+4 |         println("not exiting")
+  | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+5 |     }
+  | ^~~~~
+  |
+  = explanation:
+    A `guard` statement runs its `else` block when the condition is false, and the
+    `else` block must leave the current scope: it has to end in `return`, `raise`,
+    `break` or `continue`, or in an `if`/`match` whose every branch exits. An
+    `else` block that can fall through to the next statement is rejected, because
+    the guard would then neither skip the rest of the block nor exit it.
+  = help:
+    Make every path through the `else` block exit, or rewrite the check as an
+    ordinary `if` statement:
+      guard input != "" else {
+        return
+      }
+
+aborting due to 1 error(s)

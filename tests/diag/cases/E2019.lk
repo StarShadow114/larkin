@@ -1,0 +1,7 @@
+// E2019 guard else fall-through: the else block must leave the scope.
+fn main() -> Void {
+    guard true else {
+        println("not exiting")
+    }
+    println("after")
+}

@@ -1,5 +1,9 @@
 # Frequently Asked Questions
 
+This page describes Larkin **0.2.3**. For release-by-release changes see
+[What's new in v0.2.3](v0.2.3.md), [v0.2.2](v0.2.2.md), [v0.2.1](v0.2.1.md) and
+[v0.2](v0.2.md).
+
 ## 1. Why is Larkin implemented in Python?
 
 Because the project's hard constraints are **Python 3.12 and the standard library
@@ -45,15 +49,19 @@ disables colour.
 No. Larkin has **no borrow checker, no lifetimes and no ownership annotations**.
 The `E4xxx` error-code range is reserved for a future borrow checker and is
 **documented as not implemented**; no code currently emits an `E4xxx` diagnostic.
-Related constructs are rejected as unsupported (`E3027`):
 
-* prefix `&` and `*` (reference/dereference-like operators),
-* explicit lifetime syntax,
-* borrow annotations.
+What does exist is **managed pointers** (v0.2): `&x` takes the address of a local,
+global or field, `*p` reads and `*p = value` writes, and `&T` is a pointer type.
+The compiler boxes addressed storage and keeps it alive, so a dangling pointer
+cannot be produced from safe Larkin code (a dead pointer is `R0010`, reserved for
+a future raw-memory API; invalid memory-block access is `R0011`). This is memory
+safety by construction, **not** borrow checking: there are no borrow rules, no
+alias analysis and no lifetime errors.
 
 On the VM, values are ordinary Python objects: assignment copies the reference to
-a value, arrays and structs are mutable when the binding is mutable, and there is
-no aliasing analysis.
+a value, arrays and structs are mutable when the binding is mutable. What stays
+unsupported in this area is lifetime syntax, borrow annotations and raw
+pointers/manual memory management.
 
 ## 5. What is intentionally not implemented?
 
@@ -63,23 +71,38 @@ these work:
 | Feature | Status |
 |---|---|
 | borrow checker / lifetimes / ownership | **not implemented**; `E4xxx` reserved |
-| pointers / references (`&x`, `*p`) | not implemented; `E3027` |
+| raw pointers / manual memory management | not implemented; managed `&x` / `*p` pointers only |
 | lambdas, closures, anonymous functions | not implemented; `E3027` |
 | dynamic traits / trait objects (`dyn Trait`) | not implemented; static dispatch only; `E3020` |
 | trait bounds (`[T: Show]`) and `where` clauses | not implemented; `E3027` |
-| program arguments (`argv`) passed to `main` | not implemented; `run` has no argv channel |
-| exceptions (`try`/`catch`, `throw`) | not implemented |
-| macros, string interpolation, `async`/`await`, threads | not implemented |
+| generic function values | not implemented; `E3027` |
+| string interpolation | not implemented |
+| `async`/`await` | not implemented |
 | method/function overloading by type | not implemented |
 | default or named arguments | not implemented |
 | implicit numeric conversions | intentionally rejected; `E3002` |
 | multi-line flow YAML collections | not supported by the config parser; **E0611** |
 | machine-code native compilation | not implemented; `native` is a zipapp |
-| standard library beyond the listed builtins | not implemented |
 | modules inside functions, separate compilation of a single function | not implemented |
 
-Also note: `main` takes no parameters and returns `Void`; a program computes and
-prints, and that is the whole runtime surface.
+The following are **implemented** and must not be listed as limitations:
+
+* **v0.2** — `try`/`except`/`finally`/`raise`, `with`, classes and inheritance,
+  `Long`, `Error`/`CustomError`, `type` aliases and `newtype`, managed pointers
+  (`&x`, `*p`, `&T`), macros (`#![macro ...]` / `name!()`), program arguments via
+  `fn main(argv: [Str])` and `std::sys::args()`, and the standard library.
+* **v0.2.1** — `believe` blocks and the source-level debugger.
+* **v0.2.2** — `input`, the Larkin–Python bridge, LKO/Nestle/FlowerLarkin,
+  `std::time`/`random`/`path`/`hash`, the Python network backend, `.lks` scripts,
+  `std::isyu` and `std::thread`.
+* **v0.2.3** — word operators `and`/`or`/`not`, `do ... while`/`do ... until`,
+  `guard`, `defer`, runtime type tests `is`/`is not`/`not is`, safe casts `as?`,
+  tuple/struct destructuring, tuple field access `.N`, and `finally` running on
+  early exits.
+
+Also note: `main` takes no parameters or one `[Str]` parameter and returns
+`Void`; the standard library provides file I/O, networking, JSON, time,
+randomness and threads, so a program is not limited to computing and printing.
 
 ## 6. Why does `print('a')` print `97` instead of `a`?
 
@@ -203,6 +226,14 @@ consistent.
 | array | 数组 | growable mutable sequence `[T]` |
 | tuple | 元组 | fixed-size product `(A, B)` |
 | cast | 类型转换 | explicit `as` conversion |
+| safe cast (`as?`) | 安全转换 | runtime test returning `T?`; `nil` on mismatch |
+| type test (`is`) | 类型判断 | runtime check of a value against a type |
+| erasure | 擦除 | generic arguments are absent at run time; type tests compare the base name |
+| destructuring | 解构 | binding tuple elements or struct fields with a pattern in `let`/`mut`/`for` |
+| word operator | 单词运算符 | `and`, `or`, `not` as aliases for `&&`, `\|\|`, `!` |
+| post-tested loop | 后测试循环 | `do ... while` / `do ... until`: the body runs before the condition |
+| `guard` | 守卫语句 | early-exit check whose `else` block must leave the scope |
+| `defer` | 延迟清理 | block-scoped cleanup that runs on exit, in LIFO order |
 | mutability | 可变性 | whether a binding may be assigned |
 | incremental compilation | 增量编译 | reusing cached compilation units |
 | cache key | 缓存键 | the hash deciding whether a unit is cached |
@@ -238,3 +269,7 @@ consistent.
   `path/module/mod.lk`.
 * Legacy codes **E5001–E5004** (and E2013 for imports) are kept in the catalog
   but are superseded by **E0501–E0504** in the import pipeline.
+* **v0.2.3** adds the word operators, `do`/`until` loops, `guard`, `defer`,
+  `is`/`is not`/`not is`, `as?`, destructuring bindings, tuple field access and
+  early-exit `finally`; these are part of the current language, not experimental
+  extensions. See [v0.2.3](v0.2.3.md) for the full notes and limitations.

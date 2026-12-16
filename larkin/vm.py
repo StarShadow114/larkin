@@ -48,6 +48,8 @@ from .bytecode import (
     OP_CALL_METHOD,
     OP_CALL_VALUE,
     OP_CAST,
+    OP_SAFE_CAST,
+    OP_TYPE_IS,
     OP_CONST,
     OP_DIV,
     OP_DUP,
@@ -1548,6 +1550,67 @@ class VM:
                 return True
         return False
 
+    def _matches_type(self, value: Any, descriptor: Any) -> bool:
+        """Runtime type test used by ``is`` / ``as?`` (v0.2.3)."""
+        if not isinstance(descriptor, list) or not descriptor:
+            raise BytecodeError(f"invalid type descriptor {descriptor!r}")
+        kind = descriptor[0]
+        if kind == "any":
+            return True
+        if kind == "int":
+            # Int, Char and Long share the Python-int runtime representation.
+            return type(value) is int
+        if kind == "float":
+            return type(value) is float
+        if kind == "bool":
+            return type(value) is bool
+        if kind == "str":
+            return type(value) is str
+        if kind == "error":
+            return isinstance(value, ErrorVal)
+        if kind == "optional":
+            if value is NIL:
+                return True
+            inner = descriptor[1] if len(descriptor) > 1 else ["any"]
+            return self._matches_type(value, inner)
+        if kind == "array":
+            if type(value) is not list:
+                return False
+            inner = descriptor[1] if len(descriptor) > 1 else ["any"]
+            return all(self._matches_type(item, inner) for item in value)
+        if kind == "tuple":
+            if type(value) is not tuple:
+                return False
+            items = descriptor[1] if len(descriptor) > 1 else []
+            if len(value) != len(items):
+                return False
+            return all(
+                self._matches_type(item, desc)
+                for item, desc in zip(value, items)
+            )
+        if kind in ("class", "struct", "enum"):
+            target = descriptor[1] if len(descriptor) > 1 else ""
+            if not isinstance(target, str) or not target:
+                raise BytecodeError(f"invalid type descriptor {descriptor!r}")
+            if kind == "class":
+                if type(value) is not ClassVal:
+                    return False
+                current = value.type_name
+                seen: set[str] = set()
+                while current and current not in seen:
+                    if current == target:
+                        return True
+                    seen.add(current)
+                    layout = self.classes.get(current)
+                    if not layout:
+                        break
+                    current = layout.get("base") or ""
+                return False
+            if kind == "struct":
+                return type(value) is StructVal and value.type_name == target
+            return type(value) is EnumVal and value.type_name == target
+        raise BytecodeError(f"invalid type descriptor {descriptor!r}")
+
     def _execute(self, function: Function, args: list[Any]) -> Any:
         call_stack = [self._make_frame(function, args)]
         while True:
@@ -1764,6 +1827,17 @@ class VM:
                     stack.append(_shift(">>", left, right))
                 elif op == OP_CAST:
                     stack.append(_cast(instruction[1], self._pop(frame)))
+                elif op == OP_TYPE_IS:
+                    stack.append(
+                        self._matches_type(self._pop(frame), instruction[1])
+                    )
+                elif op == OP_SAFE_CAST:
+                    value = self._pop(frame)
+                    stack.append(
+                        value
+                        if self._matches_type(value, instruction[1])
+                        else NIL
+                    )
                 elif op == OP_UNWRAP:
                     value = self._pop(frame)
                     if value is NIL:
