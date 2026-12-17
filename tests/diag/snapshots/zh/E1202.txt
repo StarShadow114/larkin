@@ -1,0 +1,16 @@
+error[E1202]: 无法获取 `registry`：cannot fetch registry index: cannot read <project>/missing-registry/index.json: [Errno 2] No such file or directory: '<project>/missing-registry/index.json'
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_registry
+  | ^
+  |
+  = explanation:
+    lmm 无法从 `<project>/missing-registry` 取得该包。这包括 HTTP 与网络失败、`index.json` 无效或
+    无法读取、归档文件缺失，以及下载的 `.lm` 文件与索引条目的 SHA-256 不一致。失败
+    的包不会被安装。
+  = help:
+    检查注册表 URL 与网络连接后重试。若使用本地注册表，请确认目录中有有效的
+    `index.json` 以及被引用的 `.lm` 文件：
+      lmm install --registry file:///path/to/registry
+
+因 1 个错误而中止

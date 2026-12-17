@@ -1,0 +1,5 @@
+// @mode: check
+// @project.yml: name: pkg_cycle\nentry: src/main.lk\npackages:\n  a: "1.0.0"\nlmm:\n  registry: "{{PROJECT}}/registry"\n  timeout: 2
+// @setup: lmm-cycle
+fn main() -> Void {
+}

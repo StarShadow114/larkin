@@ -150,6 +150,12 @@
 | R0017 | runtime | 线程失败 | thread failed |
 | E0901 | error | macro expansion failed | 宏展开失败 |
 | E0910 | error | invalid inner attribute | 内部属性无效 |
+| E1201 | error | package or version not found | 找不到包或版本 |
+| E1202 | error | cannot fetch package or registry | 无法获取包或注册表 |
+| E1203 | error | invalid package archive | 无效的包归档 |
+| E1204 | error | conflicting package requirements | 包版本要求冲突 |
+| E1205 | error | circular package dependency | 循环包依赖 |
+| E1206 | error | cannot update package environment | 无法更新包环境 |
 
 ## 2. 词法错误（E0xxx）
 
@@ -1891,3 +1897,134 @@ lazy let table = compute_table()
 ```larkin
 #let ~:head_define::test = <True>
 ```
+
+## 11. 包管理器错误（E12xx）
+
+`E1201`–`E1206` 由 `lmm` 报告，也会在 `build`、`run`、`check`、`test`、`debug`、`lko`
+与 `nestle` 之前的自动安装阶段报告。包管理器的完整说明见 [lmm.md](lmm.md)。
+
+### E1201 · 找不到包或版本
+
+版本要求指定的包或版本不在注册表的 `index.json` 中：
+
+```yaml
+packages:
+  mathx: "9.9.9"      # 注册表只列出了 1.0.0
+```
+
+```bash
+lmm info mathx        # 查看可用版本
+```
+
+```yaml
+packages:
+  mathx: "1.0.0"      # 固定一个存在的版本
+```
+
+标题包含包名与所请求的版本要求（`找不到包 \`mathx\`（9.9.9）`），解释文本会给出被搜索的
+注册表。包名拼写错误也会产生同一个错误码；`lmm search` 会列出注册表提供的内容。
+
+### E1202 · 无法获取包或注册表
+
+无法获取、读取或信任注册表/归档：HTTP 或网络失败、`index.json` 无效、归档文件缺失，
+或者下载的 `.lm` 与索引条目的 SHA-256 不一致：
+
+```text
+$ lmm install --registry file:///tmp/does-not-exist
+error[E1202]: Cannot fetch `mathx`: cannot fetch registry index: ...
+```
+
+```bash
+lmm install --registry file:///tmp/larkin-registry
+```
+
+标题包含包名与原因；解释文本会给出源注册表。本地注册表目录必须包含 `index.json` 以及
+它引用的 `packages/<name>/<name>-<version>.lm` 文件。使用 GitHub 注册表时请检查 URL 与
+网络连接。失败的包不会被安装。
+
+### E1203 · 无法使用包（无效归档或发布冲突）
+
+该包无法使用。这包括无效的归档与清单——文件损坏或不是 ZIP、清单缺失或格式错误、名称/
+版本/格式非法、存在不安全条目（如 `..` 或绝对路径）、归档中有意外条目，或者依赖不是
+精确版本或 `*`/`latest`（例如清单中出现 `{path: ...}` 或 `{git: ...}` 源码依赖）——无法
+打包的包项目（没有 `src/*.lk`、`dependencies:` 含路径/git 条目、输出不可写），以及
+**发布冲突**：该版本已存在于注册表中且不允许覆盖：
+
+```text
+$ lmm pack ../broken-package
+error[E1203]: Cannot use package `../broken-package`: ... unsafe entry ...
+```
+
+```bash
+lmm pack path/to/mathx -o mathx-1.0.0.lm
+```
+
+发布已存在的版本会用同一个错误码报告，原因即发布冲突：
+
+```text
+$ lmm publish path/to/mathx
+error[E1203]: Cannot use package `.../mathx-1.0.0.lm`: mathx@1.0.0 is already published in this registry (use --force to overwrite)
+```
+
+请在 `project.yml` 中提升版本号后重新打包/发布，或对本地注册表用 `--force` 覆盖已有版本：
+
+```bash
+lmm publish path/to/mathx --force    # 覆盖已存在的版本（本地注册表）
+```
+
+请从干净的包源码树用 `lmm pack` 重新打包；允许的布局与清单字段见 [lmm.md](lmm.md) 第 5 节。
+
+### E1204 · 包版本要求冲突
+
+两个包之间，或项目与某个包之间，对同一个依赖要求了不同的版本，且没有单一版本能同时满足
+双方。例如项目固定 `mathx 1.0.0`，而 `textkit 2.0.0` 声明依赖 `mathx 2.0.0`：
+
+```yaml
+packages:
+  mathx: "1.0.0"
+  textkit: "2.0.0"    # textkit 2.0.0 要求 mathx 2.0.0
+```
+
+```yaml
+packages:
+  mathx: "2.0.0"      # 同时满足两个依赖方
+  textkit: "2.0.0"
+```
+
+版本要求无法合并：lmm 只解析精确版本与 `*`/`latest`，因此会报告冲突，并给出包名、版本
+要求与已选版本。
+
+### E1205 · 循环包依赖
+
+包之间形成依赖环，因此不存在安装顺序。例如 `mathx 1.0.0` 依赖 `textkit 2.0.0`，而
+`textkit 2.0.0` 又依赖 `mathx 1.0.0`：
+
+```text
+$ lmm install
+error[E1205]: Circular package dependency: mathx 1.0.0 -> textkit 2.0.0 -> mathx 1.0.0
+```
+
+去掉一条依赖边，重新打包并重新发布：
+
+```bash
+lmm pack path/to/textkit -o textkit-2.0.1.lm    # 去掉它对 mathx 的依赖之后
+```
+
+链中显示闭合该环的依赖路径；在安装任何内容之前就会拒绝该环。
+
+### E1206 · 无法更新包环境
+
+`lmm` 无法更新 `.larkin-venv` 或其状态：环境目录或文件无法创建、写入或删除，锁文件无法
+写入，下载/归档路径无法保存，或者等待环境锁超时：
+
+```text
+$ lmm install
+error[E1206]: Cannot update `/path/to/project/.larkin-venv/lock`: timed out waiting for the environment lock after 20s
+```
+
+```bash
+lmm install --venv /tmp/larkin-venv     # 可写的环境目录
+```
+
+标题包含路径与原因。确认该路径可写且不是只读的；若没有其他 `lmm` 进程在运行，可删除过期锁
+后重试。安装失败绝不会改动项目自身的文件。

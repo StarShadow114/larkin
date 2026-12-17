@@ -12,7 +12,7 @@
 
 ```yaml
 name: my-project
-version: 0.2.4-Snapshot1
+version: 0.2.4-Snapshot2
 authors: []
 description: ""
 lang: en
@@ -24,6 +24,11 @@ compiler:
   warnings_as_errors: false
   target: vm
 dependencies: {}
+packages: {}
+lmm:
+  registry: https://raw.githubusercontent.com/StarShadow114/larkin-packages/main
+  venv: .larkin-venv
+  timeout: 20
 incremental:
   enabled: true
   cache_dir: .larkin-cache
@@ -53,13 +58,15 @@ test:
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `name` | 字符串 | 目录名 | 项目名，供 `new` 与默认 `output` 使用。 |
-| `version` | 字符串 | `"0.2.4-Snapshot1"` | 自由格式的版本号，记录在生成的产物中。 |
+| `version` | 字符串 | `"0.2.4-Snapshot2"` | 自由格式的版本号，记录在生成的产物中。 |
 | `authors` | 字符串序列 | `[]` | 仅元数据；没有作者时可省略。 |
 | `description` | 字符串 | `""` | 仅元数据。 |
 | `lang` | `en` 或 `zh` | `en` | 诊断语言，`--lang` 可覆盖；其他值是 **E0603**。 |
 | `entry` | 路径（字符串） | `src/main.lk` | 根模块，必须存在（**E0604**）。可以是 `.lks` 脚本，此时无需 `main`，从上到下执行。 |
 | `output` | 路径（字符串） | `build/<name>` | 输出文件路径，必须能作为文件使用（**E0605**）。 |
 | `dependencies` | 映射 | `{}` | 外部源码依赖，见下文；没有依赖时可省略。 |
+| `packages` | 映射 | `{}` | 由 `lmm` 安装的第三方注册表包；见 [lmm.md](lmm.md)。 |
+| `lmm` | 映射 | 见表格 | 包管理器设置（注册表、环境目录、超时）。 |
 | `compiler` | 映射 | 见表格 | 代码生成选项。 |
 | `incremental` | 映射 | 见表格 | 缓存行为。 |
 | `format` | 映射 | 见表格 | 格式化器选项。 |
@@ -79,10 +86,12 @@ test:
 | `optimization` | 整数 | `2` | `0`–`3`；计入缓存键。v0.1 的 VM 后端不做字节码级优化，因此该级别暂不影响生成结果 | 越界 **E0603** |
 | `debug_info` | 布尔 | `true` | `true`、`false`；为 `false` 时字节码行号表清零，运行期堆栈位置回退为 `1:1` | 非布尔 **E0602** |
 | `warnings_as_errors` | 布尔 | `false` | `true`、`false` | **E0602** |
-| `target` | 字符串 | `vm` | `vm`、`native` | 其他值 **E0603** |
+| `target` | 字符串 | `vm` | `vm`、`native`、`elf` | 其他值 **E0603** |
 
 `target: vm` 产由虚拟机运行的字节码包。`target: native` 产自包含的可执行 Python
-zipapp，其中嵌入虚拟机与字节码；它不是机器码，运行时需要 Python 3.12+。见
+zipapp，其中嵌入虚拟机与字节码；它不是机器码，运行时需要 Python 3.12+。
+`target: elf` 产携带同样 zipapp 负载的真实 ELF 启动器；构建时需要 `cc`/`gcc`，生成的
+可执行文件仍会执行系统 `python3`（运行的是虚拟机上的字节码，而不是机器码）。见
 [cli.md](cli.md) 与 [faq.md](faq.md)。
 
 命令行上的 `--target` 与 `--release` 是本次调用的覆盖项，不会改写 `project.yml`。
@@ -153,7 +162,9 @@ nestle:
 每次调用也可以覆盖规则，例如 `larkin nestle . --no-strip-debug` 得到可调试
 构建。Nestle 是威慑层，不是安全保护；见 [v0.2.2](v0.2.2.md)。
 
-## 8. `dependencies`
+## 8. 源码依赖与包
+
+### 8.1 源码依赖
 
 依赖是**源码依赖**：解析为包含自身源码树的目录，其模块可以被导入。
 
@@ -177,6 +188,50 @@ dependencies:
 依赖条目格式错误（没有来源、同时有 `git` 与 `path`、或 git 依赖缺少 `tag`）会以
 **E0603** 报告，并给出出错键的点分路径。拉取/解压后的目录布局与普通项目相同：包含
 `project.yml` 与源码树。
+
+源码依赖（`dependencies:`）与注册表包（`packages:`）是两套独立机制，同一个名字不能同时
+出现在两处（**E0603**）。准备用 `lmm pack` 发布的包项目完全不能声明 `dependencies:`
+（**E1203**，请改用 `packages:`）。
+
+### 8.2 第三方包（`packages`）
+
+`packages:` 声明由 `lmm` 从注册表安装的包；完整指南见 [lmm.md](lmm.md)。
+
+```yaml
+packages:
+  mathx: "1.0.0"
+  textkit: {version: "2.0.0", registry: "file:///path/to/registry"}
+```
+
+| 写法 | 含义 |
+|---|---|
+| `mathx: "1.0.0"` | 要求精确版本 `1.0.0`。 |
+| `mathx: "*"` 或 `mathx: latest` | 要求在安装时注册表中列出的最高版本。 |
+| `mathx: {version: "1.0.0", registry: "URL"}` | 要求从包级注册表获取 `1.0.0`；`version` 可省略（`*`）。 |
+
+规则与诊断：
+
+* 包名必须匹配 `[a-z][a-z0-9_]*`；非法包名是 **E0603**。
+* 版本要求是精确版本、`*` 或 `latest`；非字符串要求是 **E0602**，其他字符串是
+  **E0603**。
+* 包级映射只接受 `version` 与 `registry`；`registry` 为空或非字符串分别是 **E0603** /
+  **E0602**，未知键是 **W0601** 警告。
+* 同一个名字同时出现在 `packages` 与 `dependencies` 中是 **E0603**。
+* 已声明的包会在 `build`、`run`、`check`、`test`、`debug`、`lko` 与 `nestle` 之前
+  （以及 LSP 项目索引中）自动安装到环境目录；缺失或无效的包会产生 **E1201–E1206**
+  （见 [lmm.md](lmm.md) 第 12 节）。
+
+### 8.3 包管理器设置（`lmm`）
+
+| 字段 | 类型 | 默认值 | 含义 | 错误 |
+|---|---|---|---|---|
+| `registry` | 字符串（URL 或目录） | `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main` | 用于查找与下载包的注册表。 | **E0602** 非字符串；**E0603** 为空 |
+| `venv` | 路径（字符串） | `.larkin-venv` | 项目环境目录；相对项目根，也可为绝对路径。 | **E0602** 非字符串；**E0603** 为空 |
+| `timeout` | 数值（秒） | `20` | 网络与环境锁超时；必须为正数。 | **E0602** 非数值；**E0603** `<= 0` |
+
+`lmm` 下的未知键是 **W0601** 警告。注册表与环境也可以在每次调用时用 `--registry` /
+`--venv`，以及环境变量 `LMM_REGISTRY`、`LMM_VENV` 与 `LMM_TIMEOUT` 覆盖（命令行优先，
+其次环境变量，其次 `project.yml`，最后默认值）；见 [lmm.md](lmm.md) 第 3.3 节。
 
 ## 9. YAML 子集规则
 
@@ -227,6 +282,7 @@ entry: src/main.lk
 | E0605 | error | `output` 不能作为文件路径使用。 |
 | E0611 | error | YAML 无法解析（报告行/列/路径）。 |
 | W0601 | warning | 未知字段，被忽略。 |
+| E1201–E1206 | error | 来自 `lmm` 与自动安装的包管理器错误；见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。 |
 
 它们与其他诊断的渲染方式相同，见 [diagnostics.md](diagnostics.md)。
 

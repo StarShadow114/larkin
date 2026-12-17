@@ -1,0 +1,42 @@
+/// Classes across module boundaries: qualified constructors, imported bases,
+/// virtual dispatch, `super` and classes in package modules.
+import lib::animal
+
+import { Animal } from lib::animal
+
+import mathx::shapes as shapes
+
+import *from mathx::shapes
+
+class Cat(Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+        self.energy = 90
+    }
+
+    fn speak(self) -> Str { return "meow" }
+}
+
+fn main() -> Void {
+    let a: Animal = animal::Animal("cat")
+    let d = animal::Dog("rex")
+    let c: Animal = Cat("tom")
+
+    println(a.describe())
+    println(d.describe())
+    println(str(d.energy))
+    println(c.speak())
+    println(c.describe())
+    println(str(c is Cat))
+    println(str(c is Animal))
+
+    let square = shapes::Shape("square", 4)
+    let triangle = Shape("triangle", 3)
+    println(square.describe())
+    println(triangle.describe())
+
+    let zoo: [Animal] = [animal::Animal("ant"), Cat("kit"), animal::Dog("pup")]
+    for pet in zoo {
+        println(pet.speak())
+    }
+}

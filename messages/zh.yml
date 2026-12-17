@@ -1347,6 +1347,75 @@ E0910:
   help: |
     可使用 `allow`、`deny`、`warn`、`cfg`、`entry` 或 `macro`。
 
+E1201:
+  title: "找不到包 `{name}`（{requirement}）"
+  explain: |
+    所配置注册表 `{registry}` 的 `index.json` 中没有这个包，或没有所请求的版本。
+    可能是包名拼写错误、该版本从未发布，或者项目指向的注册表并不是托管该包的那个。
+  help: |
+    先检查包名与可用版本，再在 `project.yml` 中固定一个已存在的版本：
+      lmm search mathx
+      lmm info mathx
+      # packages:
+      #   mathx: "1.0.0"
+
+E1202:
+  title: "无法获取 `{name}`：{reason}"
+  explain: |
+    lmm 无法从 `{source}` 取得该包。这包括 HTTP 与网络失败、`index.json` 无效或
+    无法读取、归档文件缺失，以及下载的 `.lm` 文件与索引条目的 SHA-256 不一致。失败
+    的包不会被安装。
+  help: |
+    检查注册表 URL 与网络连接后重试。若使用本地注册表，请确认目录中有有效的
+    `index.json` 以及被引用的 `.lm` 文件：
+      lmm install --registry file:///path/to/registry
+
+E1203:
+  title: "无法使用包 `{path}`：{reason}"
+  explain: |
+    该包无法使用。这包括归档或清单无效（ZIP 损坏或不是 ZIP、`larkin-package.json`
+    缺失或格式错误、包名/版本/格式不符合规则、归档条目不安全，或依赖不是精确版本或
+    `*`/`latest`）、包项目无法打包，以及发布冲突：该版本已存在于注册表中且不允许
+    覆盖。
+  help: |
+    从干净的包源码树用 `lmm pack` 重新打包。若该版本已经发布，请在 `project.yml` 中
+    提升版本号后重新打包；对本地注册表可使用 `--force` 覆盖已有版本：
+      lmm pack path/to/package -o dist/pkg.lm
+      lmm publish path/to/package --force
+
+E1204:
+  title: "包 `{name}` 的版本要求冲突：需要 `{requirement}`，已选 `{selected}`"
+  explain: |
+    两个包之间，或项目与某个包之间，对同一个依赖要求了不同的版本，且没有任何一个
+    版本能同时满足双方。lmm 只解析精确版本与 `*`/`latest`；它会报告冲突，而不是
+    默默选择其中一方。
+  help: |
+    调整版本要求，让所有依赖方要求同一个精确版本，或把其中一方放宽为 `*`：
+      packages:
+        mathx: "1.0.0"
+        textkit: "2.0.0"
+
+E1205:
+  title: "循环包依赖：{chain}"
+  explain: |
+    包之间形成了依赖环，因此没有任何一个包可以先安装。链中列出了闭合该环的依赖
+    路径（例如 `mathx 1.0.0 -> textkit 2.0.0 -> mathx 1.0.0`）。该环在安装任何
+    内容之前就会被拒绝。
+  help: |
+    去掉一条依赖边来打破环，或把共用代码移入双方都依赖的第三个包：
+      packages:
+        mathx: "1.0.0"
+
+E1206:
+  title: "无法更新 `{path}`：{reason}"
+  explain: |
+    lmm 无法更新项目的包环境：`.larkin-venv` 目录或其文件无法创建、写入或删除，
+    状态文件或锁文件无法写入，或等待环境锁超时。项目自身的文件不会被改动。
+  help: |
+    确认该路径可写且不是只读的；若没有其他 lmm 进程在运行，可删除过期锁；或者把
+    包环境指向可写的位置：
+      lmm install --venv .larkin-venv
+
 labels:
   defined_here: "此处定义"
   declared_here: "此处声明"

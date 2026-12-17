@@ -11,6 +11,8 @@ from larkin.project import (
     CompilerOptions,
     FormatOptions,
     IncrementalOptions,
+    LmmOptions,
+    PackageSpec,
     TestOptions,
     default_config,
     find_project,
@@ -56,7 +58,7 @@ class ProjectConfigTests(unittest.TestCase):
         self.assertEqual(config.root, self.root)
         self.assertIsNone(config.config_path)
         self.assertEqual(config.name, "demo")
-        self.assertEqual(config.version, "0.2.4-Snapshot1")
+        self.assertEqual(config.version, "0.2.4-Snapshot2")
         self.assertEqual(config.authors, [])
         self.assertEqual(config.description, "")
         self.assertEqual(config.lang, "en")
@@ -69,6 +71,8 @@ class ProjectConfigTests(unittest.TestCase):
             ),
         )
         self.assertEqual(config.dependencies, {})
+        self.assertEqual(config.packages, {})
+        self.assertEqual(config.lmm, LmmOptions())
         self.assertEqual(
             config.incremental,
             IncrementalOptions(
@@ -88,7 +92,7 @@ class ProjectConfigTests(unittest.TestCase):
         config, bag = self._load()
         self.assertEqual(bag.diagnostics, [])
         self.assertEqual(config.name, "demo")
-        self.assertEqual(config.version, "0.2.4-Snapshot1")
+        self.assertEqual(config.version, "0.2.4-Snapshot2")
         self.assertEqual(config.entry, self.root / "src" / "main.lk")
         self.assertEqual(config.output, self.root / "build" / "demo")
         self.assertEqual(config.config_path, self.root / "project.yml")
@@ -381,6 +385,104 @@ class ProjectConfigTests(unittest.TestCase):
         config, bag = self._load()
         self.assertEqual(bag.diagnostics, [])
         self.assertEqual(config.dependencies["remote"].tag, "v2.0.0")
+
+    # -- packages / lmm ------------------------------------------------
+    def test_packages_string_and_mapping_forms(self) -> None:
+        self._config(
+            "packages:\n"
+            '  mathx: "1.0.0"\n'
+            "  textkit: {version: 2.1.0, registry: 'file:///tmp/registry'}\n"
+            "  latest: {}\n"
+            "lmm:\n"
+            "  registry: /tmp/local-registry\n"
+            "  venv: .venv-larkin\n"
+            "  timeout: 12.5\n"
+        )
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(bag.errors, [])
+        self.assertEqual(config.packages["mathx"], PackageSpec("mathx", "1.0.0"))
+        self.assertEqual(
+            config.packages["textkit"],
+            PackageSpec("textkit", "2.1.0", "file:///tmp/registry"),
+        )
+        self.assertEqual(config.packages["latest"].version, "*")
+        self.assertIsNone(config.packages["latest"].registry)
+        self.assertEqual(config.lmm.registry, "/tmp/local-registry")
+        self.assertEqual(config.lmm.venv, ".venv-larkin")
+        self.assertEqual(config.lmm.timeout, 12.5)
+
+    def test_lmm_defaults(self) -> None:
+        self._config("name: demo\n")
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(bag.errors, [])
+        self.assertEqual(
+            config.lmm.registry,
+            "https://raw.githubusercontent.com/StarShadow114/larkin-packages/main",
+        )
+        self.assertEqual(config.lmm.venv, ".larkin-venv")
+        self.assertEqual(config.lmm.timeout, 20.0)
+
+    def test_packages_validation_errors(self) -> None:
+        self._config(
+            "dependencies:\n"
+            "  dup:\n"
+            "    path: libs/x\n"
+            "packages:\n"
+            "  Bad-Name: '1.0.0'\n"
+            "  dup: '1.0.0'\n"
+            "  empty: ''\n"
+            "  typed: {version: 2}\n"
+            "  registry: {version: '1.0.0', registry: ''}\n"
+            "  wrong: [1, 2]\n"
+            "lmm:\n"
+            "  registry: ''\n"
+            "  venv: ''\n"
+            "  timeout: 0\n"
+        )
+        (self.root / "libs" / "x").mkdir(parents=True)
+        self._entry()
+        config, bag = self._load()
+        errors = self._by_code(bag, "E0603")
+        paths = {error.args["path"] for error in errors}
+        self.assertIn("packages.Bad-Name", paths)
+        self.assertIn("packages.dup", paths)
+        self.assertIn("packages.empty", paths)
+        self.assertIn("packages.registry.registry", paths)
+        self.assertIn("lmm.registry", paths)
+        self.assertIn("lmm.venv", paths)
+        self.assertIn("lmm.timeout", paths)
+        type_errors = self._by_code(bag, "E0602")
+        type_paths = {error.args["path"] for error in type_errors}
+        self.assertIn("packages.typed.version", type_paths)
+        self.assertIn("packages.wrong", type_paths)
+        self.assertEqual(config.lmm.timeout, 20.0)
+        self.assertEqual(config.packages["wrong"] if "wrong" in config.packages else None, None)
+
+    def test_packages_unknown_keys_warn(self) -> None:
+        self._config(
+            "packages:\n"
+            "  ok: {version: '1.0.0', extra: true}\n"
+            "lmm:\n"
+            "  unknown: 1\n"
+        )
+        self._entry()
+        _config, bag = self._load()
+        warnings = self._by_code(bag, "W0601")
+        paths = {warning.args["path"] for warning in warnings}
+        self.assertIn("packages.ok.extra", paths)
+        self.assertIn("lmm.unknown", paths)
+
+    def test_write_default_project_includes_lmm_and_gitignore(self) -> None:
+        new_root = self.base / "newpkg"
+        write_default_project(new_root)
+        self.assertIn(".larkin-venv/", (new_root / ".gitignore").read_text())
+        bag = DiagnosticBag()
+        config = load_project(new_root, bag)
+        self.assertEqual(bag.errors, [])
+        self.assertEqual(config.packages, {})
+        self.assertEqual(config.lmm, LmmOptions())
 
     # -- discovery -----------------------------------------------------
     def test_find_project_walks_up(self) -> None:

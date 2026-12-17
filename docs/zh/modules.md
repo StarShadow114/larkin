@@ -80,8 +80,9 @@ export fn abs(n: Int) -> Int {
 fn private_helper() -> Int { 0 }   // 在本文件之外不可见
 ```
 
-`export` 适用于函数、结构体、枚举与特质。未导出的条目对其模块私有：从其他模块导入或引用
-它们是 **E5007**（私有导入）或 **E2013**（私有条目）。
+`export` 适用于函数、结构体、枚举、特质与**类**。未导出的条目对其模块私有：从其他模块
+导入或引用它们是 **E5007**（私有导入）或 **E2013**（私有条目）。类可以导出、导入、构造、
+作为类型使用，并跨模块继承——见第 10 节。
 
 ## 3. 解析与诊断
 
@@ -220,9 +221,10 @@ import * from lib::strings           // 绑定所有导出名
 from util::math import abs as abs2   // 绑定 `abs2`
 ```
 
-导入先相对于导入文件所在目录解析，再查找项目根目录（含 `project.yml` 的目录），最后
-是声明依赖的根目录。`path::to::module` 对应 `path/to/module.lk`；若该文件不存在，
-则对应 `path/to/module/mod.lk`。
+导入先相对于导入文件所在目录解析，再查找源根、项目根（含 `project.yml` 的目录），最后是
+额外根（测试目录与内置 `stdlib/`）。若路径第一段是已安装的包或已声明 `dependencies:`
+条目的名字，则在该包/依赖根内解析（见第 11 节）。`path::to::module` 对应
+`path/to/module.lk`；若该文件不存在，则对应 `path/to/module/mod.lk`。
 
 导入错误包括：**E0501**（循环导入，打印完整链）、**E0502**（找不到模块）、
 **E0503**（名字不存在或未导出）、**E0504**（两个导入绑定同一本地名，用 `as`
@@ -233,3 +235,111 @@ from util::math import abs as abs2   // 绑定 `abs2`
 模块可以带一个同名的 `.lki`（Larkin Include）文件；任意 `.lk` 文件也可以在开头写
 `#let` 头定义。两者都在词法分析之前收集，详见
 [project-config.md](project-config.md#11-header-definitions-let)。
+
+## 10. 类的导出与导入
+
+类遵循与函数、类型相同的导出规则：只有声明为 `export class` 的类才对其他模块可见。五种
+导入形式都会绑定类，类名可用于类型标注、参数、返回值、构造调用与基类列表。由包模块导出的
+类（例如 `mathx::Shape`）遵循同样的规则。
+
+```larkin
+// lib.lk
+export class Animal {
+    let name: Str
+
+    fn init(name: Str) -> Void {
+        self.name = name
+    }
+
+    fn speak(self) -> Str { "..." }
+}
+
+export class Dog(Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+    }
+
+    fn speak(self) -> Str { "woof" }
+}
+```
+
+```larkin
+// main.lk
+import lib
+
+class Cat(lib::Animal) {
+    fn init(name: Str) -> Void {
+        super.init(name)
+    }
+
+    fn speak(self) -> Str { self.name + ": meow" }
+}
+
+fn describe(animal: lib::Animal) -> Str {
+    animal.speak()
+}
+
+fn main() -> Void {
+    let dog = lib::Dog("rex")
+    let cat = Cat("tom")
+    println(dog.speak())          // woof
+    println(describe(dog))        // woof：通过基类型进行虚派发
+    println(describe(cat))        // tom: meow：通过 `self` 访问继承字段 `name`
+    let plain = lib::Animal("a")
+    println(describe(plain))      // ...
+}
+```
+
+类的导入形式：
+
+```larkin
+import lib                                 // lib::Animal(...)、lib::Dog(...)
+import lib as l                            // l::Animal(...)、l::Dog(...)
+import { Animal, Dog } from lib            // Animal(...)、Dog(...)
+from lib import Animal                     // Animal(...)
+import lib::Animal                         // 直接绑定类 `Animal`
+import * from lib                          // 绑定所有导出的类与条目
+```
+
+* **构造**：直接调用类——`lib::Animal("a")`、`l::Animal("a")`，或具名导入后的
+  `Animal("a")`。`init` 函数就是构造函数。
+* **类型**：在标注、参数类型与返回类型中使用限定名（`lib::Animal`）或导入名。
+* **继承**：本地类可以继承导入的类，写成具名导入后的 `class Cat(Animal)`，或带限定名的
+  `class Cat(lib::Animal)`。`super.init(...)` 与 `super.method(...)` 调用基类实现；子类
+  中可通过 `self` 访问继承字段。
+* **虚派发**：子类覆盖方法后，通过基类型引用调用（`let a: lib::Animal = dog;
+  a.speak()`）会执行子类实现。
+* **限制**：泛型类、多继承与特质对象仍不支持；类用 `impl Trait for Class` 实现特质，
+  与单模块内相同。
+
+## 11. 包与包命名空间
+
+由 [`lmm`](lmm.md) 安装的第三方包以**包名**作为模块路径第一段导入。包 `<pkg>` 暴露：
+
+| 包内文件 | 模块路径 |
+|---|---|
+| `src/mod.lk` | `<pkg>`（包根模块） |
+| `src/foo.lk` | `<pkg>::foo` |
+| `src/foo/bar.lk` | `<pkg>::foo::bar` |
+| `src/foo/mod.lk` | `<pkg>::foo` |
+
+五种导入形式都适用于包，类也可以像本地类一样被导入与继承（第 10 节）：
+
+```larkin
+import mathx                              // mathx::abs(...)
+import mathx as m                         // m::twice(...)
+import mathx::text                        // text::shout(...)
+import { Shape, Circle } from mathx::shapes
+import * from mathx::shapes               // Shape、Circle
+from mathx::shapes import Circle          // Circle
+```
+
+包**内部**的导入使用完整包路径；例如 `mathx/src/text.lk` 以 `import mathx` 访问包根
+模块。
+
+解析顺序：若导入路径第一段是已安装包或已声明 `dependencies:` 条目的名字，则剩余路径在该
+根内查找；否则依次在导入文件所在目录、源根、项目根以及额外根（测试目录与内置 `stdlib/`）
+中查找。已声明的包会在模块发现之前安装到 `.larkin-venv/`，因此缺失的包会报 `E12xx`
+包管理器诊断，而不是级联出 `E0502` 导入错误。`.larkin-venv/` 不属于项目源码树：LSP 的
+目录扫描会跳过它，`larkin fmt` 会跳过它，`larkin new` 会把 `.larkin-venv/` 写入
+`.gitignore`。包格式、注册表与命令见 [lmm.md](lmm.md)。

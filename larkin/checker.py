@@ -816,6 +816,7 @@ class Checker:
         exported.extend(interface.structs)
         exported.extend(interface.enums)
         exported.extend(interface.traits)
+        exported.extend(getattr(interface, "classes", {}))
         for name in dict.fromkeys(exported):
             imported = self._member_of(interface, name, decl.span)
             if imported is None:
@@ -1182,16 +1183,26 @@ class Checker:
         base_sig: ClassSig | None = None
         if decl.base is not None:
             base_type = self._resolve_type(decl.base, {})
-            if isinstance(base_type, NamedType) and base_type.name in self.class_sigs:
-                base = base_type.name
-                base_sig = self.class_sigs[base]
-            elif isinstance(base_type, NamedType):
-                # The base may be declared later in the same module.
-                base_decl = self.classes.get(short_name(base_type.name))
-                if base_decl is not None:
-                    self._sign_class(base_decl)
-                    base_sig = self.class_sigs.get(base_type.name)
+            if isinstance(base_type, NamedType):
+                if base_type.name in self.class_sigs:
                     base = base_type.name
+                    base_sig = self.class_sigs[base]
+                else:
+                    base_decl: ast.ClassDecl | None = None
+                    if module_of(base_type.name) == self.module_path:
+                        base_decl = self.classes.get(short_name(base_type.name))
+                    if base_decl is not None:
+                        # The base may be declared later in the same module.
+                        self._sign_class(base_decl)
+                        base_sig = self.class_sigs.get(base_type.name)
+                        if base_sig is not None:
+                            base = base_type.name
+                    else:
+                        # The base may live in an imported module.
+                        dep_sig = self._dep_class_sig(base_type.name)
+                        if dep_sig is not None:
+                            base_sig = dep_sig
+                            base = base_type.name
             if base is None:
                 self.bag.add("E2003", decl.span, name=decl.name)
         inherited_fields: list[tuple[str, Type]] = list(
@@ -2129,7 +2140,7 @@ class Checker:
                     pass
                 elif body_type == VOID:
                     self.bag.add("E3026", decl.body.span, expected=type_to_str(ret))
-                elif not is_assignable(ret, body_type):
+                elif not self._is_assignable(ret, body_type):
                     self.bag.add(
                         "E3015",
                         decl.body.span,
@@ -2573,7 +2584,7 @@ class Checker:
                     else element_expected
                 ),
             )
-            if not is_assignable(element_type, actual):
+            if not self._is_assignable(element_type, actual):
                 self.bag.add(
                     "E3001",
                     item.span,
@@ -2709,6 +2720,11 @@ class Checker:
             return self._annotate(
                 node, NamedType(enum_qualified, tuple(enum_args))
             )
+        if len(segments) >= 2:
+            reference = self._lookup_type_ref(segments[-1], segments[:-1])
+            if reference is not None and reference.kind == "class":
+                self.bag.add("E3007", node.span, found=reference.qualified)
+                return self._annotate(node, ErrorType())
         self.bag.add("E2002", node.span, name="::".join(segments))
         return self._annotate(node, ErrorType())
 
@@ -2891,7 +2907,7 @@ class Checker:
     def _construct_class(
         self,
         node: ast.Call,
-        callee: ast.Var,
+        callee: ast.Node,
         reference: _TypeRef,
     ) -> Type:
         class_sig = self.class_sigs.get(reference.qualified) or self._dep_class_sig(
@@ -2899,6 +2915,15 @@ class Checker:
         )
         if class_sig is None:
             callee.type = ErrorType()
+            for argument in node.args:
+                self._check_expr(argument)
+            node.call_kind = "construct"
+            node.class_name = reference.qualified
+            node.target_name = ""
+            node.mono_args = []
+            node.mono_key = None
+            node.is_method_call = False
+            node.receiver_type = None
             return self._annotate(node, ErrorType())
         init = class_sig.method_map().get("init")
         if init is not None:
@@ -2908,6 +2933,11 @@ class Checker:
                 node.class_name = class_sig.name
                 node.init_target = ""
                 node.class_fields = list(class_sig.field_names)
+                node.target_name = ""
+                node.mono_args = []
+                node.mono_key = None
+                node.is_method_call = False
+                node.receiver_type = None
                 callee.binding_kind = "class"
                 callee.type = NamedType(class_sig.name)
                 return self._annotate(node, NamedType(class_sig.name))
@@ -2920,6 +2950,11 @@ class Checker:
         node.call_kind = "construct"
         node.class_name = class_sig.name
         node.class_fields = list(class_sig.field_names)
+        node.target_name = ""
+        node.mono_args = []
+        node.mono_key = None
+        node.is_method_call = False
+        node.receiver_type = None
         node.init_target = str(init.receiver_type.name) + "::init" if init is not None and isinstance(init.receiver_type, NamedType) else ""
         if init is not None and not node.init_target:
             node.init_target = f"{class_sig.name}::init"
@@ -2951,6 +2986,10 @@ class Checker:
             return self._enum_construction(
                 node, callee, enum_sig, enum_qualified, variant, expected
             )
+        if len(segments) >= 2:
+            reference = self._lookup_type_ref(segments[-1], segments[:-1])
+            if reference is not None and reference.kind == "class":
+                return self._construct_class(node, callee, reference)
         self.bag.add("E2002", callee.span, name="::".join(segments))
         callee.type = ErrorType()
         for argument in node.args:
@@ -3156,7 +3195,7 @@ class Checker:
                 zip(variant.payload, node.args)
             ):
                 expected_type = substitute(payload_type, mapping)
-                if not is_assignable(expected_type, self._type_of(argument)):
+                if not self._is_assignable(expected_type, self._type_of(argument)):
                     self.bag.add(
                         "E3001",
                         argument.span,
@@ -3390,7 +3429,7 @@ class Checker:
             array_type = self._check_expr(node.args[0])
             element_type = self._check_expr(node.args[1])
             if isinstance(array_type, ArrayType):
-                if not is_assignable(array_type.elem, element_type):
+                if not self._is_assignable(array_type.elem, element_type):
                     self.bag.add(
                         "E3006",
                         node.args[1].span,
@@ -3995,7 +4034,8 @@ class Checker:
                 )
                 return BOOL
             if not (
-                is_assignable(left, right) or is_assignable(right, left)
+                self._is_assignable(left, right)
+                or self._is_assignable(right, left)
             ):
                 self.bag.add(
                     "E3001",
@@ -4096,11 +4136,70 @@ class Checker:
         self.bag.add("E3027", span, feature=f"operator `{op}`")
         return ErrorType()
 
+    def _class_base_chain(self, qualified: str) -> list[str]:
+        """Return ``[qualified, base, base-of-base, ...]`` for a class type."""
+        chain: list[str] = []
+        seen: set[str] = set()
+        current: str | None = qualified
+        while current and current not in seen:
+            seen.add(current)
+            chain.append(current)
+            signature = self.class_sigs.get(current) or self._dep_class_sig(
+                current
+            )
+            if signature is None:
+                break
+            current = signature.base
+        return chain
+
+    def _is_assignable(self, expected: Type, actual: Type) -> bool:
+        """Assignability including subclass-to-base class upcasting.
+
+        Everything ``typesys.is_assignable`` accepts is accepted, plus a value
+        of a class type may be used where any of its base classes is expected
+        (the conversion is an upcast, valid because class values are
+        references and layouts share the base prefix).
+        """
+        if is_assignable(expected, actual):
+            return True
+        if isinstance(expected, OptionalType):
+            if isinstance(actual, OptionalType):
+                return self._is_assignable(expected.inner, actual.inner)
+            return self._is_assignable(expected.inner, actual)
+        if isinstance(expected, ArrayType) and isinstance(actual, ArrayType):
+            return self._is_assignable(expected.elem, actual.elem)
+        if isinstance(expected, TupleType) and isinstance(actual, TupleType):
+            if len(expected.items) != len(actual.items):
+                return False
+            return all(
+                self._is_assignable(item, other)
+                for item, other in zip(expected.items, actual.items)
+            )
+        if isinstance(expected, FnType) and isinstance(actual, FnType):
+            if len(expected.params) != len(actual.params):
+                return False
+            if not all(
+                self._is_assignable(param, other)
+                for param, other in zip(expected.params, actual.params)
+            ):
+                return False
+            return self._is_assignable(expected.ret, actual.ret)
+        if isinstance(expected, NamedType) and isinstance(actual, NamedType):
+            if expected.name == actual.name:
+                if len(expected.args) != len(actual.args):
+                    return False
+                return all(
+                    self._is_assignable(arg, other)
+                    for arg, other in zip(expected.args, actual.args)
+                )
+            return expected.name in self._class_base_chain(actual.name)
+        return False
+
     def _assignable_or_subcategory_error(
         self, expected: Type, actual: Type, span: Span, code: str = "E3001"
     ) -> bool:
         """True when assignable; emits E0711 for subcategory conversions."""
-        if is_assignable(expected, actual):
+        if self._is_assignable(expected, actual):
             return True
         if isinstance(expected, SubType) or isinstance(actual, SubType):
             self.bag.add(
@@ -4410,9 +4509,9 @@ class Checker:
                 continue
             if result == type_:
                 continue
-            if is_assignable(result, type_):
+            if self._is_assignable(result, type_):
                 continue
-            if is_assignable(type_, result):
+            if self._is_assignable(type_, result):
                 result = type_
                 continue
             self.bag.add(
@@ -4789,7 +4888,7 @@ class Checker:
                     expected="Void",
                     found=type_to_str(value_type),
                 )
-        elif not is_assignable(context.ret, value_type):
+        elif not self._is_assignable(context.ret, value_type):
             self.bag.add(
                 "E3015",
                 node.value.span,
@@ -4814,6 +4913,9 @@ class Checker:
             if not getattr(decl, "exported", False):
                 private_names.append(name)
         for name, decl in self.traits.items():
+            if not getattr(decl, "exported", False):
+                private_names.append(name)
+        for name, decl in self.classes.items():
             if not getattr(decl, "exported", False):
                 private_names.append(name)
         interface.private_names = tuple(private_names)
@@ -4853,7 +4955,6 @@ class Checker:
                 interface.traits[name] = signature
         for name, decl in self.classes.items():
             if not getattr(decl, "exported", False):
-                private_names.append(name)
                 continue
             signature = self.class_sigs.get(qualify(self.module_path, name))
             if signature is not None:

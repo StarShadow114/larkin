@@ -9,8 +9,8 @@
 larkin <command> [arguments] [options]
 
 commands:
-  build [PATH] [--verbose] [--release] [--target vm|native]
-  run   [PATH]
+  build [PATH] [--verbose] [--release] [--target vm|native|elf]
+  run   [PATH] [--target vm|native|elf]
   check [PATH] [--verbose]
   fmt   [PATH] [--check] [--write]
   test  [PATH]
@@ -21,6 +21,8 @@ commands:
   lko   [PATH] [--output PATH] [--stdout]
   nestle [PATH] [--output PATH] [--key KEY]
   decompile [FILE] [--output PATH] [--asm]
+  lsp
+  lmm   <command> [arguments] [options]
 
   larkin --version
   larkin --help
@@ -39,16 +41,21 @@ commands:
 | `--color` | `auto`、`always`、`never` | 诊断的 ANSI 颜色策略。`auto` 为默认，仅在 TTY 上着色。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.4-Snapshot2`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
 E0603。
 
+当 `project.yml` 在 `packages:` 下声明第三方包时，`build`、`run`、`check`、`test`、
+`debug`、`lko` 与 `nestle` 会在编译前通过 `lmm` 确保这些包就绪：缺失或版本不符的包会
+自动下载安装，而已按所需版本与校验和安装好的包不需要网络。失败以 `E1201`–`E1206` 报告；
+见第 14 节与 [lmm.md](lmm.md)。
+
 ## 3. `larkin build`
 
 ```sh
-larkin build [PATH] [--verbose] [--release] [--target vm|native] [--emit-lko PATH]
+larkin build [PATH] [--verbose] [--release] [--target vm|native|elf] [--emit-lko PATH]
 ```
 
 编译项目，并写出 `project.yml` 中 `output` 指定的输出文件。
@@ -58,6 +65,9 @@ larkin build [PATH] [--verbose] [--release] [--target vm|native] [--emit-lko PAT
   shebang，可以直接运行。它**不是机器码**，目标机器仍需要 Python 3.12+。可执行文件会把
   项目的 `lang:` 烘焙进产物，使运行时错误消息使用相同语言；运行时 `LARKIN_LANG` 可覆盖
   它，`NO_COLOR` 可关闭 ANSI 颜色。
+* `--target elf`——真实的 ELF 启动器，内嵌同样的 zipapp 负载并执行系统 `python3`；构建
+  需要 `PATH` 上有 `cc`/`gcc`，运行需要 `python3`。它仍在虚拟机上运行字节码，**不是**
+  机器码。
 * `--release`——请求用于分发的优化构建。具体优化级别由编译器决定；发布产物不需要调试
   信息。
 * `--verbose`——每个编译单元打印一行，例如：
@@ -79,9 +89,12 @@ wrote build/hello
 ```sh
 larkin run [PATH]
 larkin run [PATH] [--lang en|zh]
+larkin run [PATH] [--target vm|native|elf]
 ```
 
-编译项目（复用增量缓存）并立即在虚拟机中执行。
+编译项目（复用增量缓存）并立即在虚拟机中执行。`--target` 与 `build` 一样接受 `vm`、
+`native` 或 `elf`。当 `PATH` 是 `.lko` 文件，或以 `LKO1` 魔数开头时，直接执行已经链接好的
+字节码而不重新编译（见第 10 节）。
 
 `main` 可以不接收参数，也可以接收一个 `[Str]` 参数。`--` 之后的内容会转发给该参数
 （也可通过 `std::sys::args()` 获取）：
@@ -236,3 +249,43 @@ cd demo
 ../larkin build --target native
 ./build/demo
 ```
+
+## 14. `larkin lmm` 与独立的 `lmm` 命令
+
+```sh
+larkin lmm <command> [arguments] [options]
+lmm <command> [arguments] [options]          # 若 PATH 上有 bin/lmm
+python3 -m larkin.lmm <command> [arguments]  # 直接运行模块
+```
+
+`larkin lmm ...` 把 `lmm` 之后的全部参数转交给 Larkin 模块管理器，它同时也是独立命令
+`lmm`（`bin/lmm`）。它也会响应放在命令之前的 `larkin` 的 `--lang` 与 `--color`。命令：
+
+| 命令 | 用途 |
+|---|---|
+| `install` | 让 `.larkin-venv` 与项目的 `packages:` 同步（安装、更新、清理）。 |
+| `add <name>[@version] [--registry URL]` | 在 `project.yml` 中添加或更新包并安装。 |
+| `remove <name>`（别名 `rm`、`uninstall`） | 从 `project.yml` 与环境移除包。 |
+| `list` | 列出已安装的包（仅本地，不访问网络）。 |
+| `search [query]` | 搜索注册表索引。 |
+| `info <name>[@version]` | 显示包的注册表信息。 |
+| `pack [path] [-o OUT]` | 从包项目构建确定性的 `.lm` 归档。 |
+| `publish [path] [--file PKG.lm] [--dry-run] [--force] [--token TOKEN] [--registry URL] [-m MESSAGE]` | 把包发布到注册表（GitHub PR 或本地目录）。 |
+
+全局选项：`--project/-C PATH`、`--registry URL`、`--venv PATH`、`--lang en|zh`、
+`--color auto|always|never`、`--json`、`--token TOKEN`、`--version`、`--help`。
+`--token` 或 `GITHUB_TOKEN` / `GH_TOKEN` 环境变量为 `publish` 提供 GitHub API 令牌。
+`lmm` 把诊断（`E1201`–`E1206`）输出到标准错误，成功退出 `0`、失败退出 `1`、用法错误
+退出 `2`。包格式、配置、注册表布局与自动安装见 [lmm.md](lmm.md)。
+
+## 15. `larkin lsp`
+
+```sh
+larkin lsp
+```
+
+在 stdin/stdout 上使用 LSP JSON-RPC（Content-Length 帧）运行语言服务器，供内置的
+LazyVim/Neovim 扩展等编辑器使用。它扫描项目目录与内置标准库，叠加打开的缓冲区，解析
+`.larkin-venv` 中已安装的声明包，并在打开/保存时按文件发布 `E…`/`W…` 诊断；它是常驻
+服务，在 stdin 关闭时退出。见 [v0.2.4.md](v0.2.4.md) 与
+[editors/lazyvim/README.md](../../editors/lazyvim/README.md)。

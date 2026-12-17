@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.2.4-Snapshot1
+version: 0.2.4-Snapshot2
 authors: []
 description: ""
 lang: en
@@ -27,6 +27,11 @@ compiler:
   warnings_as_errors: false
   target: vm
 dependencies: {}
+packages: {}
+lmm:
+  registry: https://raw.githubusercontent.com/StarShadow114/larkin-packages/main
+  venv: .larkin-venv
+  timeout: 20
 incremental:
   enabled: true
   cache_dir: .larkin-cache
@@ -57,13 +62,15 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.2.4-Snapshot1"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.4-Snapshot2"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
 | `entry` | path (string) | `src/main.lk` | The root module. Must exist (**E0604**). It may be a `.lks` script, which runs top-down without `main`. |
 | `output` | path (string) | `build/<name>` | Output file path. Must be usable as a file (**E0605**). |
 | `dependencies` | mapping | `{}` | External source dependencies, see below; omit the field when there are none. |
+| `packages` | mapping | `{}` | Third-party registry packages installed by `lmm`; see [lmm.md](lmm.md). |
+| `lmm` | mapping | see table | Package manager settings (registry, environment directory, timeout). |
 | `compiler` | mapping | see table | Code generation options. |
 | `incremental` | mapping | see table | Cache behaviour. |
 | `format` | mapping | see table | Formatter options. |
@@ -85,11 +92,14 @@ which reports the path, the rejected value and the expected set/range.
 | `optimization` | integer | `2` | `0`–`3`; recorded in the cache key. The v0.1 VM backend applies no bytecode-level optimisation, so the level does not change output yet | **E0603** outside the range |
 | `debug_info` | boolean | `true` | `true`, `false`; when `false` bytecode line tables are zeroed and runtime stack traces fall back to `1:1` | **E0602** for non-boolean |
 | `warnings_as_errors` | boolean | `false` | `true`, `false` | **E0602** |
-| `target` | string | `vm` | `vm`, `native` | **E0603** for any other value |
+| `target` | string | `vm` | `vm`, `native`, `elf` | **E0603** for any other value |
 
 `target: vm` produces a bytecode bundle run by the virtual machine. `target:
 native` produces a self-contained executable Python zipapp that embeds the VM and
-the bytecode; it is not machine code and needs Python 3.12+ at run time. See
+the bytecode; it is not machine code and needs Python 3.12+ at run time.
+`target: elf` produces a real ELF launcher with the same zipapp payload
+embedded; building it needs `cc`/`gcc`, and the resulting executable still execs
+the system `python3` (it runs bytecode on the VM, not machine code). See
 [cli.md](cli.md) and [faq.md](faq.md).
 
 `--target` and `--release` on the command line are per-invocation overrides; they
@@ -164,7 +174,9 @@ The same rules can be overridden per invocation, for example
 `larkin nestle . --no-strip-debug` for a debuggable build. Nestle is a
 deterrence layer, not security; see [v0.2.2](v0.2.2.md).
 
-## 8. `dependencies`
+## 8. Source dependencies and packages
+
+### 8.1 Source dependencies
 
 Dependencies are source dependencies: they are resolved to directories containing
 their own source tree, and their modules can be imported.
@@ -190,6 +202,56 @@ A malformed dependency entry (no source, both `git` and `path`, or a missing
 `tag` for a git dependency) is reported as **E0603** with the dotted path to the
 offending key. The fetched/extracted directory layout is the same as a normal
 project: a `project.yml` plus a source tree.
+
+Source dependencies (`dependencies:`) and registry packages (`packages:`) are
+separate mechanisms and a name may not appear in both (**E0603**). A package
+project that is going to be published with `lmm pack` cannot declare
+`dependencies:` at all (**E1203**, use `packages:` instead).
+
+### 8.2 Third-party packages (`packages`)
+
+`packages:` declares packages installed from a registry by `lmm`; the full guide
+is [lmm.md](lmm.md).
+
+```yaml
+packages:
+  mathx: "1.0.0"
+  textkit: {version: "2.0.0", registry: "file:///path/to/registry"}
+```
+
+| Form | Meaning |
+|---|---|
+| `mathx: "1.0.0"` | Require the exact version `1.0.0`. |
+| `mathx: "*"` or `mathx: latest` | Require the highest version listed in the registry at install time. |
+| `mathx: {version: "1.0.0", registry: "URL"}` | Require `1.0.0` from a per-package registry; `version` may be omitted (`*`). |
+
+Rules and diagnostics:
+
+* A package name must match `[a-z][a-z0-9_]*`; a bad name is **E0603**.
+* A requirement is an exact version, `*` or `latest`; a non-string requirement is
+  **E0602**, any other requirement string is **E0603**.
+* The per-package mapping accepts only `version` and `registry`; an empty or
+  non-string `registry` is **E0603** / **E0602**, and unknown keys are **W0601**
+  warnings.
+* A name declared in both `packages` and `dependencies` is **E0603**.
+* Declared packages are installed automatically before `build`, `run`, `check`,
+  `test`, `debug`, `lko` and `nestle` (and by the LSP project index) into the
+  environment directory; missing or invalid packages produce **E1201–E1206**
+  (see [lmm.md](lmm.md#12-error-codes)).
+
+### 8.3 Package manager settings (`lmm`)
+
+| Field | Type | Default | Meaning | Errors |
+|---|---|---|---|---|
+| `registry` | string (URL or directory) | `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main` | Registry used to look up and download packages. | **E0602** non-string; **E0603** empty |
+| `venv` | path (string) | `.larkin-venv` | Project environment directory, relative to the project root unless absolute. | **E0602** non-string; **E0603** empty |
+| `timeout` | number (seconds) | `20` | Network and environment-lock timeout; must be positive. | **E0602** non-number; **E0603** `<= 0` |
+
+Unknown keys under `lmm` are **W0601** warnings. The registry and environment can
+also be overridden per invocation with `--registry` / `--venv` and environment
+variables `LMM_REGISTRY`, `LMM_VENV` and `LMM_TIMEOUT` (CLI first, then
+environment, then `project.yml`, then defaults); see
+[lmm.md](lmm.md#33-precedence-of-registry-and-environment-settings).
 
 ## 9. YAML subset rules
 
@@ -242,6 +304,7 @@ Everything else falls back to a default. This is the smallest configuration
 | E0605 | error | `output` cannot be used as a file path. |
 | E0611 | error | YAML cannot be parsed (line/column/path reported). |
 | W0601 | warning | Unknown field; ignored. |
+| E1201–E1206 | error | Package manager errors from `lmm` and automatic installation; see [lmm.md](lmm.md) and [error-codes.md](error-codes.md). |
 
 All of them are rendered like any other diagnostic; see
 [diagnostics.md](diagnostics.md).

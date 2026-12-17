@@ -1,0 +1,15 @@
+error[E1206]: 无法更新 `<project>/blocked`：cannot create environment directory ([Errno 17] File exists: '<project>/blocked')
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_venv
+  | ^
+  |
+  = explanation:
+    lmm 无法更新项目的包环境：`.larkin-venv` 目录或其文件无法创建、写入或删除，
+    状态文件或锁文件无法写入，或等待环境锁超时。项目自身的文件不会被改动。
+  = help:
+    确认该路径可写且不是只读的；若没有其他 lmm 进程在运行，可删除过期锁；或者把
+    包环境指向可写的位置：
+      lmm install --venv .larkin-venv
+
+因 1 个错误而中止

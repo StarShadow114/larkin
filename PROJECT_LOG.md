@@ -310,3 +310,106 @@ Hover and definition remain file-local (cross-module navigation is not
 implemented). `path`/`git` dependencies are not scanned into the LSP module
 table. Projects exceeding the scan budget and `.lks` scripts fall back to the
 open/current-file-plus-imports scope.
+
+## Phase 4 — v0.2.4-Snapshot2: libraries and modules (LMM, packages, class exports)
+
+Snapshot on `develop`; the last formal release remains v0.2.3 and `main` is not
+updated until a pre-release is validated.
+
+### LMM package manager and `.lm` format
+
+* New `larkin/lmm.py` (standalone `bin/lmm`, also `larkin lmm ...` and
+  `python3 -m larkin.lmm`):
+  * `install` (sync/prune), `add <name>[@version]`, `remove`/`rm`/`uninstall`,
+    `list`, `search`, `info`, `pack`, `publish`; global `-C/--project`,
+    `--registry`, `--venv`, `--lang`, `--color`, `--token`, `--json`,
+    `--version`.
+  * `.lm` is a deterministic wheel-like ZIP: `larkin-package.json` manifest
+    (`format: "larkin-lm"`, `format_version: 1`, `name`, `version`,
+    `description`, `authors`, `larkin`, `dependencies`, `files`) + `src/**/*.lk`
+    / `.lki` + optional `README.md`/`LICENSE`; no other entries. Names match
+    `[a-z][a-z0-9_]*`; versions accept `MAJOR[.MINOR[.PATCH]][-suffix][+build]`;
+    requirements are exact or `*`/`latest`.
+  * `pack` builds a `.lm` from a normal project (`project.yml` + `src/`),
+    default `dist/<name>-<version>.lm`; path/git source dependencies are
+    rejected (E1203) and package dependencies come from `packages:`.
+  * Registry: local directory, `file://` or `http(s)://` base with `index.json`
+    and `packages/<name>/<name>-<version>.lm`; each version entry carries
+    `sha256`, `file`, `dependencies` and optional metadata. Default registry is
+    the new GitHub repository `StarShadow114/larkin-packages` (branch `main`,
+    raw base URL), with github.com-raw and jsDelivr raw fallbacks.
+  * `publish`: local registries get the archive and an atomic `index.json`
+    update (refuse overwrite without `--force`); remote GitHub registries use a
+    token (`--token` or `GITHUB_TOKEN`/`GH_TOKEN`) to fork, commit the archive
+    and updated index on a branch and open a pull request. `--dry-run` plans
+    without network or token. The registry repo ships a README, an empty index
+    and a stdlib validation script + GitHub Actions workflow that check index
+    structure, file paths, SHA-256 and `.lm` manifests on PRs.
+  * Resolver: DFS, exact/`*`/`latest`, transitive package dependencies,
+    conflict → E1204, cycle → E1205, missing package/version → E1201,
+    fetch/index/SHA-256 failure → E1202, invalid archive/manifest or refused
+    overwrite → E1203, environment/lock/FS failure → E1206. New codes
+    E1201–E1206 (catalog 133 → 139), bilingual messages and docs.
+* `.larkin-venv/` project environment: `packages/<name>/` extracted installs,
+  `packages.json` state (`format: "larkin-venv"`, `format_version: 1`,
+  version/sha256/source/dependencies per package), `cache/<name>-<version>.lm`,
+  O_EXCL `lock` with PID/time and stale recovery. Atomic extraction and state
+  writes; failed installs leave existing packages untouched.
+
+### Third-party packages in projects
+
+* `project.yml` gains `packages:` (name → requirement string or
+  `{version, registry}`) and `lmm:` (`registry`, `venv`, `timeout`; defaults
+  `raw…/larkin-packages/main`, `.larkin-venv`, `20`). Env `LMM_REGISTRY`,
+  `LMM_VENV`, `LMM_TIMEOUT` and CLI flags override; unknown keys warn W0601,
+  wrong types/values use E0602/E0603; a name cannot be both a dependency and a
+  package.
+* Auto-install: before module discovery, `build`/`run`/`check`/`test`/`debug`/
+  `lko`/`nestle` and the LSP index call `lmm.ensure_installed`; a missing or
+  mismatched declared package is downloaded and installed automatically, while
+  an up-to-date environment needs no network. Install failures report E12xx
+  and abort before import errors cascade.
+* Import namespace: package `mathx` maps `import mathx` to `src/mod.lk`,
+  `import mathx::foo` to `src/foo.lk`; internal package imports use full
+  `mathx::...`; third-party modules are excluded from the project source scan
+  and `larkin fmt`; `.gitignore` from `larkin new` includes `.larkin-venv/`.
+* LSP: discovers installed package modules, resolves package imports, checks
+  project + package modules, publishes package diagnostics, offers package
+  module/member completion, and ensures declared packages are installed.
+
+### Class export and cross-module calls
+
+* `export class` works with every import form: `import lib` + `lib::Animal(...)`,
+  `import lib as l` + `l::Animal(...)`, `import { Animal } from lib`,
+  `from lib import Animal`, `import lib::Animal`, and `import * from lib`
+  (wildcard now binds exported classes, excluding private ones).
+* Classes work as type annotations/parameters/returns (`lib::Animal` or imported
+  name, arrays and joins); subclassing an imported base works (`class Cat(Animal)`
+  and `class Cat(lib::Animal)`), including inherited fields/methods, `super`,
+  overrides, 3-level cross-module chains and virtual dispatch via base-typed
+  references. Subclass → base upcasting is accepted in assignments, arguments,
+  returns, arrays, enum payloads and branch joins; narrowing still needs `is`/
+  `as?`/`as`.
+* Private class imports remain `E0503`; unknown/non-class bases remain `E2003`.
+
+### Verification (snapshot)
+
+* New tests: `tests/unit/test_class_export.py` (19),
+  `tests/integration/test_v024_classes.py` (12), `tests/unit/test_lmm.py` (70),
+  `tests/integration/test_v024_lmm.py` (11),
+  `tests/integration/test_v024_packages.py` (4 cross-feature: auto-install,
+  package classes, LSP package diagnostics/completion, add/remove);
+  `tests/unit/test_project.py` +5 config tests; new `examples/class-modules`;
+  diagnostic cases + snapshots for E1201–E1206 (129 case snapshots x en/zh).
+* `./ci/run-tests.sh` — unit 688, integration 176, diag 9 groups, incremental
+  13, concurrency 5, examples 27/27, format 41 files, docs 40 files, messages
+  139 codes — `All checks passed.`
+
+### Deliberately still missing
+
+Registry publishing requires a GitHub token and opens a PR that a maintainer
+must merge; unauthenticated `lmm search`/`install` use the public raw index
+(fallback mirrors may lag briefly after a merge). Generic classes, multiple
+inheritance, trait impls for classes and cross-module `as` downcasts remain out
+of scope. LSP hover/definition remain file-local; `path`/`git` dependencies are
+not indexed by the LSP.

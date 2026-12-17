@@ -1,0 +1,5 @@
+// @mode: check
+// @project.yml: name: pkg_venv\nentry: src/main.lk\npackages:\n  demo: "1.0.0"\nlmm:\n  registry: "{{PROJECT}}/registry"\n  venv: "{{PROJECT}}/blocked"\n  timeout: 2
+// @setup: lmm-blocked-venv
+fn main() -> Void {
+}

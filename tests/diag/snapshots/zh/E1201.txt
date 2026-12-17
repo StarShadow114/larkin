@@ -1,0 +1,15 @@
+error[E1201]: 找不到包 `nope`（1.0.0）
+  --> <project>/project.yml:1:1
+  |
+1 | name: pkg_missing
+  | ^
+  |
+  = explanation:
+    所配置注册表 `<project>/registry` 的 `index.json` 中没有这个包，或没有所请求的版本。
+    可能是包名拼写错误、该版本从未发布，或者项目指向的注册表并不是托管该包的那个。
+  = help:
+    先检查包名与可用版本，再在 `project.yml` 中固定一个已存在的版本：
+      lmm search mathx
+      lmm info mathx
+
+因 1 个错误而中止

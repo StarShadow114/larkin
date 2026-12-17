@@ -34,6 +34,7 @@ they do not change the program):
 | `// @project.yml: <one line>` | Project mode: the value (with `\n` escapes) becomes `project.yml`, the case becomes `src/main.lk`, and the CLI runs on the directory. |
 | `// @no-project.yml` | Project mode without a `project.yml` (E0601). |
 | `// @setup: stale-lock\|live-lock\|corrupt-manifest\|format-mismatch` | Prepare the incremental cache before a `build` (cache diagnostics). |
+| `// @setup: lmm-empty\|lmm-conflict\|lmm-cycle\|lmm-bad-archive\|lmm-blocked-venv` | Prepare a local registry/blocked environment for the LMM diagnostics (E1201–E1206); `{{PROJECT}}` in `@project.yml` expands to the temporary project directory. |
 
 A case that needs extra modules ships **companion files** named
 `<CODE>__<segments joined by __>.lk`: `E5002__util__math.lk` is written to
@@ -168,6 +169,12 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 | E0711 | error | Cannot implicitly convert `{found}` to `{expected}` | 不能把 `{found}` 隐式转换为 `{expected}` | `let signed: Int::Signed = plain` |
 | E0801 | error | Lazy initialization cycle: `{chain}` | 惰性初始化循环依赖：`{chain}` | `lazy let a = b; lazy let b = a` |
 | E0802 | error | `lazy` cannot modify `{target}` | `lazy` 不能修饰 `{target}` | `lazy struct Foo` |
+| E1201 | error | Package `{name}` ({requirement}) not found | 找不到包 `{name}`（{requirement}） | `packages: {nope: "1.0.0"}` with an empty registry |
+| E1202 | error | Cannot fetch `{name}`: {reason} | 无法获取 `{name}`：{reason} | registry directory missing its `index.json` |
+| E1203 | error | Cannot use package `{path}`: {reason} | 无法使用包 `{path}`：{reason} | index points at a file that is not a valid `.lm` ZIP |
+| E1204 | error | Conflicting requirements for `{name}`: need `{requirement}`, selected `{selected}` | 对 `{name}` 的版本要求冲突：需要 `{requirement}`，已选 `{selected}` | `app1 -> base 1.0.0`, `app2 -> base 2.0.0` |
+| E1205 | error | Circular package dependency: {chain} | 包依赖循环：{chain} | `a -> b -> a` |
+| E1206 | error | Cannot update `{path}`: {reason} | 无法更新 `{path}`：{reason} | `lmm.venv` points at an existing regular file |
 | E2014 | error | Duplicate parameter `{name}` | 参数 `{name}` 重复 | `fn add(a: Int, a: Int)` |
 | E2015 | error | Unresolved method `{name}` | 无法解析方法 `{name}` | `p.sum()` without `impl` |
 | E2016 | error | Missing `fn main()` | 缺少 `fn main()` | project mode, entry has only `export fn helper` |

@@ -8,13 +8,14 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 |---|---|
 | [快速开始](getting-started.md) | 安装、第一个程序，五分钟完成 build/run/check |
 | [命令行界面](cli.md) | 所有子命令、参数、退出码与环境变量 |
-| [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）与 `cfg()` |
+| [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）、`cfg()`、`packages` 与 `lmm` |
+| [Larkin 模块管理器（`lmm`）](lmm.md) | `.lm` 包、注册表、`.larkin-venv`、自动安装与发布 |
 | [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
 | [v0.2 新特性](v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
 | [v0.2.1 新特性](v0.2.1.md) | `believe` 块与源码级调试器 |
 | [v0.2.2 新特性](v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
 | [v0.2.3 新特性](v0.2.3.md) | 单词运算符、do/until 循环、guard、defer、`is`/`as?`、解构、元组字段、提前退出的 `finally` |
-| [v0.2.4 新特性](v0.2.4.md) | LSP 项目与标准库扫描、跨文件诊断、模块限定补全、light 模式 |
+| [v0.2.4 新特性](v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2） |
 
 ## 2. 学习语言
 
@@ -31,13 +32,14 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | 页面 | 内容 |
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
-| [错误码参考](error-codes.md) | 全部 133 个错误、警告与运行期码，含触发示例与修复方式 |
+| [错误码参考](error-codes.md) | 全部 139 个错误、警告与运行期码，含触发示例与修复方式 |
 | [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path、hash、isyu 与 thread 的 API 参考 |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口
 
 * v0.2.4 变更 → [v0.2.4.md](v0.2.4.md)
+* 包管理器指南 → [lmm.md](lmm.md)
 * v0.2.3 变更 → [v0.2.3.md](v0.2.3.md)
 * v0.2.2 变更 → [v0.2.2.md](v0.2.2.md)
 * v0.2.1 变更 → [v0.2.1.md](v0.2.1.md)

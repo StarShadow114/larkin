@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.4-Snapshot1**
+> are the reference implementation. The current version is **v0.2.4-Snapshot2**
 > (a pre-release snapshot; the previous formal release is **v0.2.3**). See
 > [What's new in v0.2.4](docs/en/v0.2.4.md) for the current snapshot and
 > [What's new in v0.2.3](docs/en/v0.2.3.md) for the last formal release.
@@ -33,7 +33,14 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin lko examples/hello -o hello.lko    # hexadecimal bytecode output
 ./bin/larkin nestle examples/hello -o hello.nestle.lko
 ./bin/larkin decompile hello.lko                # FlowerLarkin decompiler
+./bin/larkin lmm list                           # installed third-party packages
+./bin/lmm search mathx                          # standalone package manager
 ```
+
+Third-party packages are declared in `project.yml` (`packages: mathx: "1.0.0"`)
+and installed automatically into `.larkin-venv/`; see
+[docs/en/lmm.md](docs/en/lmm.md) and the registry repository
+[StarShadow114/larkin-packages](https://github.com/StarShadow114/larkin-packages).
 
 Install the `larkin` executable on your `PATH`:
 
@@ -162,6 +169,21 @@ dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
   of scanned project and standard-library modules. Light/Termux mode keeps
   project scanning enabled and diagnoses on open/save only. Hover and definition
   remain file-local; cross-module navigation is not implemented.
+* **v0.2.4-Snapshot2 libraries and modules** (current pre-release snapshot):
+  `lmm` — the Larkin Module Manager (`bin/lmm`, `larkin lmm …`,
+  `python3 -m larkin.lmm …`) — packs deterministic `.lm` archives, installs
+  packages into the per-project `.larkin-venv/`, and publishes to the GitHub
+  registry [`StarShadow114/larkin-packages`](https://github.com/StarShadow114/larkin-packages)
+  (local directory/`file://` registries work offline). Packages are declared
+  under `project.yml` `packages:`/`lmm:`, imported through package namespaces
+  (`import mathx`, `import mathx::shapes`, `import { Shape } from
+  mathx::shapes`), and installed automatically before `build`/`run`/`check`/
+  `test`/`debug`/`lko`/`nestle` and by the LSP; already-installed matching
+  packages need no network. `export class` and classes imported from other
+  modules or packages can be constructed, used as types, and subclassed with
+  inherited fields, `super` and virtual dispatch. Six package-manager
+  diagnostics (`E1201`–`E1206`) bring the catalog to 139 codes. See
+  [docs/en/lmm.md](docs/en/lmm.md).
 
 ## Documentation
 
@@ -183,6 +205,7 @@ Bilingual and structurally symmetric:
 | [The three meanings of `[ ]`](docs/en/brackets.md) | [方括号的三重语义](docs/zh/brackets.md) |
 | [Modules](docs/en/modules.md) | [模块](docs/zh/modules.md) |
 | [project.yml](docs/en/project-config.md) | [project.yml](docs/zh/project-config.md) |
+| [lmm — Larkin Module Manager](docs/en/lmm.md) | [lmm —— Larkin 模块管理器](docs/zh/lmm.md) |
 | [Incremental builds](docs/en/incremental-build.md) | [增量编译](docs/zh/incremental-build.md) |
 | [Diagnostics](docs/en/diagnostics.md) | [诊断系统](docs/zh/diagnostics.md) |
 | [Error-code reference](docs/en/error-codes.md) | [错误码参考](docs/zh/error-codes.md) |
@@ -196,7 +219,11 @@ Internal design contract (single source of truth for contributors):
 
 ```
 bin/larkin            executable launcher
+bin/lmm               standalone Larkin Module Manager launcher
 larkin/               compiler + VM + tools (Python package)
+  lmm.py              package manager (.lm, registries, .larkin-venv)
+  lsp.py, lsp_project.py  language server and project index
+stdlib/std/*.lk       bundled standard library (imported as std::<name>)
 messages/             en.yml / zh.yml diagnostic message tables
 docs/en, docs/zh      bilingual documentation
 examples/             runnable example projects + conformance tests
@@ -220,8 +247,8 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 133 codes present in en + zh
-python3 tools/check-docs.py              # 38 docs, symmetric, links, codes
+python3 ci/check-messages.py             # 139 codes present in en + zh
+python3 tools/check-docs.py              # 40 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output
 ```
@@ -246,7 +273,8 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
-`__pycache__`. Inspect it with `unzip -l larkin-0.2.4-Snapshot1.zip | head`.
+`__pycache__`, `.larkin-venv` and package caches. Inspect it with
+`unzip -l larkin-0.2.4-Snapshot2.zip | head`.
 
 ## Engineering conventions
 

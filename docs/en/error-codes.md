@@ -155,6 +155,12 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | R0017 | runtime | thread failed | 线程失败 |
 | E0901 | error | macro expansion failed | 宏展开失败 |
 | E0910 | error | invalid inner attribute | 内部属性无效 |
+| E1201 | error | package or version not found | 找不到包或版本 |
+| E1202 | error | cannot fetch package or registry | 无法获取包或注册表 |
+| E1203 | error | invalid package archive | 无效的包归档 |
+| E1204 | error | conflicting package requirements | 包版本要求冲突 |
+| E1205 | error | circular package dependency | 循环包依赖 |
+| E1206 | error | cannot update package environment | 无法更新包环境 |
 
 ## 2. Lexical errors (E0xxx)
 
@@ -1905,3 +1911,155 @@ lazy let table = compute_table()
 ```larkin
 #let ~:head_define::test = <True>
 ```
+
+## 11. Package manager errors (E12xx)
+
+`E1201`–`E1206` are reported by `lmm` and by the automatic package installation
+that runs before `build`, `run`, `check`, `test`, `debug`, `lko` and `nestle`.
+The package manager is documented in [lmm.md](lmm.md).
+
+### E1201 · package or version not found
+
+The requirement names a package or version that the registry's `index.json`
+does not list:
+
+```yaml
+packages:
+  mathx: "9.9.9"      # the registry only lists 1.0.0
+```
+
+```bash
+lmm info mathx        # shows the available versions
+```
+
+```yaml
+packages:
+  mathx: "1.0.0"      # pin a version that exists
+```
+
+The title names the package and the requested requirement (`Package `mathx`
+(9.9.9) not found`), and the explanation names the registry that was searched.
+A misspelled package name produces the same code; `lmm search` lists what the
+registry offers.
+
+### E1202 · cannot fetch package or registry
+
+The registry or archive could not be fetched, read or trusted: an HTTP/network
+failure, an invalid `index.json`, a missing archive file, or a SHA-256 mismatch
+between the downloaded `.lm` and its index entry:
+
+```text
+$ lmm install --registry file:///tmp/does-not-exist
+error[E1202]: Cannot fetch `mathx`: cannot fetch registry index: ...
+```
+
+```bash
+lmm install --registry file:///tmp/larkin-registry
+```
+
+The title includes the package name and the reason; the explanation names the
+source registry. The local registry directory must contain `index.json` and the
+`packages/<name>/<name>-<version>.lm` files it references. For the GitHub
+registry, check the URL and network connection. Nothing is installed for the
+failed package.
+
+### E1203 · cannot use package (invalid archive or publish conflict)
+
+The package could not be used. This covers invalid archives and manifests — a
+corrupt or non-ZIP file, a missing or malformed manifest, an invalid
+name/version/format, an unsafe entry (such as `..` or an absolute path), an
+unexpected archive entry, or a dependency that is not an exact version or
+`*`/`latest` (for example a `{path: ...}` or `{git: ...}` source dependency in a
+manifest) — a package project that cannot be packed (no `src/*.lk`, path/git
+`dependencies:` entries, unwritable output), and **publishing conflicts**: the
+version is already present in the registry and overwriting it was refused:
+
+```text
+$ lmm pack ../broken-package
+error[E1203]: Cannot use package `../broken-package`: ... unsafe entry ...
+```
+
+```bash
+lmm pack path/to/mathx -o mathx-1.0.0.lm
+```
+
+A publish of an already-published version reports the same code with the
+publish conflict as the reason:
+
+```text
+$ lmm publish path/to/mathx
+error[E1203]: Cannot use package `.../mathx-1.0.0.lm`: mathx@1.0.0 is already published in this registry (use --force to overwrite)
+```
+
+Bump the version in `project.yml` and repack/republish, or overwrite the
+existing version in a local registry with `--force`:
+
+```bash
+lmm publish path/to/mathx --force    # overwrite an existing version (local registry)
+```
+
+Rebuild with `lmm pack` from a clean package source tree; see
+[lmm.md](lmm.md#5-the-lm-package-format) for the allowed layout and manifest
+fields.
+
+### E1204 · conflicting package requirements
+
+Two packages, or the project and a package, require different versions of the
+same dependency and no single version satisfies both. For example, the project
+pins `mathx 1.0.0` while `textkit 2.0.0` declares a dependency on `mathx 2.0.0`:
+
+```yaml
+packages:
+  mathx: "1.0.0"
+  textkit: "2.0.0"    # textkit 2.0.0 requires mathx 2.0.0
+```
+
+```yaml
+packages:
+  mathx: "2.0.0"      # satisfy both dependents
+  textkit: "2.0.0"
+```
+
+Requirements cannot be merged: lmm resolves exact versions and `*`/`latest`
+only, so the conflict is reported with the package name, the requirement and the
+version already selected.
+
+### E1205 · circular package dependency
+
+Packages depend on each other in a cycle, so no installation order exists. For
+example `mathx 1.0.0` depends on `textkit 2.0.0` and `textkit 2.0.0` depends on
+`mathx 1.0.0`:
+
+```text
+$ lmm install
+error[E1205]: Circular package dependency: mathx 1.0.0 -> textkit 2.0.0 -> mathx 1.0.0
+```
+
+Remove one dependency edge, repack the package and republish it:
+
+```bash
+lmm pack path/to/textkit -o textkit-2.0.1.lm    # after dropping its mathx dependency
+```
+
+The chain shows the dependency path that closes the cycle; the cycle is rejected
+before anything is installed.
+
+### E1206 · cannot update package environment
+
+`lmm` could not update `.larkin-venv` or its state: the environment directory or
+a file could not be created, written or removed, a lock file could not be
+written, a download/archive path could not be persisted, or waiting for the
+environment lock timed out:
+
+```text
+$ lmm install
+error[E1206]: Cannot update `/path/to/project/.larkin-venv/lock`: timed out waiting for the environment lock after 20s
+```
+
+```bash
+lmm install --venv /tmp/larkin-venv     # a writable environment directory
+```
+
+The title includes the path and the reason. Check that the path is writable and
+not read-only; if another `lmm` process is not running, remove a stale lock and
+retry. The project's own files are never modified by a failed install.

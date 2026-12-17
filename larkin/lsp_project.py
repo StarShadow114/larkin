@@ -96,6 +96,7 @@ class IndexedModule:
     path: Path
     root: Path
     is_stdlib: bool = False
+    is_package: bool = False
 
 
 @dataclass
@@ -185,6 +186,8 @@ class ProjectIndex:
     stdlib_root: Path | None = None
     #: root directory -> {module name relative to that root: path}
     root_files: dict[Path, dict[str, Path]] = field(default_factory=dict)
+    #: installed third-party package name -> its ``src`` root
+    package_roots: dict[str, Path] = field(default_factory=dict)
     #: canonical module for every scanned file (project and standard library)
     modules_by_path: dict[Path, IndexedModule] = field(default_factory=dict)
     #: canonical project modules by module name
@@ -224,6 +227,12 @@ class ProjectIndex:
                 best_depth = len(relative.parts)
         if best is not None:
             return best
+        for package_name, root in self.package_roots.items():
+            try:
+                resolved.relative_to(root)
+            except ValueError:
+                continue
+            return root
         if self.project_root is not None:
             return self.project_root
         return resolved.parent
@@ -279,6 +288,7 @@ class ProjectIndex:
         if importer_root is not None:
             candidates.append(normalize_path(importer_root))
         candidates.extend(self.project_roots)
+        candidates.extend(self.package_roots.values())
         if self.stdlib_root is not None:
             candidates.append(self.stdlib_root)
         for root in candidates:
@@ -395,6 +405,7 @@ def build_index(
     project_modules: dict[str, IndexedModule] = {}
     stdlib_modules: dict[str, IndexedModule] = {}
     stdlib_root: Path | None = None
+    package_roots: dict[str, Path] = {}
 
     stdlib_candidate = _stdlib_root()
     stdlib_abs = normalize_path(stdlib_candidate) if stdlib_candidate.is_dir() else None
@@ -419,6 +430,57 @@ def build_index(
                 modules_by_path[module_path] = info
                 project_modules.setdefault(name, info)
 
+    # Third-party packages installed in the project's ``.larkin-venv`` are
+    # scanned as module namespaces: package ``mathx`` contributes the modules
+    # ``mathx`` (``src/mod.lk``) and ``mathx::sub`` (``src/sub.lk``).
+    if config is not None and scan_project and not skip_project_scan:
+        declared_packages = getattr(config, "packages", None) or {}
+        if declared_packages:
+            try:
+                from . import lmm
+
+                lmm.ensure_installed(config, DiagnosticBag())
+                venv_dir = lmm.venv_root(config)
+            except Exception:  # pragma: no cover - package layer optional
+                try:
+                    venv_value = getattr(
+                        getattr(config, "lmm", None), "venv", ".larkin-venv"
+                    )
+                    venv_dir = Path(venv_value)
+                    if not venv_dir.is_absolute():
+                        venv_dir = Path(config.root) / venv_dir
+                except Exception:
+                    venv_dir = Path(getattr(config, "root", ".")) / ".larkin-venv"
+            packages_dir = Path(venv_dir) / "packages"
+            if packages_dir.is_dir():
+                for child in sorted(packages_dir.iterdir()):
+                    if not child.is_dir() or child.name.startswith("."):
+                        continue
+                    if not (child / "larkin-package.json").is_file():
+                        continue
+                    source = child / "src"
+                    if source.is_dir():
+                        package_roots[child.name] = normalize_path(source)
+        for package_name, package_root in package_roots.items():
+            files = _scan_root(package_root, budget)
+            mapped: dict[str, Path] = {}
+            for relative_name, module_path in files.items():
+                canonical = (
+                    package_name
+                    if relative_name == "mod"
+                    else f"{package_name}::{relative_name}"
+                )
+                mapped[canonical] = module_path
+                info = IndexedModule(
+                    name=canonical,
+                    path=module_path,
+                    root=package_root,
+                    is_package=True,
+                )
+                modules_by_path[module_path] = info
+                project_modules[canonical] = info
+            root_files[package_root] = mapped
+
     if stdlib_abs is not None:
         stdlib_root = stdlib_abs
         stdlib_files = _scan_root(stdlib_root, None)
@@ -438,6 +500,7 @@ def build_index(
         project_roots=project_roots,
         stdlib_root=stdlib_root,
         root_files=root_files,
+        package_roots=package_roots,
         modules_by_path=modules_by_path,
         project_modules=project_modules,
         stdlib_modules=stdlib_modules,
@@ -783,7 +846,7 @@ def analyze_modules(
 
 def _under_roots(path: Path, index: ProjectIndex) -> bool:
     resolved = normalize_path(path)
-    for root in index.project_roots:
+    for root in list(index.project_roots) + list(index.package_roots.values()):
         try:
             resolved.relative_to(root)
             return True

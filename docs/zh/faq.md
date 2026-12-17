@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.4-Snapshot1**（当前预发布快照；上一个正式版本是 0.2.3）。各版本的
+本页描述 Larkin **0.2.4-Snapshot2**（当前预发布快照；上一个正式版本是 0.2.3）。各版本的
 变更见 [v0.2.4 新特性](v0.2.4.md)、[v0.2.3 新特性](v0.2.3.md)、
 [v0.2.2 新特性](v0.2.2.md)、[v0.2.1 新特性](v0.2.1.md) 与 [v0.2 新特性](v0.2.md)。
 
@@ -86,6 +86,11 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 * **v0.2.4-Snapshot1**（预发布快照）—— LSP 项目感知：扫描项目与内置标准库模块目录（不再
   复制临时项目）、按文件发布跨文件诊断、基于扫描到的模块表提供模块限定补全；light 模式保持
   项目扫描开启，只在打开/保存时诊断。hover 与 definition 仍是文件内，跨模块跳转尚未实现。
+* **v0.2.4-Snapshot2**（当前预发布快照）—— `lmm` 包管理器：确定性 `.lm` 包、GitHub 注册表
+  （`StarShadow114/larkin-packages`，本地目录/`file://` 注册表可离线使用）、项目本地的
+  `.larkin-venv` 环境（构建前与 LSP 中自动安装）、包命名空间导入，以及跨模块的类（导出、
+  导入、构造、类型、继承、继承字段、`super`、虚派发）。新增六个诊断码 `E1201`–`E1206`，
+  错误码目录达到 139 个。hover/definition 仍是文件内；版本要求只支持精确版本或 `*`/`latest`。
 
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
 JSON、时间、随机数与线程，因此程序并不局限于计算与打印。
@@ -246,3 +251,41 @@ LARKIN_LANG=zh larkin run
   跨文件诊断，并在 `module::` 后补全导出符号。hover 与 definition 仍是文件内；跨模块跳转
   （跳到被导入的模块）尚未实现。详情与其余限制（不扫描依赖；`.lks` 脚本按独立脚本分析）
   见 [v0.2.4](v0.2.4.md)。
+* **v0.2.4-Snapshot2** 加入包管理器与跨模块的类：`lmm` 打包/安装/发布 `.lm` 包，声明的包
+  位于 `.larkin-venv` 并会自动确保就绪，包模块通过包命名空间导入，`export class` 的类可以
+  跨模块导入、构造、用作类型与继承。错误码 `E1201`–`E1206`（目录 139 个）覆盖找不到包、
+  获取失败、归档无效/发布冲突、版本要求冲突、依赖环与环境失败。限制：只支持精确版本或
+  `*`/`latest`；`.lm` 内不支持 path/git 依赖；`index.json` 按发布内容被信任（SHA-256 不是
+  签名）；hover/definition 仍是文件内。见 [lmm.md](lmm.md) 与 [v0.2.4](v0.2.4.md)。
+
+## 15. 包、`lmm` 与本地环境是如何工作的？
+
+* **声明与导入。** 在 `project.yml` 的 `packages:` 下声明包（例如 `mathx: "1.0.0"`），然后
+  以包名导入：`import mathx`、`import mathx::shapes`、
+  `import { Circle, Shape } from mathx::shapes`、`import mathx as m` 或
+  `import * from mathx::shapes`。包的 `src/mod.lk` 是其根模块；`src/foo.lk` 是
+  `<pkg>::foo`。
+* **安装是自动的。** `larkin build`、`run`、`check`、`test`、`debug`、`lko`、`nestle` 与
+  LSP 项目索引会在使用前确保已声明的包就绪；缺失或版本不符的包会自动下载安装，而
+  `.larkin-venv` 中版本与校验和都匹配的包不需要网络。`lmm install` 同步环境；
+  `lmm add`/`lmm remove` 修改 `project.yml` 后安装；`lmm list` 仅访问本地。
+* **包存放位置。** 项目内的 `.larkin-venv/`：`packages/<name>/`（解包后的清单与 `src/`）、
+  `cache/<name>-<version>.lm`（下载的归档）、`packages.json`（状态：version、sha256、
+  source、dependencies）与 `lock`。该目录可丢弃，新项目已在 git 中忽略它；`larkin fmt` 与
+  LSP 源码扫描会跳过它。删除它是安全的——下一次 build/check 会重新安装 `packages:` 声明的
+  内容。
+* **注册表。** 默认是 GitHub 仓库 `StarShadow114/larkin-packages`（`main` 分支，raw 基础
+  `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main`），任何人都可以
+  通过 pull request 添加包（加入 `packages/<name>/<name>-<version>.lm` 与 `index.json`
+  中的条目）。`lmm publish` 可以用 GitHub 令牌 fork、建分支并打开该 PR，也可以手动编辑。
+  相同布局的本地目录或 `file://` 注册表完全可离线使用；通过 `packages.<name>.registry`、
+  `--registry`、`LMM_REGISTRY` 或 `lmm.registry` 选择。
+* **离线**。要么使用本地注册表，要么把 `.lm` 文件留在 `.larkin-venv/cache/` 中；当所有
+  需要的包都已安装且有效时，环境会被直接复用，不需要网络访问。
+* **跨模块的类。** `export class` 让类可被导入；类名可用作类型、被构造
+  （`lib::Animal(...)` 或具名导入后的 `Animal(...)`）以及被继承（`class Cat(lib::Animal)`），
+  支持 `super.init`、`super.method`、继承字段、方法覆盖与通过基类型引用的虚派发。包中的类
+  同样适用。泛型类与多继承仍不支持。
+* **常见错误。** `E1201` 找不到包/版本，`E1202` 获取/注册表/校验和失败，`E1203` 归档无效
+  或未经 `--force` 发布已存在版本，`E1204` 版本要求冲突，`E1205` 依赖环，`E1206` 环境/
+  锁/文件系统失败。完整参考见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。
