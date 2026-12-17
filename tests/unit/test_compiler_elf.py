@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -50,6 +56,59 @@ class CompilerElfPayloadTests(unittest.TestCase):
     def test_four_targets_are_configured(self) -> None:
         builder = _load_builder()
         self.assertEqual(set(builder.ARCHES), {"arm64", "arm32", "amd64", "i386"})
+
+
+class CompilerElfLauncherTests(unittest.TestCase):
+    """Compile the launcher for the host and run it with real Python."""
+
+    @staticmethod
+    def _host_arch() -> str | None:
+        machine = platform.machine().lower()
+        if machine in ("aarch64", "arm64"):
+            return "arm64"
+        if machine in ("x86_64", "amd64"):
+            return "amd64"
+        if machine in ("i686", "i386", "x86"):
+            return "i386"
+        if machine.startswith("armv7") or machine == "armv8l":
+            return "arm32"
+        return None
+
+    def test_launcher_exits_cleanly_with_python_override(self) -> None:
+        arch = self._host_arch()
+        compiler = shutil.which("gcc")
+        if arch is None or compiler is None:
+            self.skipTest("host compiler or supported architecture unavailable")
+        builder = _load_builder()
+        with tempfile.TemporaryDirectory(prefix="larkin-elf-test-") as tmp:
+            root = Path(tmp)
+            output = root / "larkin"
+            builder.build_elf(
+                arch, builder.build_payload(), output, compiler, static=False
+            )
+            base_env = dict(os.environ)
+            base_env["TMPDIR"] = tmp
+            base_env["LARKIN_ELF_CACHE"] = str(root / "cache")
+            base_env.pop("LARKIN_PYTHON", None)
+            for override in (sys.executable, "python3"):
+                with self.subTest(override=override):
+                    env = dict(base_env, LARKIN_PYTHON=override)
+                    if override == "python3" and shutil.which("python3") is None:
+                        continue
+                    result = subprocess.run(
+                        [str(output), "--version"],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        timeout=60,
+                    )
+                    self.assertEqual(
+                        result.returncode,
+                        0,
+                        f"stderr: {result.stderr}",
+                    )
+                    self.assertIn("larkin", result.stdout)
+                    self.assertEqual(result.stderr, "")
 
 
 if __name__ == "__main__":
