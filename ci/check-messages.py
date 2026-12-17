@@ -39,6 +39,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (201, 201),    # entry point (phase 2)
         (2001, 2017),  # name resolution
         (2019, 2020),  # guard / defer (v0.2.3)
+        (2021, 2024),  # static class calls / team / together (v0.2.4 pre-release)
         (3001, 3029),  # type checking (v0.2.3 adds E3028-E3029)
         (501, 504),    # module/import resolution (phase 2)
         (701, 702),    # header definitions (phase 2)

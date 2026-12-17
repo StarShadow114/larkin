@@ -1,0 +1,20 @@
+error[E2022]: `together` 至少需要两个 `share` 贡献
+  --> <file>:3:19
+  |
+3 |     let _values = together { share 1 }
+  |                   ^~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    `together` 块从左到右依次求值其中的 `share` 项，并把它们作为一个元组一起返回。
+    贡献少于两个时无法组成元组，因此没有 `share` 或只有一个 `share` 语句的
+    `together` 块会被拒绝。
+  = help:
+    添加至少两个 `share` 表达式；只需要一个值时则去掉 `together`：
+      let pair = together {
+          share 1 + 1
+          share 2 + 2
+      }
+      // 只需要一个值：直接写表达式
+      let one = 1 + 1
+
+因 1 个错误而中止

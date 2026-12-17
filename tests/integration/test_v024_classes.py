@@ -1,4 +1,4 @@
-"""End-to-end tests for Larkin 0.2.4-Snapshot2: classes across modules.
+"""End-to-end tests for Larkin 0.2.4-PreRelease1: classes across modules.
 
 Every scenario builds and runs a throw-away project through the real CLI,
 covering exported/imported classes, qualified and aliased constructors,

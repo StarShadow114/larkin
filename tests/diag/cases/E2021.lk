@@ -1,0 +1,9 @@
+// E2021 class function call to an instance method (needs a receiver).
+class Counter {
+    mut value: Int
+    fn init() -> Void { self.value = 0 }
+    fn inc(self) -> Void { self.value = self.value + 1 }
+}
+fn main() -> Void {
+    Counter::inc()
+}

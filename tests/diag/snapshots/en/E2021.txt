@@ -1,0 +1,26 @@
+error[E2021]: `Counter::inc` is an instance method and needs a receiver
+  --> <file>:8:5
+  |
+8 |     Counter::inc()
+  |     ^~~~~~~~~~~~
+  |
+  = explanation:
+    A class method may be called through the class as `Class::fn(...)` only when
+    it does not depend on an instance. A method that uses `self` (or `super`),
+    and the `init` constructor, needs a receiver, so calling it without one is
+    rejected. Methods that never mention `self`/`super` can be called both on an
+    instance and through the class (including inherited static calls such as
+    `Sub::base_fn()`).
+  = help:
+    Create an instance and call the method on it, or move the logic into a
+    method that does not use `self`:
+      class Counter {
+          let n: Int
+          fn init(n: Int) -> Void { self.n = n }
+          fn label() -> Str { "counter" }    // no self: Counter::label() is legal
+      }
+      let c = Counter::init(1)               // error: init needs a receiver
+      let c = Counter(1)                     // constructor call
+      c.label()                              // instance call
+
+aborting due to 1 error(s)

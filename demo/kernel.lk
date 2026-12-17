@@ -1,0 +1,16 @@
+/// FakeOS kernel entry (Larkin side of the VirtualASM demo).
+///
+/// The bootloader in `boot.vas` calls `kernel_main` through the shared symbol
+/// table (`CALL_LK kernel_main`); `kernel_main` prints one line and halts the
+/// VirtualASM instance with `vas::halt()`.
+import vas
+
+export fn kernel_main() -> Void {
+    println("FakeOS kernel: hello from Larkin")
+    vas::halt()
+}
+
+fn main() -> Void {
+    // The demo is driven by run.py, not by `larkin run`; an empty main keeps
+    // the project buildable as an ordinary Larkin program.
+}

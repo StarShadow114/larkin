@@ -43,7 +43,7 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics. `auto` is the default and colourises only on a TTY. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-Snapshot2`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-PreRelease1`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
@@ -244,7 +244,7 @@ larkin flowerlarkin FILE     # alias of decompile
 * `larkin run FILE.lko` and `larkin debug FILE.lko` execute/debug bytecode
   directly. Checksums reject corrupted containers.
 
-See [v0.2.2](v0.2.2.md) for the format, commands and limitations.
+See [v0.2.2](version/v0.2.2.md) for the format, commands and limitations.
 
 ## 11. Exit codes
 
@@ -324,5 +324,5 @@ framing) for editors such as the bundled LazyVim/Neovim extension. It scans the
 project directories and bundled standard library, overlays open buffers, resolves
 declared packages installed in `.larkin-venv`, and publishes `E…`/`W…`
 diagnostics per file on open/save; it is a long-running server that exits when
-stdin closes. See [v0.2.4.md](v0.2.4.md) and
+stdin closes. See [v0.2.4.md](version/v0.2.4.md) and
 [editors/lazyvim/README.md](../../editors/lazyvim/README.md).

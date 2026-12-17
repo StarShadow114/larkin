@@ -31,12 +31,14 @@ struct  enum  impl  trait  match  import  export  as  from
 try  except  finally  raise  with  class  newtype  type  super  believe
 lazy
 and  or  not  do  until  guard  defer  is
+team  together  share
 true  false  nil
 ```
 
 `repeat` **不是**关键字：它仍是普通标识符，已有名为 `repeat` 的函数或变量继续可用。
 v0.2.3 的单词运算符 `and`、`or`、`not` 是 `&&`、`||`、`!` 的别名；`do`、`until`、
-`guard`、`defer`、`is` 见第 13–20 节。
+`guard`、`defer`、`is` 见第 13–20 节。`team`、`together` 与 `share`（v0.2.4 预发布）也是
+保留关键字；`share` 不能再用作标识符（第 21–23 节）。
 
 保留的类型关键字（首字母大写，区分大小写）：
 
@@ -145,6 +147,8 @@ core_decl      = import_decl
                | [ "export" ] struct_decl
                | [ "export" ] enum_decl
                | [ "export" ] trait_decl
+               | [ "export" ] class_decl
+               | [ "export" ] team_decl
                | impl_decl ;
 
 attribute      = "@" IDENT [ "(" [ expr { "," expr } ] ")" ] ;
@@ -173,6 +177,10 @@ trait_decl     = "trait" IDENT [ "[" IDENT { "," IDENT } "]" ]
 fn_sig         = "fn" IDENT "(" [ param { "," param } ] ")" [ "->" type ] ;
 
 impl_decl      = "impl" [ type "for" ] type "{" { fn_decl } "}" ;
+
+class_decl     = "class" IDENT [ "(" type ")" ] "{" { class_member } "}" ;
+class_member   = "let" IDENT ":" type | fn_decl ;
+team_decl      = "team" IDENT "{" { fn_decl } "}" ;
 
 type           = "[" type "]"
                | "(" type { "," type } ")"
@@ -208,12 +216,14 @@ primary        = literal | IDENT | path | "(" expr ")"
                | "(" expr "," expr { "," expr } ")"
                | "[" [ expr { "," expr } ] "]"
                | if_expr | while_expr | for_expr | loop_expr
-               | match_expr | block ;
+               | match_expr | together_expr | block ;
 
 if_expr        = "if" expr block [ "else" ( if_expr | block ) ] ;
 while_expr     = "while" expr block ;
 for_expr       = "for" IDENT "in" range block ;
 loop_expr      = "loop" block ;
+together_expr  = "together" "{" { share_stmt } "}" ;
+share_stmt     = "share" expr [ ";" ] ;
 match_expr     = "match" expr "{" match_arm { "," match_arm } [ "," ] "}" ;
 match_arm      = pattern [ "if" expr ] "=>" expr ;
 
@@ -231,6 +241,9 @@ variant_pattern= [ IDENT "::" ] IDENT [ "(" [ pattern { "," pattern } ] ")" ] ;
   的可迭代对象。
 * 类型文法中的 `?` 是后缀运算符，比 `[ ]` 绑定更紧。
 * 调用处的泛型实参与索引使用相同的方括号；提交规则见 [brackets.md](brackets.md)。
+* `class` 与 `team` 声明可带 `export` 前缀，见第 7.5 节与第 21–22 节。
+* `share` 只有作为 `together { ... }` 块的直接语句时才合法（**E2023**），并且 `together`
+  块至少需要两个 `share` 语句（**E2022**）；见第 23 节。
 
 ## 3. 语句与分号规则
 
@@ -719,7 +732,41 @@ impl Square {
 * 特质采用静态派发；不存在 `dyn Trait`（**E3020**），也不支持特质约束（**E3027**）。
 * `self` 是接收者，只在方法中可用（**E2017**）。
 
-### 7.5 属性与编译器指令
+### 7.5 类与 team
+
+类把字段、`init` 构造与方法和在一起；实例是引用值，子类可以覆盖方法：
+
+```larkin
+export class Animal {
+    let name: Str
+
+    fn init(name: Str) -> Void { self.name = name }
+    fn speak(self) -> Str { "..." }
+}
+
+export class Dog(Animal) {
+    fn init(name: Str) -> Void { super.init(name) }
+    fn speak(self) -> Str { "woof" }
+}
+
+fn main() -> Void {
+    let dog = Dog("rex")
+    println(dog.speak())       // woof
+}
+```
+
+**team** 是静态函数的命名空间（第 22 节）：
+
+```larkin
+export team Math {
+    fn square(n: Int) -> Int { n * n }
+}
+```
+
+两者都可以导出与导入。不使用 `self`/`super`（且不是 `init`）的方法可以通过类以
+`Class::fn(...)` 调用；需要接收者的方法必须在实例上调用（**E2021**）。见第 21–23 节。
+
+### 7.6 属性与编译器指令
 
 ```larkin
 @test
@@ -837,8 +884,9 @@ match 规则：
 * 自定义运算符、隐式转换；
 * 在函数内部声明模块（一个文件就是一个模块）。
 
-`try`/`except`/`finally`/`raise`/`with`（v0.2）、class 与 `Long`、宏与 `std::thread`
-已经实现，**不在**这份清单中。当前权威的未实现清单见 [faq.md](faq.md)。
+`try`/`except`/`finally`/`raise`/`with`（v0.2）、class 与 `Long`、宏与 `std::thread`，
+以及 v0.2.4 预发布新增的静态类调用、team 与 `together`/`share` 已经实现，**不在**这份
+清单中。当前权威的未实现清单见 [faq.md](faq.md)。
 
 
 ## 12. 模块级绑定与 `lazy`
@@ -1385,3 +1433,122 @@ cleanup
 
 退出路径上每个外层 `try` 的 `finally` 块都会在控制转移之前执行。`return`、`break` 或
 `continue` 无法跳过 `finally` 块；这正是 `defer` 所依赖的保证（第 16 节）。
+
+## 21. 静态类调用（`Class::fn`）
+
+类方法中，方法体不引用 `self` 或 `super` 且不是 `init` 的方法称为**静态**方法：它可以
+通过类调用，而不必在实例上调用。类必须可见（同一模块，或通过任意导入形式导入）。
+
+```larkin
+export class MathUtil {
+    fn square(n: Int) -> Int { n * n }
+    fn cube(n: Int) -> Int { n * n * n }
+}
+
+fn main() -> Void {
+    println(str(MathUtil::square(4)))    // 16
+    println(str(MathUtil::cube(3)))      // 27
+}
+```
+
+* `Class::fn(args)` 在定义模块与跨模块都可用：`import lib` 后写
+  `lib::MathUtil::square(4)`；`import { MathUtil } from lib` 或 `import lib::MathUtil`
+  后写 `MathUtil::square(4)`；`import lib as l` 后写 `l::MathUtil::square(4)`；
+  `import * from lib` 与 `from lib import MathUtil` 也会绑定类名。
+* 静态调用可以**继承**：给定 `class More(Util)`（或 `class More(lib::MathUtil)`），
+  `More::square(4)` 会调用基类的静态方法。
+* 通过类调用使用 `self`/`super` 的方法，或调用 `init`，会报 **E2021**
+  （`Class::fn` 是实例方法，需要接收者）。
+* 实例调用（如 `dog.speak()`、`c.bump()`）保持不变。
+* 静态方法内部没有 `self`；所有可通过 `Class::fn` 调用的方法都遵循这一规则。
+
+```larkin
+// lib.lk
+export class MathUtil {
+    fn square(n: Int) -> Int { n * n }
+}
+
+// main.lk
+import lib
+
+class More(lib::MathUtil) { }
+
+fn main() -> Void {
+    println(str(lib::MathUtil::square(4)))   // 16
+    println(str(More::square(5)))            // 25：继承的静态调用
+}
+```
+
+## 22. team（团队命名空间）
+
+`team` 把一组函数组织在一个静态命名空间下。它不是类型也不是值：不能实例化、存储、作为
+参数传递或在类型位置使用。
+
+```larkin
+team Math {
+    fn square(n: Int) -> Int { n * n }
+
+    fn sum_squares(a: Int, b: Int) -> Int {
+        square(a) + square(b)      // 同级调用：无限定
+    }
+}
+
+fn main() -> Void {
+    println(str(Math::square(4)))          // 16
+    println(str(Math::sum_squares(3, 4)))  // 25
+}
+```
+
+* `[export] team Name { fn ... }` 声明 team。函数以 `Team::fn(args)` 调用；同一 team 内
+  声明的函数互相调用时不需要限定名。
+* `export team` 导出该命名空间。所有能绑定类的导入形式也会绑定 team：`import lib`
+  （`lib::Math::square(4)`）、`import lib as l`（`l::Math::square(4)`）、
+  `import { Math } from lib`（`Math::square(4)`）、`from lib import Math`、
+  `import lib::Math` 与 `import * from lib`。
+* team 函数是静态的（没有接收者）：不能使用 `self` 或 `super`。使用 `self` 的 team 函数
+  无法调用（**E2021**）。
+* 把 team 当作值或类型使用——`Math(...)`、`let m = Math`、把 `Math` 传给函数、
+  `let m: Math = ...`——会报 **E2024**：team 不是值。
+* team 没有字段、构造函数、实例方法或继承。
+
+## 23. `together` 与 `share`
+
+`together` 从左到右求值两个或更多 `share` 贡献，并把它们作为元组返回。它是把值收集进
+元组的普通单线程求值，不是并发。
+
+```larkin
+fn main() -> Void {
+    let (sum, product) = together {
+        share 2 + 3
+        share 2 * 3
+    }
+    println(str(sum))       // 5
+    println(str(product))   // 6
+}
+```
+
+* `together { share expr; ... }` 是表达式。每个 `share expr` 按源码顺序贡献一个元组元素：
+  上面的表达式类型是 `(Int, Int)`；三个 `share` 项产生 3 元组。
+* `share` 必须是 `together` 块的**直接语句**。在任何 `together` 之外使用 `share`，或在
+  `together` 内把它嵌套进另一个块（`if`、循环、函数体），都会报 **E2023**；请把条件写进
+  被共享的表达式内：`share if ok { 1 } else { 0 }`。
+* `share` 语句少于两个会报 **E2022**：只有一个贡献的 `together` 块无法组成元组。只有
+  一个值时请直接写表达式（或使用普通块）。
+* 结果是普通元组：可以用 `let (a, b) = together { ... }` 解构（第 19 节）、访问
+  `.0`/`.1`（第 19.3 节），或在表达式中使用。
+* `share` 是保留关键字（第 1.3 节），不能用作标识符。
+
+```larkin
+fn main() -> Void {
+    let three = together {
+        share 1
+        share 2
+        share 2 + 1
+    }
+    println(str(three.0))    // 1
+    println(str(three.2))    // 3
+
+    let one = 7              // 单个值不需要 together
+    println(str(one))
+}
+```

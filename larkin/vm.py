@@ -2954,6 +2954,226 @@ class VM:
             return value
         raise _data_type_error("float", value)
 
+    # -- VirtualASM bridge (the public `vas` module is the lmm package) ------
+    @staticmethod
+    def _vas_mod() -> Any:
+        from . import vas as vas_module
+
+        return vas_module
+
+    @staticmethod
+    def _vas_int_arg(args: list[Any], index: int, op: str) -> int:
+        value = args[index]
+        if type(value) is not int:
+            raise _data_type_error(op, value)
+        return value
+
+    @staticmethod
+    def _vas_bool_arg(args: list[Any], index: int, op: str) -> bool:
+        value = args[index]
+        if type(value) is not bool:
+            raise _data_type_error(op, value)
+        return value
+
+    @staticmethod
+    def _vas_str_arg(args: list[Any], index: int, op: str) -> str:
+        value = args[index]
+        if type(value) is not str:
+            raise _data_type_error(op, value)
+        return value
+
+    def _vas_vm(self) -> Any:
+        vas_module = self._vas_mod()
+        active = getattr(vas_module, "current_active", lambda: None)()
+        if active is not None:
+            return active
+        return vas_module.thread_vm()
+
+    def _vas_call(self, function: Any, *args: Any) -> Any:
+        vas_module = self._vas_mod()
+        try:
+            return function(*args)
+        except vas_module.VasError as error:
+            raise LarkinThrown(
+                ErrorVal("E", error.code, str(error))
+            ) from None
+
+    def _vas_program(self, handle: int) -> Any:
+        vas_module = self._vas_mod()
+        try:
+            return vas_module.lookup_program(handle)
+        except (KeyError, ValueError):
+            raise LarkinThrown(
+                ErrorVal(
+                    "E",
+                    "VASM209",
+                    "line 1: invalid VirtualASM program handle",
+                )
+            ) from None
+
+    def _builtin__vas_assemble(self, args: list[Any]) -> Any:
+        vas_module = self._vas_mod()
+        text = self._vas_str_arg(args, 0, "_vas_assemble")
+        program = self._vas_call(vas_module.assemble, text)
+        return vas_module.register_program(program)
+
+    def _builtin__vas_disassemble(self, args: list[Any]) -> Any:
+        vas_module = self._vas_mod()
+        program = self._vas_program(self._vas_int_arg(args, 0, "_vas_disassemble"))
+        return self._vas_call(vas_module.disassemble, program)
+
+    def _builtin__vas_program_size(self, args: list[Any]) -> Any:
+        program = self._vas_program(
+            self._vas_int_arg(args, 0, "_vas_program_size")
+        )
+        return int(program.size)
+
+    def _builtin__vas_program_ops(self, args: list[Any]) -> Any:
+        program = self._vas_program(
+            self._vas_int_arg(args, 0, "_vas_program_ops")
+        )
+        return [str(op) for op in program.ops]
+
+    def _builtin__vas_load(self, args: list[Any]) -> Any:
+        program = self._vas_program(self._vas_int_arg(args, 0, "_vas_load"))
+        self._vas_call(self._vas_vm().load, program)
+        return NIL
+
+    def _builtin__vas_run(self, args: list[Any]) -> Any:
+        program = self._vas_program(self._vas_int_arg(args, 0, "_vas_run"))
+        self._vas_call(self._vas_vm().run, program)
+        return NIL
+
+    def _builtin__vas_resume(self, args: list[Any]) -> Any:
+        self._vas_call(self._vas_vm().resume)
+        return NIL
+
+    def _builtin__vas_step(self, args: list[Any]) -> Any:
+        self._vas_call(self._vas_vm().step)
+        return NIL
+
+    def _builtin__vas_halted(self, args: list[Any]) -> Any:
+        return bool(self._vas_vm().halted)
+
+    def _builtin__vas_pc(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().pc)
+
+    def _builtin__vas_steps(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().steps)
+
+    def _builtin__vas_privileged(self, args: list[Any]) -> Any:
+        return bool(self._vas_vm().privileged)
+
+    def _builtin__vas_if_enabled(self, args: list[Any]) -> Any:
+        return bool(self._vas_vm().interrupts_enabled)
+
+    def _builtin__vas_export(self, args: list[Any]) -> Any:
+        name = self._vas_str_arg(args, 0, "_vas_export")
+        function = args[1]
+        if not isinstance(function, FnVal):
+            raise _data_type_error("_vas_export", function)
+        target_name = function.name
+        host = self
+
+        def callback() -> Any:
+            return host.run_function(target_name, [])
+
+        self._vas_call(self._vas_vm().export, name, callback)
+        return NIL
+
+    def _builtin__vas_call_larkin(self, args: list[Any]) -> Any:
+        name = self._vas_str_arg(args, 0, "_vas_call_larkin")
+        result = self._vas_call(self._vas_vm().call_larkin, name)
+        return result if type(result) is int else 0
+
+    def _builtin__vas_set_sp(self, args: list[Any]) -> Any:
+        addr = self._vas_int_arg(args, 0, "_vas_set_sp")
+        self._vas_call(self._vas_vm().set_sp, addr)
+        return NIL
+
+    def _builtin__vas_get_sp(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().get_sp())
+
+    def _builtin__vas_set_pc(self, args: list[Any]) -> Any:
+        addr = self._vas_int_arg(args, 0, "_vas_set_pc")
+        self._vas_call(self._vas_vm().set_pc, addr)
+        return NIL
+
+    def _builtin__vas_get_pc(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().get_pc())
+
+    def _builtin__vas_set_privileged(self, args: list[Any]) -> Any:
+        flag = self._vas_bool_arg(args, 0, "_vas_set_privileged")
+        self._vas_call(self._vas_vm().set_privileged, flag)
+        return NIL
+
+    def _builtin__vas_is_privileged(self, args: list[Any]) -> Any:
+        return bool(self._vas_vm().is_privileged())
+
+    def _builtin__vas_halt(self, args: list[Any]) -> Any:
+        self._vas_call(self._vas_vm().halt)
+        return NIL
+
+    def _builtin__vas_mem_read(self, args: list[Any]) -> Any:
+        addr = self._vas_int_arg(args, 0, "_vas_mem_read")
+        return int(self._vas_call(self._vas_vm().mem_read, addr))
+
+    def _builtin__vas_mem_write(self, args: list[Any]) -> Any:
+        addr = self._vas_int_arg(args, 0, "_vas_mem_write")
+        value = self._vas_int_arg(args, 1, "_vas_mem_write")
+        self._vas_call(self._vas_vm().mem_write, addr, value)
+        return NIL
+
+    def _builtin__vas_reg_read(self, args: list[Any]) -> Any:
+        index = self._vas_int_arg(args, 0, "_vas_reg_read")
+        return int(self._vas_call(self._vas_vm().reg_read, index))
+
+    def _builtin__vas_reg_write(self, args: list[Any]) -> Any:
+        index = self._vas_int_arg(args, 0, "_vas_reg_write")
+        value = self._vas_int_arg(args, 1, "_vas_reg_write")
+        self._vas_call(self._vas_vm().reg_write, index, value)
+        return NIL
+
+    def _builtin__vas_inject_interrupt(self, args: list[Any]) -> Any:
+        vector = self._vas_int_arg(args, 0, "_vas_inject_interrupt")
+        self._vas_call(self._vas_vm().inject_interrupt, vector)
+        return NIL
+
+    def _builtin__vas_set_interrupt_handler(self, args: list[Any]) -> Any:
+        vector = self._vas_int_arg(args, 0, "_vas_set_interrupt_handler")
+        address = self._vas_int_arg(args, 1, "_vas_set_interrupt_handler")
+        self._vas_call(
+            self._vas_vm().set_interrupt_handler, vector, address
+        )
+        return NIL
+
+    def _builtin__vas_configure(self, args: list[Any]) -> Any:
+        memory_size = self._vas_int_arg(args, 0, "_vas_configure")
+        register_count = self._vas_int_arg(args, 1, "_vas_configure")
+        step_limit = self._vas_int_arg(args, 2, "_vas_configure")
+        vas_module = self._vas_mod()
+        try:
+            new_vm = vas_module.VM(
+                memory_size=memory_size,
+                register_count=register_count,
+                step_limit=step_limit,
+            )
+        except (TypeError, ValueError) as error:
+            raise LarkinThrown(
+                ErrorVal("E", "VASM209", f"line 1: {error}")
+            ) from None
+        vas_module.set_thread_vm(new_vm)
+        return NIL
+
+    def _builtin__vas_memory_size(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().memory_size())
+
+    def _builtin__vas_register_count(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().register_count())
+
+    def _builtin__vas_step_limit(self, args: list[Any]) -> Any:
+        return int(self._vas_vm().step_limit())
+
 
 __all__ = [
     "MAX_CALL_DEPTH",

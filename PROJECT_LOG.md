@@ -413,3 +413,142 @@ must merge; unauthenticated `lmm search`/`install` use the public raw index
 inheritance, trait impls for classes and cross-module `as` downcasts remain out
 of scope. LSP hover/definition remain file-local; `path`/`git` dependencies are
 not indexed by the LSP.
+
+## Phase 5 — v0.2.4-PreRelease1: static class calls, teams, `together`/`share`, VirtualASM
+
+Pre-release candidate on `develop`; `main` remains at the previous formal release
+v0.2.3 until the pre-release is validated and merged. This phase adds language
+features on top of the Snapshot 1/2 work; nothing from the earlier snapshots
+changes.
+
+### Language additions
+
+* **Static class calls.** `Class::fn(args)` is legal when `fn`'s body does not
+  reference `self`/`super` and `fn` is not `init`; it works in the defining
+  module and across modules (any import form that binds the class, including
+  package modules) and is inherited through subclasses (`Sub::base_fn()`).
+  Instance methods and `init` called through the class report **E2021**
+  (args `class`, `name`); implicit-self instance calls are unchanged.
+  Contract additions: `ClassDecl.is_team`, `FnSig.static`, `Call.static_receiver`.
+* **Teams.** `[export] team Name { fn ... }` declares a function-only static
+  namespace, called as `Team::fn(...)`, with unqualified sibling calls inside
+  the team and the same import/cross-module binding as classes. A team is not a
+  type or value: `Team(...)`, assignment, argument passing or a type position is
+  **E2024** (arg `name`). Team functions are static; `self` in a team function
+  is not callable (**E2021**). `ClassDecl.is_team = True` marks the declaration.
+* **`together` / `share`.** `together { share expr; ... }` is an expression that
+  evaluates its `share` contributions left to right and returns them as a tuple
+  (`TogetherExpr` / `ShareExpr`). Fewer than two `share` statements is **E2022**;
+  `share` outside a `together` block or not a direct statement of it is
+  **E2023**. `share` is now reserved.
+* **Reserved keywords.** `team`, `together` and `share` join the keyword list;
+  the old `R0003` message example that used `share` as an identifier was renamed
+  (`let part = total / divisor`).
+
+### Diagnostics
+
+* New codes **E2021–E2024** (catalog 133 → 139 → **143**): bilingual
+  `messages/en.yml` + `messages/zh.yml` entries with symmetric title
+  placeholders (`E2021` `{class}`/`{name}`, `E2024` `{name}`), explain/help
+  text, `docs/en|zh/error-codes.md` rows and sections, and
+  `CODE_RANGES` entry `(2021, 2024)`.
+
+### Sample package: VirtualASM
+
+* `virtualasm` 1.0.0 (sources in `libraries/VirtualASM`): a virtual-assembly
+  toolkit with `assemble(source) -> Program`, `disassemble(program) -> Str`,
+  `run(program) -> VmResult` and `execute(source) -> Str`; registers `r0`–`r7`,
+  integer memory, operand stack and call stack; instructions `MOVI MOV ADD SUB
+  MUL DIV MOD AND OR XOR NEG NOT CMP JMP JZ JNZ JGT JLT JEQ LOAD STORE PUSH POP
+  CALL RET PRINT HALT NOP`; assembler/VM errors are catchable
+  `CustomError(E, "VASM001"/"VASM002", ...)`s. Installed with
+  `larkin lmm add virtualasm@1.0.0`; also published to the registry repository.
+
+### Documentation and editors
+
+* `docs/en|zh/language-reference.md`: reserved keywords, EBNF for `class`/`team`/
+  `together`/`share`, declarations §7.5, new sections 21 (static class calls),
+  22 (teams) and 23 (`together`/`share`).
+* `docs/en|zh/v0.2.4.md`: intro updated for Snapshot 1 → Snapshot 2 →
+  PreRelease 1, new §7 "Pre-release additions (0.2.4-PreRelease1)" with
+  examples, `virtualasm` API and E2021–E2024; tests/limitations renumbered to
+  §8 and see-also to §9.
+* `docs/en|zh/lmm.md`: `virtualasm` sample-package note in the quick start.
+* `docs/en|zh/error-codes.md`, `content.md`, `faq.md`, `README.md`,
+  `editors/lazyvim/README.md`: E2021–E2024, 143 codes, features and version
+  `0.2.4-PreRelease1` (`main` still v0.2.3).
+* `docs/ARCHITECTURE.md`: AST annotations (`ClassDecl.is_team`,
+  `TogetherExpr`/`ShareExpr`, `FnSig.static`, `Call.static_receiver`),
+  E2021–E2024 in §9, and syntax/contract notes in §11.
+* LazyVim: `syntax/larkin.vim` highlights `team`/`together`/`share` (new
+  `larkinTeam`/`larkinTogether`/`larkinShare` groups), `omni.vim` completes
+  them, `lua/plugins/larkin.lua` and the editor README are updated.
+
+### Verification
+
+* `check-messages`/`check-docs`: 143 codes, 40 docs, en/zh symmetric.
+* New unit/integration/diagnostic coverage for static class calls, teams,
+  `together`/`share`, the `virtualasm` package and E2021–E2024 is added by the
+  implementation/test tasks; the final `./ci/run-tests.sh` counts are recorded
+  in the release commit message.
+
+## Phase 6 — v0.2.4-PreRelease1: VirtualASM redesign and documentation layout
+
+Follow-up to Phase 5 before the pre-release: the VirtualASM toy package
+described in Phase 5 (8 registers, 256 memory words, `PRINT`, `VASM001`/
+`VASM002`) is **superseded** by the design in `VASM_SPEC.md`.
+
+### VirtualASM (`vas`)
+
+* `vas` is an **official extension package** distributed through `lmm`
+  (display name **VirtualASM**, `larkin lmm add vas@1.0.0`), not a `std::`
+  module. The Larkin module (`import vas`, `vas::...`), README and
+  `docs/ASM-PRIMER.md` come from the package (`libraries/VirtualASM`); the
+  runtime engine `larkin.vas` and `_vas_*` builtins ship with the compiler.
+* New machine: word-addressed signed 64-bit memory (default 65536 words),
+  16 registers `r0`–`r15` by default, downward-growing shared stack in memory,
+  default step limit 1,000,000 including `HALT`, a 256-entry vector table at
+  `0x100`, interrupts (`INT`/`IRET`/`EI`/`DI`, `inject_interrupt` FIFO,
+  `IF` flag, flags frame), privilege modes and a privilege trap vector (13).
+  Instruction set: `MOVI`, `MOV`, arithmetic/logic, `CMP`, jumps, `LOAD`/
+  `STORE`, `PUSH`/`POP`, `CALL`/`RET`, `SET_SP`, `GET_SP`, `SET_PC`, `GET_PC`,
+  `PRIV_ON`, `PRIV_OFF`, `CALL_LK`, `INT`, `IRET`, `EI`, `DI`, `HALT`/`HLT`,
+  `NOP`.
+* New APIs: Python `larkin.vas` (`assemble`, `disassemble`, `execute`,
+  `VasError`, `StepResult`, `VM` with `load`/`step`/`resume`/`run`/`export`/
+  `call_larkin` and primitives/configuration); Larkin `vas::` (`assemble`,
+  `disassemble`, `load`, `run`, `exec`, `step`, `resume`, `inject_interrupt`,
+  `set_interrupt_handler`, `export`, `call_larkin`, `set_sp`, `get_sp`,
+  `set_pc`, `get_pc`, `set_privileged`, `is_privileged`, `halt`, `mem_read`,
+  `mem_write`, `reg_read`, `reg_write`, `configure`, `memory_size`,
+  `register_count`, `step_limit`).
+* New error codes: assembly `VASM101`–`VASM105`, runtime `VASM201`–`VASM212`
+  (including `VASM210` privilege violation, `VASM211` unknown Larkin symbol /
+  `CALL_LK` failure, `VASM212` pending-queue overflow; `VASM208` reserved);
+  every message starts with `line N: `. These are VirtualASM library codes, not
+  compiler message-table codes — the compiler catalog stays at 143.
+* FakeOS demo in `demo/` (`boot.vas` + `kernel.lk` + `run.py`): the bootloader
+  uses `SET_SP`, `PRIV_ON`, `CALL_LK kernel_main`, `HALT`; the kernel exports
+  `kernel_main` and calls `vas::halt()`; `python3 demo/run.py` prints the kernel
+  line. The lmm package payload now allows `docs/*.md` (README + ASM primer).
+
+### Documentation layout and check-docs
+
+* Version pages moved to `docs/{en,zh}/version/` (`v0.2.md` … `v0.2.4.md`);
+  all links across docs/README/content/faq/error-codes/lmm/stdlib updated, and
+  links inside version pages now point to `../...`.
+* New bilingual VirtualASM docs in `docs/{en,zh}/vas/`: `index.md`,
+  `instructions.md`, `api.md`, `interrupts.md`, `errors.md`, `fakeos.md`,
+  `primer.md` (pointing to the packaged `docs/ASM-PRIMER.md`).
+* `tools/check-docs.py`: recursive discovery under `docs/<lang>/`, REQUIRED now
+  lists relative paths (root pages + `version/*` + `vas/*`), file lists must be
+  symmetric by relative path, links resolve relative to the linking file;
+  heading/fence/placeholder/CJK/error-code/README checks unchanged.
+* `version/v0.2.4.md` §7.4 rewritten for the new VirtualASM architecture/API;
+  intro notes the layout move; pre-release bullet and limitations updated.
+  `lmm.md` documents `docs/*.md` in `.lm` and the `vas` package; `content.md`,
+  `README.md`, `faq.md`, `stdlib.md`, `error-codes.md` (pointer to `vas/errors.md`
+  only) updated. `libraries/VirtualASM` and `demo/` are owned by the
+  implementation task.
+* Docs count grows from 40 to 54 files (27 per language); compiler catalog
+  remains 143 codes.

@@ -508,6 +508,76 @@ E2020:
       defer { println("cleanup") }
       return 1
 
+E2021:
+  title: "`{class}::{name}` is an instance method and needs a receiver"
+  explain: |
+    A class method may be called through the class as `Class::fn(...)` only when
+    it does not depend on an instance. A method that uses `self` (or `super`),
+    and the `init` constructor, needs a receiver, so calling it without one is
+    rejected. Methods that never mention `self`/`super` can be called both on an
+    instance and through the class (including inherited static calls such as
+    `Sub::base_fn()`).
+  help: |
+    Create an instance and call the method on it, or move the logic into a
+    method that does not use `self`:
+      class Counter {
+          let n: Int
+          fn init(n: Int) -> Void { self.n = n }
+          fn label() -> Str { "counter" }    // no self: Counter::label() is legal
+      }
+      let c = Counter::init(1)               // error: init needs a receiver
+      let c = Counter(1)                     // constructor call
+      c.label()                              // instance call
+
+E2022:
+  title: "`together` requires at least two `share` contributions"
+  explain: |
+    A `together` block evaluates its `share` items from left to right and returns
+    them together as a tuple. With fewer than two contributions there is no
+    tuple to form, so a `together` block with zero or one `share` statement is
+    rejected.
+  help: |
+    Add at least two `share` expressions, or drop `together` when you only need
+    one value:
+      let pair = together {
+          share 1 + 1
+          share 2 + 2
+      }
+      // one value: write the expression directly
+      let one = 1 + 1
+
+E2023:
+  title: "`share` must be a direct statement of a `together` block"
+  explain: |
+    `share` marks one item contributed to the enclosing `together` block and is
+    only valid as a direct statement of that block. Using `share` outside any
+    `together`, or nesting it inside another block (such as an `if`, loop or
+    function body) within a `together`, is rejected because the block could not
+    decide statically how many values it contributes.
+  help: |
+    Keep every `share` at the top level of a `together` block, and compute
+    conditional values in the expression itself:
+      let (a, b) = together {
+          share if ok { 1 } else { 0 }
+          share compute_b()
+      }
+
+E2024:
+  title: "`{name}` is a team and cannot be used as a value"
+  explain: |
+    A `team` is a static namespace for functions, not a type or a value. Call a
+    team function with `Team::fn(...)`; `Team(...)`, `let t = Team`, passing the
+    team as an argument or using it in a type position are rejected. Team
+    functions have no receiver, so a team function that uses `self` cannot be
+    called.
+  help: |
+    Call the team function directly instead of using the team as a value:
+      team Greeter {
+          fn greet() -> Str { "hi" }
+      }
+      println(Greeter::greet())    // ok
+      let g = Greeter              // error: a team is not a value
+
 E3001:
   title: "Type mismatch: expected `{expected}`, found `{found}`"
   explain: |
@@ -1170,7 +1240,7 @@ R0003:
   help: |
     Guard the divisor:
       if divisor != 0 {
-        let share = total / divisor
+        let part = total / divisor
       }
 
 R0004:

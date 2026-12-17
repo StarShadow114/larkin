@@ -5,8 +5,9 @@
 " Install:    copy to ~/.config/nvim/syntax/larkin.vim (or use the
 "             editors/lazyvim plugin directory on 'runtimepath').
 "
-" Covers v0.1 + v0.2 + v0.2.2 + v0.2.3: keywords (including and/or/not, do/until,
-" guard, defer, is), the `as?` safe cast, `is not` / `not is` type tests,
+" Covers v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4 pre-release: keywords (including
+" and/or/not, do/until, guard, defer, is, team/together/share), the `as?` safe
+" cast, `is not` / `not is` type tests,
 " type keywords, @attributes, # directives and #![inner attributes], shebang
 " lines, strings/chars with escapes, decimal, long (123L), hex and binary
 " numbers, comments, operators, functions, user types, stdlib modules, builtins,
@@ -51,9 +52,9 @@ syn match   larkinNumber  /\<0[bB][01_]\+\%(L\)\?\>/
 syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 
 " ---------------------------------------------------------------------------
-" Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3)
+" Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4 pre-release)
 " ---------------------------------------------------------------------------
-syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is
+syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share
 
 " v0.2.3 keyword groups: defined after larkinKeyword so they win at the same
 " start position.  `and`/`or`/`not` are logical operators, `is` is the runtime
@@ -64,6 +65,13 @@ syn keyword larkinTypeTest  is
 syn keyword larkinRepeat    do until
 syn keyword larkinGuard     guard
 syn keyword larkinDefer     defer
+
+" v0.2.4 pre-release keyword groups: `team` declares a static function
+" namespace, `together` introduces a tuple-collection expression and `share`
+" contributes one value to it.  `share` is a reserved keyword (not an identifier).
+syn keyword larkinTeam      team
+syn keyword larkinTogether  together
+syn keyword larkinShare     share
 
 " ---------------------------------------------------------------------------
 " Types and error kinds
@@ -119,6 +127,9 @@ hi def link larkinTypeTest     Operator
 hi def link larkinRepeat       Repeat
 hi def link larkinGuard        Conditional
 hi def link larkinDefer        Statement
+hi def link larkinTeam         Structure
+hi def link larkinTogether     Keyword
+hi def link larkinShare        Statement
 hi def link larkinCast         Operator
 
 let b:current_syntax = "larkin"

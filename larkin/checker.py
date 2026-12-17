@@ -238,6 +238,38 @@ _BUILTIN_NAMES = frozenset(
         "mem_read",
         "mem_write",
         "mem_len",
+        "_vas_assemble",
+        "_vas_disassemble",
+        "_vas_program_size",
+        "_vas_program_ops",
+        "_vas_load",
+        "_vas_run",
+        "_vas_resume",
+        "_vas_step",
+        "_vas_halted",
+        "_vas_pc",
+        "_vas_steps",
+        "_vas_privileged",
+        "_vas_if_enabled",
+        "_vas_export",
+        "_vas_call_larkin",
+        "_vas_set_sp",
+        "_vas_get_sp",
+        "_vas_set_pc",
+        "_vas_get_pc",
+        "_vas_set_privileged",
+        "_vas_is_privileged",
+        "_vas_halt",
+        "_vas_mem_read",
+        "_vas_mem_write",
+        "_vas_reg_read",
+        "_vas_reg_write",
+        "_vas_inject_interrupt",
+        "_vas_set_interrupt_handler",
+        "_vas_configure",
+        "_vas_memory_size",
+        "_vas_register_count",
+        "_vas_step_limit",
     }
 )
 
@@ -346,6 +378,38 @@ _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "mem_read": (2, 2),
     "mem_write": (3, 3),
     "mem_len": (1, 1),
+    "_vas_assemble": (1, 1),
+    "_vas_disassemble": (1, 1),
+    "_vas_program_size": (1, 1),
+    "_vas_program_ops": (1, 1),
+    "_vas_load": (1, 1),
+    "_vas_run": (1, 1),
+    "_vas_resume": (0, 0),
+    "_vas_step": (0, 0),
+    "_vas_halted": (0, 0),
+    "_vas_pc": (0, 0),
+    "_vas_steps": (0, 0),
+    "_vas_privileged": (0, 0),
+    "_vas_if_enabled": (0, 0),
+    "_vas_export": (2, 2),
+    "_vas_call_larkin": (1, 1),
+    "_vas_set_sp": (1, 1),
+    "_vas_get_sp": (0, 0),
+    "_vas_set_pc": (1, 1),
+    "_vas_get_pc": (0, 0),
+    "_vas_set_privileged": (1, 1),
+    "_vas_is_privileged": (0, 0),
+    "_vas_halt": (0, 0),
+    "_vas_mem_read": (1, 1),
+    "_vas_mem_write": (2, 2),
+    "_vas_reg_read": (1, 1),
+    "_vas_reg_write": (2, 2),
+    "_vas_inject_interrupt": (1, 1),
+    "_vas_set_interrupt_handler": (2, 2),
+    "_vas_configure": (3, 3),
+    "_vas_memory_size": (0, 0),
+    "_vas_register_count": (0, 0),
+    "_vas_step_limit": (0, 0),
 }
 
 _BUILTIN_RETS: dict[str, Type] = {
@@ -455,6 +519,38 @@ _BUILTIN_RETS: dict[str, Type] = {
     "mem_read": INT,
     "mem_write": VOID,
     "mem_len": INT,
+    "_vas_assemble": INT,
+    "_vas_disassemble": STR,
+    "_vas_program_size": INT,
+    "_vas_program_ops": ArrayType(STR),
+    "_vas_load": VOID,
+    "_vas_run": VOID,
+    "_vas_resume": VOID,
+    "_vas_step": VOID,
+    "_vas_halted": BOOL,
+    "_vas_pc": INT,
+    "_vas_steps": INT,
+    "_vas_privileged": BOOL,
+    "_vas_if_enabled": BOOL,
+    "_vas_export": VOID,
+    "_vas_call_larkin": INT,
+    "_vas_set_sp": VOID,
+    "_vas_get_sp": INT,
+    "_vas_set_pc": VOID,
+    "_vas_get_pc": INT,
+    "_vas_set_privileged": VOID,
+    "_vas_is_privileged": BOOL,
+    "_vas_halt": VOID,
+    "_vas_mem_read": INT,
+    "_vas_mem_write": VOID,
+    "_vas_reg_read": INT,
+    "_vas_reg_write": VOID,
+    "_vas_inject_interrupt": VOID,
+    "_vas_set_interrupt_handler": VOID,
+    "_vas_configure": VOID,
+    "_vas_memory_size": INT,
+    "_vas_register_count": INT,
+    "_vas_step_limit": INT,
 }
 
 _LABEL_PREVIOUS = "previous_definition"
@@ -603,6 +699,7 @@ class Checker:
         self.loop_depth: int = 0
         self.defer_depth: int = 0
         self.type_params: dict[str, TypeVar] = {}
+        self.team_context: str | None = None
 
         self._interface: Interface | None = None
 
@@ -1096,6 +1193,7 @@ class Checker:
             is_method=bool(getattr(decl, "is_method", False)),
             receiver_type=getattr(decl, "receiver_type", None),
             trait_name=getattr(decl, "trait_name", None),
+            static=bool(getattr(decl, "is_static", False)),
         )
 
     def _fn_sig(self, decl: ast.FnDecl) -> FnSig:
@@ -1171,6 +1269,29 @@ class Checker:
         decl.variant_payloads = variant_payloads
         decl.generic = bool(decl.type_params)
 
+    def _method_uses_receiver(self, decl: ast.FnDecl) -> bool:
+        """True when a method body mentions ``self`` or ``super`` anywhere.
+
+        Used to decide whether a class/team method is callable directly as
+        ``Class::fn(...)``: only methods that never touch the receiver (and are
+        not ``init``) are static members.
+        """
+        if decl.body is None:
+            return True
+        stack: list[ast.Node] = [decl.body]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.SuperExpr):
+                return True
+            if isinstance(node, ast.Var) and node.name == "self":
+                return True
+            if isinstance(node, ast.Path) and any(
+                segment == "self" for segment in node.segments
+            ):
+                return True
+            stack.extend(node.children())
+        return False
+
     def _sign_class(self, decl: ast.ClassDecl) -> None:
         qualified = qualify(self.module_path, decl.name)
         if qualified in self.class_sigs:
@@ -1235,6 +1356,12 @@ class Checker:
                 None,
                 decl.name,
             )
+            is_static = (
+                method.name != "init"
+                and not self._method_uses_receiver(method)
+            )
+            method.is_static = is_static
+            self.decl_sigs[id(method)] = self._build_fn_sig(method)
             methods.append(self._fn_sig(method))
         # Overrides replace inherited methods with the same name.
         merged: list[FnSig] = [
@@ -1253,6 +1380,7 @@ class Checker:
             base=base,
             fields=tuple(inherited_fields),
             methods=tuple(merged),
+            is_team=bool(getattr(decl, "is_team", False)),
         )
         self.class_sigs[qualified] = signature
         self._signing_classes.discard(qualified)
@@ -1604,6 +1732,17 @@ class Checker:
                                 "E3020", texpr.span, name=reference.qualified
                             )
                         result = ErrorType()
+                    elif reference.kind == "class" and self._is_team_qualified(
+                        reference.qualified
+                    ):
+                        # A team is a function namespace, not a type.
+                        if report:
+                            self.bag.add(
+                                "E2024",
+                                texpr.span,
+                                name=short_name(reference.qualified),
+                            )
+                        result = ErrorType()
                     else:
                         if len(args) != len(reference.type_params):
                             if report:
@@ -1777,6 +1916,78 @@ class Checker:
         if interface is None:
             return None
         return interface.classes.get(short_name(qualified))
+
+    def _is_team_qualified(self, qualified: str) -> bool:
+        """True when ``qualified`` names a ``team`` (local or imported)."""
+        if module_of(qualified) == self.module_path:
+            decl = self.classes.get(short_name(qualified))
+            if decl is not None:
+                return bool(getattr(decl, "is_team", False))
+        signature = self._dep_class_sig(qualified)
+        return bool(getattr(signature, "is_team", False))
+
+    def _class_member_call(
+        self, segments: list[str]
+    ) -> tuple[ClassSig, FnSig, str] | None:
+        """Resolve ``Class::member`` (local, imported or qualified) to a member.
+
+        Returns ``(class_sig, member_sig, target_qualified_name)`` or ``None``
+        when the path does not name a class/team member (the caller then falls
+        back to construction or a generic path error).
+        """
+        if len(segments) < 2:
+            return None
+        class_name = segments[-2]
+        member_name = segments[-1]
+        qualifier = segments[:-2]
+        reference = self._lookup_type_ref(class_name, qualifier)
+        if reference is None or reference.kind != "class":
+            return None
+        class_sig = self.class_sigs.get(reference.qualified) or self._dep_class_sig(
+            reference.qualified
+        )
+        if class_sig is None:
+            return None
+        member = class_sig.method_map().get(member_name)
+        if member is None:
+            return None
+        receiver = member.receiver_type
+        declaring = (
+            receiver.name
+            if isinstance(receiver, NamedType)
+            else class_sig.name
+        )
+        return class_sig, member, f"{declaring}::{member_name}"
+
+    def _team_member_call(
+        self, team_qualified: str, member_name: str
+    ) -> tuple[FnSig, str, str, bool] | None:
+        """Resolve an unqualified sibling call inside a team body.
+
+        Returns ``(sig, target, team_short_name, is_static)`` or ``None`` when
+        the name is not a member of the enclosing team.
+        """
+        class_sig = self.class_sigs.get(team_qualified) or self._dep_class_sig(
+            team_qualified
+        )
+        if class_sig is None:
+            return None
+        member = class_sig.method_map().get(member_name)
+        if member is None:
+            return None
+        receiver = member.receiver_type
+        declaring = (
+            receiver.name if isinstance(receiver, NamedType) else class_sig.name
+        )
+        is_static = (
+            bool(getattr(member, "static", False)) and member_name != "init"
+        )
+        return (
+            member,
+            f"{declaring}::{member_name}",
+            short_name(class_sig.name),
+            is_static,
+        )
 
     def _lookup_function(self, name: str) -> tuple[FnSig, str, str] | None:
         decl = self.functions.get(name)
@@ -2001,8 +2212,15 @@ class Checker:
                 self._check_function(decl, None, None)
             elif isinstance(decl, ast.ClassDecl):
                 receiver = NamedType(qualify(self.module_path, decl.name))
+                team_name = (
+                    qualify(self.module_path, decl.name)
+                    if getattr(decl, "is_team", False)
+                    else None
+                )
                 for method in decl.methods:
-                    self._check_function(method, receiver, None)
+                    self._check_function(
+                        method, receiver, None, team_name=team_name
+                    )
             elif isinstance(decl, ast.ImplDecl):
                 target: Type = (
                     NamedType(decl.type_name)
@@ -2083,6 +2301,7 @@ class Checker:
         receiver_type: Type | None,
         trait_name: str | None,
         extra_type_params: dict[str, TypeVar] | None = None,
+        team_name: str | None = None,
     ) -> None:
         if decl.body is None:
             return
@@ -2095,6 +2314,7 @@ class Checker:
             receiver=receiver_type,
             is_method=receiver_type is not None,
         )
+        self.team_context = team_name
         self.loop_depth = 0
         self.defer_depth = 0
         self.local_log = []
@@ -2150,6 +2370,7 @@ class Checker:
         self._pop_scope()
         self._emit_local_warnings()
         self.fn_ctx = None
+        self.team_context = None
         self.type_params = {}
         self.local_log = []
         self.scopes = []
@@ -2495,6 +2716,10 @@ class Checker:
             return self._check_unwrap(node)
         if isinstance(node, ast.RangeExpr):
             return self._check_range(node, allow_range)
+        if isinstance(node, ast.TogetherExpr):
+            return self._check_together(node, expected)
+        if isinstance(node, ast.ShareExpr):
+            return self._check_share(node)
         if isinstance(node, ast.Block):
             block_type, _ = self._check_block(node, expected=expected)
             return block_type
@@ -2559,6 +2784,46 @@ class Checker:
             found = type_to_str(expected)
         self.bag.add("E3017", node.span, found=found)
         return NIL
+
+    def _check_together(
+        self, node: ast.TogetherExpr, expected: Type | None = None
+    ) -> Type:
+        """Check ``together { share a; share b; ... }`` (a tuple value).
+
+        With fewer than two shares the construct is rejected with E2022; every
+        share is still checked so its errors are not hidden.
+        """
+        expected_items: tuple[Type, ...] | None = None
+        candidate = expected
+        if isinstance(candidate, OptionalType):
+            candidate = candidate.inner
+        if isinstance(candidate, TupleType) and len(candidate.items) == len(
+            node.shares
+        ):
+            expected_items = candidate.items
+        types: list[Type] = []
+        for index, share in enumerate(node.shares):
+            item_expected = (
+                expected_items[index] if expected_items is not None else None
+            )
+            if isinstance(share, ast.ShareExpr):
+                value_type = self._check_expr(
+                    share.value, expected=item_expected
+                )
+                self._annotate(share, value_type)
+                types.append(value_type)
+            else:
+                types.append(self._check_expr(share, expected=item_expected))
+        if len(node.shares) < 2:
+            self.bag.add("E2022", node.span)
+            return self._annotate(node, ErrorType())
+        return self._annotate(node, TupleType(tuple(types)))
+
+    def _check_share(self, node: ast.ShareExpr) -> Type:
+        """A ``share`` outside a ``together`` block is E2023."""
+        self._check_expr(node.value)
+        self.bag.add("E2023", node.span)
+        return self._annotate(node, ErrorType())
 
     def _check_array(self, node: ast.ArrayLit, expected: Type | None) -> Type:
         if not node.items:
@@ -2629,7 +2894,14 @@ class Checker:
             return self._annotate(node, self._builtin_type(node.name))
         reference = self._lookup_type_ref(node.name, [])
         if reference is not None:
-            self.bag.add("E3007", node.span, found=reference.qualified)
+            if reference.kind == "class" and self._is_team_qualified(
+                reference.qualified
+            ):
+                self.bag.add(
+                    "E2024", node.span, name=short_name(reference.qualified)
+                )
+            else:
+                self.bag.add("E3007", node.span, found=reference.qualified)
             return self._annotate(node, ErrorType())
         if node.name in ("E", "W", "R"):
             node.binding_kind = "error_kind"
@@ -2723,7 +2995,14 @@ class Checker:
         if len(segments) >= 2:
             reference = self._lookup_type_ref(segments[-1], segments[:-1])
             if reference is not None and reference.kind == "class":
-                self.bag.add("E3007", node.span, found=reference.qualified)
+                if self._is_team_qualified(reference.qualified):
+                    self.bag.add(
+                        "E2024",
+                        node.span,
+                        name=short_name(reference.qualified),
+                    )
+                else:
+                    self.bag.add("E3007", node.span, found=reference.qualified)
                 return self._annotate(node, ErrorType())
         self.bag.add("E2002", node.span, name="::".join(segments))
         return self._annotate(node, ErrorType())
@@ -2856,6 +3135,26 @@ class Checker:
             for argument in node.args:
                 self._check_expr(argument)
             return self._annotate(node, ErrorType())
+        # Inside a team body, sibling members resolve before module functions
+        # and globals: `fn b() { a() }` calls `Team::a` when `a` is a member.
+        if self.team_context is not None:
+            sibling = self._team_member_call(self.team_context, callee.name)
+            if sibling is not None:
+                signature, target, team_short, is_static = sibling
+                callee.binding_kind = "fn"
+                callee.fn_name = target
+                callee.type = FnType(tuple(signature.params), signature.ret)
+                self.used_functions.add(target)
+                if not is_static:
+                    self.bag.add(
+                        "E2021",
+                        callee.span,
+                        **{"class": team_short, "name": callee.name},
+                    )
+                result = self._static_call(node, signature, target, expected)
+                if is_static:
+                    node.static_receiver = True
+                return result
         function = self._lookup_function(callee.name)
         if function is not None:
             signature, qualified, _module = function
@@ -2891,6 +3190,23 @@ class Checker:
             )
         reference = self._lookup_type_ref(callee.name, [])
         if reference is not None and reference.kind == "class":
+            if self._is_team_qualified(reference.qualified):
+                # A team is a function namespace, not a constructible value.
+                self.bag.add(
+                    "E2024",
+                    callee.span,
+                    name=short_name(reference.qualified),
+                )
+                callee.type = ErrorType()
+                for argument in node.args:
+                    self._check_expr(argument)
+                node.call_kind = "fn"
+                node.target_name = ""
+                node.mono_args = []
+                node.mono_key = None
+                node.is_method_call = False
+                node.receiver_type = None
+                return self._annotate(node, ErrorType())
             return self._construct_class(node, callee, reference)
         if reference is not None:
             self.bag.add("E3007", callee.span, found=reference.qualified)
@@ -2986,9 +3302,47 @@ class Checker:
             return self._enum_construction(
                 node, callee, enum_sig, enum_qualified, variant, expected
             )
+        member = self._class_member_call(segments)
+        if member is not None:
+            class_sig, signature, target = member
+            member_name = segments[-1]
+            callee.binding_kind = "fn"
+            callee.fn_name = target
+            callee.type = FnType(tuple(signature.params), signature.ret)
+            self.used_functions.add(target)
+            is_static = (
+                bool(getattr(signature, "static", False))
+                and member_name != "init"
+            )
+            if not is_static:
+                self.bag.add(
+                    "E2021",
+                    callee.span,
+                    **{"class": short_name(class_sig.name), "name": member_name},
+                )
+            result = self._static_call(node, signature, target, expected)
+            if is_static:
+                node.static_receiver = True
+            return result
         if len(segments) >= 2:
             reference = self._lookup_type_ref(segments[-1], segments[:-1])
             if reference is not None and reference.kind == "class":
+                if self._is_team_qualified(reference.qualified):
+                    self.bag.add(
+                        "E2024",
+                        callee.span,
+                        name=short_name(reference.qualified),
+                    )
+                    callee.type = ErrorType()
+                    for argument in node.args:
+                        self._check_expr(argument)
+                    node.call_kind = "fn"
+                    node.target_name = ""
+                    node.mono_args = []
+                    node.mono_key = None
+                    node.is_method_call = False
+                    node.receiver_type = None
+                    return self._annotate(node, ErrorType())
                 return self._construct_class(node, callee, reference)
         self.bag.add("E2002", callee.span, name="::".join(segments))
         callee.type = ErrorType()
@@ -3555,7 +3909,16 @@ class Checker:
                 self._check_expr(field_init.value)
             return self._annotate(node, ErrorType())
         if reference.kind != "struct":
-            self.bag.add("E3021", type_expr.span, name=reference.qualified)
+            if reference.kind == "class" and self._is_team_qualified(
+                reference.qualified
+            ):
+                self.bag.add(
+                    "E2024",
+                    type_expr.span,
+                    name=short_name(reference.qualified),
+                )
+            else:
+                self.bag.add("E3021", type_expr.span, name=reference.qualified)
             for field_init in node.fields:
                 self._check_expr(field_init.value)
             return self._annotate(node, ErrorType())

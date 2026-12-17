@@ -54,6 +54,36 @@ TERMUX_ENV = {
 }
 
 
+def _vas_engine_available() -> bool:
+    try:
+        from larkin import vas
+    except Exception:
+        return False
+    return callable(getattr(vas, "assemble", None))
+
+
+VAS_ENGINE = _vas_engine_available()
+requires_vas = unittest.skipUnless(VAS_ENGINE, "larkin.vas assembler is not available")
+
+BOOT_VAS = """start:
+    SET_SP 65536
+    PRIV_ON
+    CALL_LK kernel_main
+    HALT
+"""
+
+# `FROB` is an unknown mnemonic on line 2 (1-based) -> VASM102.
+BROKEN_VAS = """NOP
+FROB r0
+HALT
+"""
+
+KERNEL_LK = """export fn kernel_main() -> Void {
+    println("hello from the kernel")
+}
+"""
+
+
 def _published(sent):
     return [m for m in sent if m.get("method") == "textDocument/publishDiagnostics"]
 
@@ -407,6 +437,241 @@ class ServerCrossFileTests(unittest.TestCase):
         self.assertIn("E0503", _codes(main_diagnostics))
         # The saved dependency itself is still published.
         self.assertIsNotNone(_diagnostics_for(sent, self.math_uri))
+
+
+# --------------------------------------------------------------------------
+# VirtualASM (.vas) project scanning (v0.2.4-PreRelease1)
+# --------------------------------------------------------------------------
+
+
+class VasProjectTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "project.yml").write_text(PROJECT_YML, encoding="utf-8")
+        (self.root / "src").mkdir(parents=True)
+        self.main = self.root / "src" / "main.lk"
+        self.main.write_text(
+            'fn main() -> Void {\n    println("ok")\n}\n', encoding="utf-8"
+        )
+        self.kernel = self.root / "src" / "kernel.lk"
+        self.kernel.write_text(KERNEL_LK, encoding="utf-8")
+        # `boot.vas` sits at the project root, `broken.vas` under `src/`.
+        self.boot = self.root / "boot.vas"
+        self.boot.write_text(BOOT_VAS, encoding="utf-8")
+        self.broken = self.root / "src" / "broken.vas"
+        self.broken.write_text(BROKEN_VAS, encoding="utf-8")
+
+    def _keys(self) -> tuple[Path, Path, Path]:
+        return (
+            lsp_project.normalize_path(self.main),
+            lsp_project.normalize_path(self.boot),
+            lsp_project.normalize_path(self.broken),
+        )
+
+    def test_index_scans_project_vas_files(self) -> None:
+        index = lsp_project.build_index(self.main, self.root)
+        self.assertIn(self.boot.resolve(), index.vas_files)
+        self.assertIn(self.broken.resolve(), index.vas_files)
+        # `.vas` files are not Larkin modules.
+        self.assertNotIn("boot", index.project_modules)
+        self.assertNotIn("broken", index.project_modules)
+        self.assertIn("kernel", index.project_modules)
+
+    @requires_vas
+    def test_analyze_vas_files_reports_assembly_errors(self) -> None:
+        index = lsp_project.build_index(self.main, self.root)
+        result = lsp_project.analyze_vas_files(index)
+        boot_key = lsp_project.normalize_path(self.boot)
+        broken_key = lsp_project.normalize_path(self.broken)
+        self.assertIn(boot_key, result)
+        self.assertEqual(result[boot_key], [])
+        self.assertIn(broken_key, result)
+        issues = result[broken_key]
+        self.assertTrue(issues)
+        self.assertEqual(issues[0].code, "VASM102")
+        self.assertEqual(issues[0].line, 2)
+        self.assertTrue(issues[0].message.startswith("line 2: "))
+        self.assertEqual(issues[0].severity, 1)
+
+    @requires_vas
+    def test_analyze_vas_files_can_skip_project_files(self) -> None:
+        index = lsp_project.build_index(self.main, self.root)
+        boot_key = lsp_project.normalize_path(self.boot)
+        result = lsp_project.analyze_vas_files(
+            index, {boot_key: "FROB\n"}, include_project=False
+        )
+        self.assertIn(boot_key, result)
+        self.assertEqual(result[boot_key][0].code, "VASM102")
+        self.assertNotIn(lsp_project.normalize_path(self.broken), result)
+
+    @requires_vas
+    def test_analyze_documents_includes_project_vas(self) -> None:
+        main_key, boot_key, broken_key = self._keys()
+        main_text = self.main.read_text(encoding="utf-8")
+        diagnostics = analyze_documents({main_key: main_text}, self.main)
+        self.assertEqual(diagnostics.get(main_key, []), [])
+        self.assertNotIn(boot_key, diagnostics)
+        self.assertIn(broken_key, diagnostics)
+        first = diagnostics[broken_key][0]
+        self.assertEqual(first["source"], "larkin-vas")
+        self.assertEqual(first["severity"], 1)
+        self.assertEqual(first["code"], "VASM102")
+        self.assertTrue(first["message"].startswith("line 2: "))
+        self.assertEqual(first["range"]["start"]["line"], 1)
+        self.assertEqual(first["range"]["end"]["line"], 1)
+
+    @requires_vas
+    def test_project_analysis_false_keeps_open_vas_only(self) -> None:
+        main_key, boot_key, broken_key = self._keys()
+        main_text = self.main.read_text(encoding="utf-8")
+        diagnostics = analyze_documents(
+            {main_key: main_text, boot_key: "FROB\n"},
+            self.main,
+            project_analysis=False,
+        )
+        self.assertNotIn(broken_key, diagnostics)
+        self.assertIn(boot_key, diagnostics)
+        self.assertEqual(diagnostics[boot_key][0]["code"], "VASM102")
+        self.assertEqual(diagnostics[boot_key][0]["range"]["start"]["line"], 0)
+
+    @requires_vas
+    def test_open_vas_is_analyzed_without_project_analysis(self) -> None:
+        _main_key, boot_key, broken_key = self._keys()
+        diagnostics = analyze_documents(
+            {boot_key: "FROB\n"}, self.boot, project_analysis=False
+        )
+        self.assertIn(boot_key, diagnostics)
+        self.assertEqual(diagnostics[boot_key][0]["source"], "larkin-vas")
+        self.assertNotIn(broken_key, diagnostics)
+
+    def test_vas_diagnostics_tolerate_missing_engine(self) -> None:
+        with patch.object(lsp_project, "_vas_module", return_value=None):
+            index = lsp_project.build_index(self.main, self.root)
+            self.assertEqual(lsp_project.analyze_vas_files(index), {})
+            self.assertEqual(lsp_project.analyze_vas_source("FROB\n"), [])
+
+
+class VasProjectServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "project.yml").write_text(PROJECT_YML, encoding="utf-8")
+        (self.root / "src").mkdir(parents=True)
+        self.main = self.root / "src" / "main.lk"
+        self.main.write_text(
+            'fn main() -> Void {\n    println("ok")\n}\n', encoding="utf-8"
+        )
+        self.kernel = self.root / "src" / "kernel.lk"
+        self.kernel.write_text(KERNEL_LK, encoding="utf-8")
+        self.boot = self.root / "boot.vas"
+        self.boot.write_text(BOOT_VAS, encoding="utf-8")
+        self.broken = self.root / "src" / "broken.vas"
+        self.broken.write_text(BROKEN_VAS, encoding="utf-8")
+        self.main_uri = path_to_uri(self.main.resolve())
+        self.boot_uri = path_to_uri(self.boot.resolve())
+        self.broken_uri = path_to_uri(self.broken.resolve())
+
+    def _server(self, env, initialization_options=None):
+        sent = []
+        params = {"rootUri": path_to_uri(self.root.resolve())}
+        if initialization_options is not None:
+            params["initializationOptions"] = initialization_options
+        with patch.dict(os.environ, env):
+            server = Server(send=sent.append, stderr=io.StringIO())
+            server.handle({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": params,
+            })
+        return server, sent
+
+    @staticmethod
+    def _open(server, uri, text, language_id="larkin", version=1):
+        server.handle({
+            "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": {"textDocument": {
+                "uri": uri, "languageId": language_id, "version": version, "text": text,
+            }},
+        })
+
+    @requires_vas
+    def test_opening_lk_publishes_closed_project_vas_errors(self) -> None:
+        server, sent = self._server(FULL_ENV)
+        self._open(server, self.main_uri, self.main.read_text(encoding="utf-8"))
+        broken_diagnostics = _diagnostics_for(sent, self.broken_uri)
+        self.assertIsNotNone(broken_diagnostics)
+        self.assertIn("VASM102", _codes(broken_diagnostics))
+        self.assertEqual(broken_diagnostics[0]["source"], "larkin-vas")
+        self.assertEqual(broken_diagnostics[0]["range"]["start"]["line"], 1)
+        # The valid `boot.vas` is not published for a closed file.
+        self.assertIsNone(_diagnostics_for(sent, self.boot_uri))
+
+    @requires_vas
+    def test_open_vas_overlay_errors_and_fix(self) -> None:
+        server, sent = self._server(FULL_ENV)
+        self._open(server, self.boot_uri, "FROB\n", language_id="vas")
+        diagnostics = _diagnostics_for(sent, self.boot_uri)
+        self.assertTrue(diagnostics)
+        self.assertEqual(diagnostics[0]["source"], "larkin-vas")
+        self.assertEqual(diagnostics[0]["code"], "VASM102")
+        self.assertEqual(diagnostics[0]["range"]["start"]["line"], 0)
+        sent.clear()
+        server.handle({
+            "jsonrpc": "2.0", "method": "textDocument/didChange",
+            "params": {
+                "textDocument": {"uri": self.boot_uri, "version": 2},
+                "contentChanges": [{"text": BOOT_VAS}],
+            },
+        })
+        self.assertEqual(_diagnostics_for(sent, self.boot_uri), [])
+
+    @requires_vas
+    def test_light_mode_default_still_scans_project_vas(self) -> None:
+        server, sent = self._server(TERMUX_ENV)
+        self._open(server, self.main_uri, self.main.read_text(encoding="utf-8"))
+        broken_diagnostics = _diagnostics_for(sent, self.broken_uri)
+        self.assertIsNotNone(broken_diagnostics)
+        self.assertIn("VASM102", _codes(broken_diagnostics))
+
+    @requires_vas
+    def test_project_analysis_false_still_checks_open_vas(self) -> None:
+        server, sent = self._server(
+            TERMUX_ENV, {"larkin": {"light": True, "project_analysis": False}}
+        )
+        self.assertFalse(server.overrides["project_analysis"])
+        self._open(server, self.main_uri, self.main.read_text(encoding="utf-8"))
+        self.assertIsNone(_diagnostics_for(sent, self.broken_uri))
+        # Open `.vas` buffers are assembled even without project analysis.
+        self._open(server, self.boot_uri, "FROB\n", language_id="vas")
+        diagnostics = _diagnostics_for(sent, self.boot_uri)
+        self.assertTrue(diagnostics)
+        self.assertEqual(diagnostics[0]["source"], "larkin-vas")
+        self.assertEqual(diagnostics[0]["code"], "VASM102")
+
+    def test_vas_completion_offers_project_exports_via_server(self) -> None:
+        server, _sent = self._server(FULL_ENV)
+        self._open(server, self.boot_uri, BOOT_VAS, language_id="vas")
+        response = server.handle({
+            "jsonrpc": "2.0", "id": 3, "method": "textDocument/completion",
+            "params": {
+                "textDocument": {"uri": self.boot_uri},
+                "position": {"line": 3, "character": 12},
+            },
+        })
+        items = response["result"]
+        labels = {item["label"] for item in items}
+        self.assertIn("MOVI", labels)
+        self.assertIn("r0", labels)
+        self.assertIn("start", labels)
+        self.assertIn("kernel_main", labels)
+        export = next(item for item in items if item["label"] == "kernel_main")
+        self.assertEqual(export["kind"], 3)
+        self.assertIn("CALL_LK", export["detail"])
+        self.assertIn("CALL_LK kernel_main", export["documentation"]["value"])
+        # Larkin keywords are not offered in `.vas` completion.
+        self.assertNotIn("fn", labels)
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -1,4 +1,4 @@
-"""End-to-end tests for v0.2.4-Snapshot2: the lmm package manager.
+"""End-to-end tests for v0.2.4-PreRelease1: the lmm package manager.
 
 Every test drives the real launchers (``bin/larkin lmm`` and ``bin/lmm``) as
 subprocesses against throw-away projects and a *local* registry directory

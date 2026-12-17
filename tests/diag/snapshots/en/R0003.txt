@@ -11,7 +11,7 @@ error[R0003]: Division by zero
   = help:
     Guard the divisor:
       if divisor != 0 {
-        let share = total / divisor
+        let part = total / divisor
       }
 
 stack trace:

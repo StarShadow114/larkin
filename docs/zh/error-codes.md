@@ -74,6 +74,10 @@
 | E2017 | error | `self` outside method | `self` 用在方法之外 |
 | E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 |
 | E2020 | error | defer body cannot use a keyword | defer 块不能使用控制转移关键字 |
+| E2021 | error | `Class::fn(...)` needs a receiver | `Class::fn(...)` 需要接收者 |
+| E2022 | error | `together` needs at least two `share` items | `together` 至少需要两个 `share` 项 |
+| E2023 | error | `share` must be directly inside `together` | `share` 必须直接位于 `together` 块内 |
+| E2024 | error | team cannot be used as a value | team 不能用作值 |
 | E3001 | error | type mismatch | 类型不匹配 |
 | E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
 | E3003 | error | unsupported operator | 不支持的运算符 |
@@ -752,6 +756,133 @@ fn work() -> Int {
 
 `defer` 块内允许调用函数与使用 `raise`；只有把控制流移出该块的语句会被拒绝。消息中的
 `{keyword}` 是 `return`、`break` 或 `continue`。
+
+### E2021 · 通过类调用实例方法
+
+只有方法体不引用 `self` 或 `super` 且方法不是 `init` 时，`Class::fn(...)` 才合法。通过类
+调用实例方法或构造函数会被拒绝：
+
+```larkin
+class Counter {
+    let n: Int
+    fn init(n: Int) -> Void { self.n = n }
+    fn bump() -> Void { self.n = self.n + 1 }
+    fn kind() -> Str { "counter" }     // 不用 self/super：静态调用合法
+}
+
+fn main() -> Void {
+    let c = Counter(1)
+    c.bump()                           // 实例调用
+    println(Counter::kind())           // 通过类静态调用
+    Counter::bump()                    // E2021：`Counter::bump` 使用了 `self`
+}
+```
+
+```larkin
+class Counter {
+    let n: Int
+    fn init(n: Int) -> Void { self.n = n }
+    fn bump() -> Void { self.n = self.n + 1 }
+    fn kind() -> Str { "counter" }
+}
+
+fn main() -> Void {
+    let c = Counter(1)
+    c.bump()
+    println(Counter::kind())
+}
+```
+
+完全不提及 `self`/`super` 的方法既可以在实例上调用（`c.kind()`），也可以通过类调用
+（`Counter::kind()`），包括通过子类的继承静态调用（`class Sub(Counter)` → `Sub::kind()`）。
+诊断会给出类名与方法名。
+
+### E2022 · `together` 至少需要两个 `share` 贡献
+
+```larkin
+fn main() -> Void {
+    let only = together {
+        share 1 + 1    // E2022：together 至少需要两个 `share` 贡献
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        share 1 + 1
+        share 2 + 2
+    }
+    println(str(a + b))    // 6
+}
+```
+
+每个 `share` 按源码顺序贡献一个值，`together` 表达式把它们作为元组返回。零个或一个
+`share` 无法组成元组；只有一个值时请直接写表达式（或使用普通块）。
+
+### E2023 · `share` 位于 `together` 之外或被嵌套
+
+```larkin
+fn main() -> Void {
+    let x = share 1    // E2023：share 位于 `together` 块之外
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        if true {
+            share 1    // E2023：不是 `together` 块的直接语句
+        }
+        share 2
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        share if true { 1 } else { 0 }    // 条件值写在表达式里
+        share 2
+    }
+    println(str(a + b))
+}
+```
+
+`share` 只有作为 `together` 块的直接语句时才合法。在任何 `together` 之外使用它，或在
+`together` 内把它嵌套进另一个块（`if`、循环、函数体），都会被拒绝；请把条件写进被共享
+的表达式内。
+
+### E2024 · team 被用作值
+
+```larkin
+team Greeter {
+    fn greet() -> Str { "hi" }
+}
+
+fn main() -> Void {
+    let g = Greeter()    // E2024：`Greeter` 是 team，不能用作值
+}
+```
+
+```larkin
+team Greeter {
+    fn greet() -> Str { "hi" }
+}
+
+export team Helpers {
+    fn twice(n: Int) -> Int { n * 2 }
+}
+
+fn main() -> Void {
+    println(Greeter::greet())          // hi
+    println(str(Helpers::twice(21)))   // 42
+}
+```
+
+`team` 是静态函数命名空间，不是类型也不是值：`Team(...)`、对它赋值、把它作为参数传递或在
+类型位置使用它都会报 **E2024**。team 函数没有接收者，因此使用 `self` 的 team 函数无法
+调用（**E2021**）。`export team` 像导出的类或函数一样导出该命名空间。
 
 ## 5. 类型错误（E3xxx）
 
@@ -2028,3 +2159,12 @@ lmm install --venv /tmp/larkin-venv     # 可写的环境目录
 
 标题包含路径与原因。确认该路径可写且不是只读的；若没有其他 `lmm` 进程在运行，可删除过期锁
 后重试。安装失败绝不会改动项目自身的文件。
+
+## 12. VirtualASM 库错误码（`VASM1xx` / `VASM2xx`）
+
+VirtualASM——`vas` 扩展包与 FakeOS 演示所使用的嵌入式虚拟汇编——拥有自己的错误码：
+`VASM101`–`VASM105`（汇编）与 `VASM201`–`VASM212`（运行时），消息都以 `line N: ` 开头。
+它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 143 个 `E`/`W`/`R`
+码的目录，也不会由解析器、检查器或字节码虚拟机抛出。在 Larkin 中它们表现为可捕获的
+`CustomError(E, "VASMxxx", "line N: ...")`；在 Python 中为 `larkin.vas.VasError`。完整参考见
+[vas/errors.md](vas/errors.md)。

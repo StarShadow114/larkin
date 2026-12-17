@@ -1,0 +1,18 @@
+error[E2023]: `share` 必须是 `together` 块的直接语句
+  --> <file>:3:5
+  |
+3 |     share println("x")
+  |     ^~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    `share` 表示向所在 `together` 块贡献一项，只有作为该块的直接语句时才合法。在
+    任何 `together` 之外使用 `share`，或在 `together` 内把它嵌套进另一个块（如
+    `if`、循环或函数体），都会被拒绝，因为块无法在编译期确定它贡献了多少个值。
+  = help:
+    让每个 `share` 都位于 `together` 块的顶层，条件值在表达式内部计算：
+      let (a, b) = together {
+          share if ok { 1 } else { 0 }
+          share compute_b()
+      }
+
+因 1 个错误而中止

@@ -1,6 +1,7 @@
 # 文档目录
 
 Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下面的链接可以直接跳到需要的页面。
+各版本的发布说明位于 `version/`，VirtualASM 文档位于 `vas/`。
 
 ## 1. 从这里开始
 
@@ -11,11 +12,11 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）、`cfg()`、`packages` 与 `lmm` |
 | [Larkin 模块管理器（`lmm`）](lmm.md) | `.lm` 包、注册表、`.larkin-venv`、自动安装与发布 |
 | [常见问题](faq.md) | 常见错误、设计取舍、第二阶段说明与未实现项 |
-| [v0.2 新特性](v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
-| [v0.2.1 新特性](v0.2.1.md) | `believe` 块与源码级调试器 |
-| [v0.2.2 新特性](v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
-| [v0.2.3 新特性](v0.2.3.md) | 单词运算符、do/until 循环、guard、defer、`is`/`as?`、解构、元组字段、提前退出的 `finally` |
-| [v0.2.4 新特性](v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2） |
+| [v0.2 新特性](version/v0.2.md) | try/except/finally、with、class、Long、指针、标准库、宏、LSP 与 ELF |
+| [v0.2.1 新特性](version/v0.2.1.md) | `believe` 块与源码级调试器 |
+| [v0.2.2 新特性](version/v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
+| [v0.2.3 新特性](version/v0.2.3.md) | 单词运算符、do/until 循环、guard、defer、`is`/`as?`、解构、元组字段、提前退出的 `finally` |
+| [v0.2.4 新特性](version/v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2）；静态类调用、`team`、`together`/`share`、VirtualASM（`vas`）与 E2021–E2024（PreRelease 1） |
 
 ## 2. 学习语言
 
@@ -32,19 +33,21 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | 页面 | 内容 |
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
-| [错误码参考](error-codes.md) | 全部 139 个错误、警告与运行期码，含触发示例与修复方式 |
+| [错误码参考](error-codes.md) | 全部 143 个错误、警告与运行期码，含触发示例与修复方式 |
 | [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path、hash、isyu 与 thread 的 API 参考 |
+| [VirtualASM（`vas`）](vas/index.md) | 嵌入式虚拟汇编与 FakeOS：用途、安装、[指令集](vas/instructions.md)、[API](vas/api.md)、[中断](vas/interrupts.md)、[错误](vas/errors.md)、[FakeOS](vas/fakeos.md) 与[入门](vas/primer.md) |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口
 
-* v0.2.4 变更 → [v0.2.4.md](v0.2.4.md)
+* v0.2.4 变更 → [v0.2.4.md](version/v0.2.4.md)
 * 包管理器指南 → [lmm.md](lmm.md)
-* v0.2.3 变更 → [v0.2.3.md](v0.2.3.md)
-* v0.2.2 变更 → [v0.2.2.md](v0.2.2.md)
-* v0.2.1 变更 → [v0.2.1.md](v0.2.1.md)
+* VirtualASM 指南 → [vas/index.md](vas/index.md)
+* v0.2.3 变更 → [v0.2.3.md](version/v0.2.3.md)
+* v0.2.2 变更 → [v0.2.2.md](version/v0.2.2.md)
+* v0.2.1 变更 → [v0.2.1.md](version/v0.2.1.md)
 * 标准库 API → [stdlib.md](stdlib.md)
-* v0.2 全部语言特性 → [v0.2.md](v0.2.md)
+* v0.2 全部语言特性 → [v0.2.md](version/v0.2.md)
 * 头定义与保留键 → [project-config.md](project-config.md#11-header-definitions-let)
 * 类型子类别 → [type-system.md](type-system.md#11-type-subcategories)
 * 导入形式与目录模块 → [modules.md](modules.md#9-import-forms-directory-modules-and-headers)

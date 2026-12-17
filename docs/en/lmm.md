@@ -107,6 +107,16 @@ delete the `lmm:` section and declare `packages: { mathx: "1.0.0" }` (or use
 If `lmm` is not on `PATH`, use `./bin/lmm`, `larkin lmm ...` or
 `python3 -m larkin.lmm ...`.
 
+A real official extension package published in the registry is **`vas`**
+(display name **VirtualASM**) 1.0.0 — embedded virtual assembly for Larkin
+(assembler, virtual machine, interrupts, FakeOS boot demo). Add it with
+`larkin lmm add vas@1.0.0` (or `packages: vas: "1.0.0"`), then `import vas` and
+use `vas::assemble`, `vas::run`, `vas::exec` and the other `vas::` primitives.
+The package is described in [vas/index.md](vas/index.md) and
+[version/v0.2.4.md](version/v0.2.4.md) section 7.4. Its `.lm` archive packs the
+`README.md` and the assembly crash course at `docs/ASM-PRIMER.md` (packages may
+include `docs/*.md`; see section 5.1).
+
 ## 3. Package configuration in `project.yml`
 
 Both sections live at the top level of the project's `project.yml`:
@@ -246,6 +256,8 @@ mathx-1.0.0.lm
 ├── larkin-package.json     # manifest (required)
 ├── README.md               # optional
 ├── LICENSE                 # optional
+├── docs/                   # optional documentation
+│   └── ASM-PRIMER.md
 └── src/
     ├── mod.lk              # package root module `mathx`
     ├── text.lk             # `mathx::text`
@@ -255,11 +267,13 @@ mathx-1.0.0.lm
 * `src/**/*.lk` and `src/**/*.lki` are the package's sources; `.lki` companion
   headers work as in a normal project.
 * Optional `README.md` and `LICENSE` files are allowed at the archive root for
-  metadata.
+  metadata, and optional Markdown documentation under `docs/*.md` (for example
+  `docs/ASM-PRIMER.md` in the `vas` package) is allowed. These files are
+  extracted with the package and are not importable modules.
 * **No other entries are allowed.** An archive with an unexpected top-level
-  file, a path outside `src/`, an absolute path, an entry containing `..`, a
-  backslash, duplicate entries, a symlink or any other non-regular file is
-  rejected with **E1203**.
+  file, a path outside `src/` or `docs/`, an absolute path, an entry containing
+  `..`, a backslash, duplicate entries, a symlink or any other non-regular file
+  is rejected with **E1203**.
 
 ### 5.2 Manifest (`larkin-package.json`)
 
@@ -558,8 +572,9 @@ contribute with a normal pull request:
    ```
 
 4. Add the same `.lm` and `index.json` changes in one pull request. If you also
-   include the package's README or LICENSE in the archive, they are visible to
-   `lmm` users as archive metadata.
+   include the package's README, LICENSE or `docs/*.md` documentation in the
+   archive, they are extracted with the package and visible to `lmm` users as
+   archive metadata (for example `docs/ASM-PRIMER.md` in `vas`).
 
 Maintainers review the PR and merge it; after the merge the raw URL
 `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main/…` serves
@@ -983,5 +998,5 @@ writable / retry after a lock timeout.
   exports/imports.
 * [Command-line interface](cli.md) — `larkin lmm` and the other subcommands.
 * [Error-code reference](error-codes.md) — E1201–E1206 in full.
-* [What's new in v0.2.4](v0.2.4.md) — the Snapshot 2 release notes.
+* [What's new in v0.2.4](version/v0.2.4.md) — the Snapshot 2 release notes.
 * [Documentation contents](content.md) — the full map of the documentation.

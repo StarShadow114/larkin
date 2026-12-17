@@ -1,0 +1,23 @@
+error[E2021]: `Counter::inc` 是实例方法，需要接收者
+  --> <file>:8:5
+  |
+8 |     Counter::inc()
+  |     ^~~~~~~~~~~~
+  |
+  = explanation:
+    只有不依赖实例的类方法才能通过类以 `Class::fn(...)` 调用。使用 `self`（或
+    `super`）的方法以及 `init` 构造函数需要接收者，因此不带接收者调用它们会被拒绝。
+    完全不提及 `self`/`super` 的方法既可以在实例上调用，也可以通过类调用（包括
+    `Sub::base_fn()` 这样的继承静态调用）。
+  = help:
+    先创建实例再调用该方法，或把逻辑移到一个不使用 `self` 的方法中：
+      class Counter {
+          let n: Int
+          fn init(n: Int) -> Void { self.n = n }
+          fn label() -> Str { "counter" }    // 不用 self：Counter::label() 合法
+      }
+      let c = Counter::init(1)               // 错误：init 需要接收者
+      let c = Counter(1)                     // 构造调用
+      c.label()                              // 实例调用
+
+因 1 个错误而中止

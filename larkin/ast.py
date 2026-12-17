@@ -29,6 +29,7 @@ __all__ = [
     "NilLit", "Var", "Path", "ArrayLit", "TupleLit", "StructLit",
     "FieldInit", "Call", "FieldAccess", "Index", "Slice", "Unary",
     "Binary", "Cast", "TypeTest", "Unwrap", "RangeExpr",
+    "TogetherExpr", "ShareExpr",
     "WildcardPat", "BindingPat", "LitPat", "RangePat", "EnumPat",
     "TuplePat", "NilPat", "StructPat", "StructPatField",
     "TypeName", "TypeArray", "TypeTuple", "TypeFn", "TypeOptional",
@@ -243,6 +244,10 @@ class ClassDecl(Decl):
 
     Classes use reference semantics; a single base class is allowed.  Methods
     are ordinary :class:`FnDecl` values whose first parameter is ``self``.
+
+    A ``team Name { fn ... }`` namespace is represented by the same node with
+    ``is_team=True``: it has no base and no fields, and its functions are
+    static members callable as ``Name::fn(...)``.
     """
 
     name: str
@@ -254,6 +259,7 @@ class ClassDecl(Decl):
     doc: str | None
     exported: bool
     span: Span
+    is_team: bool = False
 
 
 @dataclass
@@ -703,6 +709,27 @@ class RangeExpr(Expr):
 
     start: Expr
     end: Expr
+    span: Span
+
+
+@dataclass
+class ShareExpr(Expr):
+    """``share value`` — one value contributed to a ``together`` block.
+
+    Only meaningful as a direct item of :class:`TogetherExpr`; in ordinary
+    expression position the checker reports E2023.
+    """
+
+    value: Expr
+    span: Span
+
+
+@dataclass
+class TogetherExpr(Expr):
+    """``together { share a; share b; ... }`` — evaluate left to right and
+    produce the values as a tuple."""
+
+    shares: list[Expr]
     span: Span
 
 

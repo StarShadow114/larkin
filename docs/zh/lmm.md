@@ -95,6 +95,14 @@ larkin run           # 打印 3、42 和 12
 如果 `lmm` 不在 `PATH` 上，可以使用 `./bin/lmm`、`larkin lmm ...` 或
 `python3 -m larkin.lmm ...`。
 
+注册表中发布的一个真实官方扩展包是 **`vas`**（显示名 **VirtualASM**）1.0.0——Larkin 的
+嵌入式虚拟汇编（汇编器、虚拟机、中断、FakeOS 引导演示）。用
+`larkin lmm add vas@1.0.0`（或 `packages: vas: "1.0.0"`）添加它，然后 `import vas` 并使用
+`vas::assemble`、`vas::run`、`vas::exec` 及其他 `vas::` 原语。该包在
+[vas/index.md](vas/index.md) 与 [version/v0.2.4.md](version/v0.2.4.md) 第 7.4 节中说明。
+它的 `.lm` 归档打包了 `README.md` 与位于 `docs/ASM-PRIMER.md` 的汇编速成手册（包可以包含
+`docs/*.md`；见第 5.1 节）。
+
 ## 3. `project.yml` 中的包配置
 
 两个配置段都位于项目 `project.yml` 的顶层：
@@ -221,6 +229,8 @@ mathx-1.0.0.lm
 ├── larkin-package.json     # 清单（必需）
 ├── README.md               # 可选
 ├── LICENSE                 # 可选
+├── docs/                   # 可选文档
+│   └── ASM-PRIMER.md
 └── src/
     ├── mod.lk              # 包根模块 `mathx`
     ├── text.lk             # `mathx::text`
@@ -228,9 +238,11 @@ mathx-1.0.0.lm
 ```
 
 * `src/**/*.lk` 与 `src/**/*.lki` 是包的源码；`.lki` 伴随头与普通项目一样生效。
-* 归档根允许可选的 `README.md` 与 `LICENSE` 文件作为元数据。
-* **不允许其他条目。** 含意外顶层文件、`src/` 之外的路径、绝对路径、包含 `..` 的条目、
-  反斜杠、重复条目、符号链接或任何其他非普通文件的归档会以 **E1203** 拒绝。
+* 归档根允许可选的 `README.md` 与 `LICENSE` 文件作为元数据，并允许 `docs/*.md` 下的可选
+  Markdown 文档（例如 `vas` 包中的 `docs/ASM-PRIMER.md`）。这些文件会随包解压，但不是可导入
+  的模块。
+* **不允许其他条目。** 含意外顶层文件、`src/` 或 `docs/` 之外的路径、绝对路径、包含 `..`
+  的条目、反斜杠、重复条目、符号链接或任何其他非普通文件的归档会以 **E1203** 拒绝。
 
 ### 5.2 清单（`larkin-package.json`）
 
@@ -492,8 +504,9 @@ lmm publish mathx --registry https://raw.githubusercontent.com/StarShadow114/lar
    sha256sum packages/mathx/mathx-1.0.0.lm
    ```
 
-4. 在同一个 pull request 中提交 `.lm` 与 `index.json` 的改动。如果归档中包含包的 README
-   或 LICENSE，它们会作为归档元数据对 `lmm` 用户可见。
+4. 在同一个 pull request 中提交 `.lm` 与 `index.json` 的改动。如果归档中包含包的 README、
+   LICENSE 或 `docs/*.md` 文档，它们会随包解压，并作为归档元数据对 `lmm` 用户可见（例如
+   `vas` 的 `docs/ASM-PRIMER.md`）。
 
 维护者审查并合并 PR 后，raw URL
 `https://raw.githubusercontent.com/StarShadow114/larkin-packages/main/…` 就会提供新文件，
@@ -858,5 +871,5 @@ lmm pack path/to/mathx -o mathx-1.0.0.lm    # 修复：从干净的源码树重�
 * [模块与导入](modules.md) —— 包命名空间、导入形式与类的导出/导入。
 * [命令行参考](cli.md) —— `larkin lmm` 与其他子命令。
 * [诊断码参考](error-codes.md) —— E1201–E1206 的完整说明。
-* [v0.2.4 新特性](v0.2.4.md) —— Snapshot 2 发布说明。
+* [v0.2.4 新特性](version/v0.2.4.md) —— Snapshot 2 发布说明。
 * [文档目录](content.md) —— 完整的文档地图。

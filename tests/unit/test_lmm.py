@@ -406,6 +406,48 @@ class PackTests(_LmmTestCase):
         self.assertIsNotNone(diag)
         self.assertIn("no .lk source files", diag.args["reason"])
 
+    def test_pack_includes_docs_markdown_and_ignores_other_files(self) -> None:
+        project = _package_project(
+            self.base, "docpkg", "1.0.0", suffix="_docs", readme="# docpkg\n"
+        )
+        primer = "# ASM primer\n\nhello\n"
+        _write(project / "docs" / "ASM-PRIMER.md", primer)
+        _write(project / "docs" / "guide" / "faq.md", "# FAQ\n")
+        _write(project / "docs" / "notes.txt", "ignored\n")
+        _write(project / "docs" / ".hidden.md", "ignored\n")
+        _write(project / "docs" / ".hidden" / "x.md", "ignored\n")
+        _write(project / "foo.md", "ignored top level\n")
+        archive = _pack(project, self.base / "docs.lm")
+        manifest = lmm.read_package_manifest(archive)
+        self.assertEqual(
+            manifest["files"],
+            [
+                "README.md",
+                "docs/ASM-PRIMER.md",
+                "docs/guide/faq.md",
+                "src/mod.lk",
+            ],
+        )
+        with zipfile.ZipFile(archive) as zf:
+            self.assertEqual(
+                sorted(zf.namelist()),
+                [
+                    "README.md",
+                    "docs/ASM-PRIMER.md",
+                    "docs/guide/faq.md",
+                    "larkin-package.json",
+                    "src/mod.lk",
+                ],
+            )
+            self.assertEqual(
+                zf.read("docs/ASM-PRIMER.md").decode("utf-8"), primer
+            )
+        # The docs-carrying archive validates and extracts cleanly.
+        validation_bag = DiagnosticBag()
+        validated = lmm.validate_package(archive, validation_bag)
+        self.assertEqual(validation_bag.diagnostics, [])
+        self.assertEqual(validated["name"], "docpkg")
+
 
 def _raw_zip(entries, *, symlinks=(), extra_infos=()):
     buffer = io.BytesIO()
@@ -580,6 +622,115 @@ class ArchiveValidationTests(_LmmTestCase):
         manifest = lmm.validate_package(path, bag)
         self.assertEqual(bag.diagnostics, [])
         self.assertEqual(manifest["name"], "util")
+
+    def test_accepts_docs_markdown_entries(self) -> None:
+        docs_dir = zipfile.ZipInfo("docs/", date_time=(1980, 1, 1, 0, 0, 0))
+        docs_dir.external_attr = 0o040755 << 16
+        guide_dir = zipfile.ZipInfo(
+            "docs/guide/", date_time=(1980, 1, 1, 0, 0, 0)
+        )
+        guide_dir.external_attr = 0o040755 << 16
+        files = [
+            "README.md",
+            "docs/ASM-PRIMER.md",
+            "docs/guide/faq.md",
+            "src/mod.lk",
+        ]
+        data = _raw_zip(
+            [
+                (lmm.MANIFEST_NAME, _manifest_bytes(files=files)),
+                ("src/mod.lk", b"export fn x() -> Int { 1 }\n"),
+                ("README.md", b"# readme\n"),
+                ("docs/ASM-PRIMER.md", b"# primer\n"),
+                ("docs/guide/faq.md", b"# faq\n"),
+            ],
+            extra_infos=[(docs_dir, b""), (guide_dir, b"")],
+        )
+        path = _write(self.base / "docs-ok.lm", "")
+        path.write_bytes(data)
+        bag = DiagnosticBag()
+        manifest = lmm.validate_package(path, bag)
+        self.assertEqual(bag.diagnostics, [])
+        self.assertEqual(manifest["files"], files)
+
+    def test_rejects_disallowed_docs_entries(self) -> None:
+        # Wrong extension under docs/.
+        self._check_invalid(
+            _raw_zip(
+                [
+                    (
+                        lmm.MANIFEST_NAME,
+                        _manifest_bytes(
+                            files=["docs/notes.txt", "src/mod.lk"]
+                        ),
+                    ),
+                    ("src/mod.lk", b""),
+                    ("docs/notes.txt", b"x"),
+                ]
+            ),
+            "not allowed",
+        )
+        # Top-level Markdown that is neither README.md nor LICENSE.
+        self._check_invalid(
+            _raw_zip(
+                [
+                    (
+                        lmm.MANIFEST_NAME,
+                        _manifest_bytes(files=["guide.md", "src/mod.lk"]),
+                    ),
+                    ("src/mod.lk", b""),
+                    ("guide.md", b"x"),
+                ]
+            ),
+            "not allowed",
+        )
+        # Hidden or empty path segments under docs/.
+        for hidden in (
+            "docs/.hidden.md",
+            "docs/.hidden/guide.md",
+            "docs/.md",
+            "docs/sub/.md",
+        ):
+            self._check_invalid(
+                _raw_zip(
+                    [
+                        (
+                            lmm.MANIFEST_NAME,
+                            _manifest_bytes(files=[hidden, "src/mod.lk"]),
+                        ),
+                        ("src/mod.lk", b""),
+                        (hidden, b"x"),
+                    ]
+                ),
+                "not allowed",
+            )
+        # Traversal disguised as a docs entry is still an unsafe path.
+        self._check_invalid(
+            _raw_zip(
+                [
+                    (
+                        lmm.MANIFEST_NAME,
+                        _manifest_bytes(files=["docs/../evil.md", "src/mod.lk"]),
+                    ),
+                    ("src/mod.lk", b""),
+                    ("docs/../evil.md", b"x"),
+                ]
+            ),
+            "unsafe entry path",
+        )
+        # A directory entry outside src/ and docs/ is still rejected.
+        bad_dir = zipfile.ZipInfo("other/", date_time=(1980, 1, 1, 0, 0, 0))
+        bad_dir.external_attr = 0o040755 << 16
+        self._check_invalid(
+            _raw_zip(
+                [
+                    (lmm.MANIFEST_NAME, _manifest_bytes(files=["src/mod.lk"])),
+                    ("src/mod.lk", b""),
+                ],
+                extra_infos=[(bad_dir, b"")],
+            ),
+            "directory entry `other/` is not allowed",
+        )
 
     def test_rejects_traversal_and_absolute_entries(self) -> None:
         data = _raw_zip(
@@ -993,6 +1144,42 @@ class InstallTests(_LmmTestCase):
         )
         self.assertFalse((consumer / ".larkin-venv" / "lock").exists())
         self.assertEqual(lmm.venv_root(config), consumer / ".larkin-venv")
+
+    def test_install_extracts_package_docs(self) -> None:
+        project = _package_project(
+            self.base, "docpkg", "1.0.0", suffix="_docs", readme="# docpkg\n"
+        )
+        primer = "# ASM primer\n\n寄存器与内存。\n"
+        _write(project / "docs" / "ASM-PRIMER.md", primer)
+        _write(project / "docs" / "guide" / "faq.md", "# FAQ\n")
+        registry_dir = self.base / "registry"
+        registry = Registry(registry_dir)
+        registry.add_lm(_pack(project))
+        registry.write()
+        consumer = self.base / "consumer_docs"
+        config = _fake_config(
+            consumer, {"docpkg": "1.0.0"}, registry=str(registry_dir)
+        )
+        bag = DiagnosticBag()
+        result = lmm.ensure_installed(config, bag)
+        self.assertEqual(bag.diagnostics, [])
+        package = result["docpkg"]
+        self.assertTrue(package.valid)
+        extracted = package.path / "docs" / "ASM-PRIMER.md"
+        self.assertTrue(extracted.is_file())
+        self.assertEqual(extracted.read_text(encoding="utf-8"), primer)
+        self.assertEqual(
+            (
+                package.path / "docs" / "guide" / "faq.md"
+            ).read_text(encoding="utf-8"),
+            "# FAQ\n",
+        )
+        self.assertEqual(
+            (package.path / "README.md").read_text(encoding="utf-8"), "# docpkg\n"
+        )
+        self.assertEqual(
+            sorted(lmm.package_roots(config)), ["docpkg"]
+        )
 
     def test_latest_and_star_pick_highest_semver(self) -> None:
         registry_dir = self.base / "registry"

@@ -1,0 +1,22 @@
+error[E2022]: `together` requires at least two `share` contributions
+  --> <file>:3:19
+  |
+3 |     let _values = together { share 1 }
+  |                   ^~~~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    A `together` block evaluates its `share` items from left to right and returns
+    them together as a tuple. With fewer than two contributions there is no
+    tuple to form, so a `together` block with zero or one `share` statement is
+    rejected.
+  = help:
+    Add at least two `share` expressions, or drop `together` when you only need
+    one value:
+      let pair = together {
+          share 1 + 1
+          share 2 + 2
+      }
+      // one value: write the expression directly
+      let one = 1 + 1
+
+aborting due to 1 error(s)

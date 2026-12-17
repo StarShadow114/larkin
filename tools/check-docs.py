@@ -3,11 +3,15 @@
 
 Checks (exit non-zero on any failure):
 
-* both language directories exist and contain exactly the same 12 filenames;
+* both language directories exist and contain exactly the same relative set of
+  Markdown files (root pages plus the allowed ``version/`` and ``vas/``
+  subdirectories, recursively; every file must be in ``REQUIRED``);
 * no "TODO", "TBD", "待补充", "FIXME" placeholders anywhere;
 * fenced code blocks are balanced and every fence has a language tag;
-* relative markdown links resolve to existing files;
-* English/Chinese heading-level sequences match per file (structural symmetry);
+* relative markdown links resolve to existing files (relative to the file that
+  contains the link);
+* English/Chinese heading-level sequences match per relative path (structural
+  symmetry);
 * Chinese documents contain CJK text and English documents do not consist of
   CJK only;
 * the error-code reference contains every code from the message tables;
@@ -23,17 +27,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 LANGS = ("en", "zh")
+# Relative paths below docs/<lang>/.  Root pages and the version/ and vas/
+# subdirectories are the only allowed locations; anything else is "unexpected".
 REQUIRED = [
     "getting-started.md",
     "language-reference.md",
     "type-system.md",
-    "v0.2.md",
-    "v0.2.1.md",
-    "v0.2.2.md",
-    "v0.2.3.md",
-    "v0.2.4.md",
-    "lmm.md",
-    "stdlib.md",
     "generics.md",
     "brackets.md",
     "modules.md",
@@ -44,12 +43,35 @@ REQUIRED = [
     "cli.md",
     "content.md",
     "faq.md",
+    "lmm.md",
+    "stdlib.md",
+    "version/v0.2.md",
+    "version/v0.2.1.md",
+    "version/v0.2.2.md",
+    "version/v0.2.3.md",
+    "version/v0.2.4.md",
+    "vas/index.md",
+    "vas/instructions.md",
+    "vas/api.md",
+    "vas/interrupts.md",
+    "vas/errors.md",
+    "vas/fakeos.md",
+    "vas/primer.md",
 ]
 PLACEHOLDERS = ("TODO", "TBD", "FIXME", "待补充", "待完善", "XXX")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 FENCE_RE = re.compile(r"^```(.*)$")
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _doc_files(lang: str, directory: Path) -> list[str]:
+    """All Markdown files under docs/<lang>/, as sorted relative POSIX paths."""
+    return sorted(
+        path.relative_to(directory).as_posix()
+        for path in directory.rglob("*.md")
+        if path.is_file()
+    )
 
 
 def check() -> list[str]:
@@ -61,7 +83,7 @@ def check() -> list[str]:
             problems.append(f"missing docs/{lang}/ directory")
             files_by_lang[lang] = []
             continue
-        files = sorted(path.name for path in directory.glob("*.md"))
+        files = _doc_files(lang, directory)
         files_by_lang[lang] = files
         missing = [name for name in REQUIRED if name not in files]
         extra = [name for name in files if name not in REQUIRED]
@@ -169,7 +191,7 @@ def check() -> list[str]:
                 + (" …" if len(missing) > 12 else "")
             )
 
-    # README documentation links.
+    # README documentation links (relative to the repository root).
     readme = ROOT / "README.md"
     if readme.is_file():
         text = readme.read_text(encoding="utf-8")
@@ -189,7 +211,7 @@ def main() -> int:
         for problem in problems:
             print(f"  - {problem}")
         return 1
-    total = sum(len(list((DOCS / lang).glob("*.md"))) for lang in LANGS)
+    total = sum(len(_doc_files(lang, DOCS / lang)) for lang in LANGS)
     print(
         f"documentation check passed ({total} files, symmetric, links and codes OK)"
     )

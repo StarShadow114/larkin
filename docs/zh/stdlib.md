@@ -2,7 +2,8 @@
 
 Larkin 自带一个小型标准库，使用 Larkin 自身（`stdlib/std/*.lk`）在本机原语
 之上实现。标准库模块使用 `std::` 前缀导入，所有项目都可用，无需声明依赖。第三方包是另一套
-机制：由 `lmm` 安装到 `.larkin-venv`，并以各自的包名导入；见 [lmm.md](lmm.md)。
+机制：由 `lmm` 安装到 `.larkin-venv`，并以各自的包名导入；见 [lmm.md](lmm.md)。VirtualASM
+（`vas`）就是这样一个官方扩展包，不属于标准库；见 [vas/index.md](vas/index.md)。
 
 ## 1. 导入标准库
 
@@ -108,7 +109,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4-Snapshot2"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4-PreRelease1"`）。 |
 
 ### 示例
 
@@ -326,7 +327,7 @@ Python 桥接是可选的；不导入它的程序无需关心。它不是沙箱�
 | `type_name` | `fn type_name(value: Any) -> Str` | Python 类型名。 |
 
 原始值、数组与类 JSON 映射自动跨界；其他 Python 对象保持为 `Any` 不透明句柄。
-失败抛出 **R0016**。完整映射与 Python 嵌入 API 见 [v0.2.2](v0.2.2.md)。
+失败抛出 **R0016**。完整映射与 Python 嵌入 API 见 [v0.2.2](version/v0.2.2.md)。
 
 ### 示例
 
@@ -363,7 +364,7 @@ v0.2 的限制：
 指针与内存块是语言运行时特性，不属于 `std` 模块：`&x`、`*p`、
 `mem_alloc`、`mem_read`、`mem_write`、`mem_len` 和 `mem_free` 无需导入即可
 使用。语义与安全规则（`R0010`/`R0011`）见
-[v0.2 新特性](v0.2.md)。
+[v0.2 新特性](version/v0.2.md)。
 
 
 ## 13. `std::time` —— 时钟与休眠

@@ -1,0 +1,4 @@
+// E2023 share outside of a together block.
+fn main() -> Void {
+    share println("x")
+}

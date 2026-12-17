@@ -4,15 +4,22 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin
-v0.2.4-Snapshot2**: the language server scans the project directories and the
+v0.2.4-PreRelease1**: the language server scans the project directories and the
 bundled standard library to derive its module table (there is no temporary
 project copy any more), resolves declared packages installed in
 `.larkin-venv`, publishes cross-file diagnostics per file and offers
 module-qualified completion from the scanned project, package and standard
 library modules — see [§4](#4-configuration), [§5](#5-what-you-get) and
-[§8](#8-known-limitations).  The v0.2.3 language features — the keywords `and`,
-`or`, `not`, `do`, `until`, `guard`, `defer` and `is` (`repeat` is *not* a
-keyword — it stays an ordinary function name), the
+[§8](#8-known-limitations).  The v0.2.4 pre-release keywords `team`, `together`
+and `share` are highlighted, offered by completion and hover help, and the
+language server follows the installed compiler for static class calls
+(`Class::fn(...)`), teams and `together`/`share` — see
+[§5.2](#52-larkin-024-pre-release-syntax-support).  VirtualASM `.vas` assembly
+sources have their own filetype (`vas`), syntax highlighting (`syntax/vas.vim`)
+and detection (`ftdetect/vas.vim`); the related `vas` Larkin module comes from
+the official `vas` extension package.  The v0.2.3 language features
+— the keywords `and`, `or`, `not`, `do`, `until`, `guard`, `defer` and `is`
+(`repeat` is *not* a keyword — it stays an ordinary function name), the
 `do { ... } while/until`, `guard cond else { ... }`, `defer` and `is` /
 `is not` / `not is` / `as?` syntax, destructuring `let`/`for` bindings and
 tuple `.0`/`.1` access — remain covered as described in
@@ -37,12 +44,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.4-Snapshot2** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.4-PreRelease1** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.4-Snapshot2
+  larkin --version              # should print larkin 0.2.4-PreRelease1
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -201,7 +208,8 @@ diagnostics are whatever that compiler reports (matching `larkin check`).  With
 the current compiler this includes the diagnostics for `guard`/`defer`/`is`/
 `as?`/destructuring/tuple indices (the 0.2.3 diagnostic codes such as `E2019`,
 `E2020`, `E3028`, `E3029` are defined by the compiler and message tables, not
-by this extension) as well as all older codes.
+by this extension), the pre-release codes `E2021`–`E2024` (static class calls,
+teams, `together`/`share`) as well as all older codes.
 
 ### 5.1 Larkin 0.2.3 syntax support
 
@@ -225,6 +233,25 @@ pattern-based (not a full parser).  Concretely, for v0.2.3:
 
 The new keywords also appear in `autoload/larkin/omni.vim`'s fallback list, so
 `<C-x><C-o>` completes them even when no LSP client is attached.
+
+### 5.2 Larkin 0.2.4 pre-release syntax support
+
+The pre-release adds static class calls, teams and `together`/`share` (see
+[docs/en/version/v0.2.4.md](../../docs/en/version/v0.2.4.md),
+[docs/en/language-reference.md](../../docs/en/language-reference.md) and the
+VirtualASM docs in [docs/en/vas/index.md](../../docs/en/vas/index.md)); the
+editor support is:
+
+| 0.2.4 pre-release construct | Editor support |
+|---|---|
+| `Class::fn(args)` static class calls | No separate syntax construct: `::` is already highlighted as an operator, `Class` as a type/user name and `fn` as a function call. Diagnostics (including `E2021` when an instance method or `init` is called through the class) come from the installed compiler pipeline. Inherited static calls (`Sub::base_fn()`) and imported classes behave the same way. |
+| `team Name { fn ... }` | `team` highlighted as a declaration keyword (`larkinTeam`, linked to `Structure`), offered by completion and hover help. Team names are collected like other declarations; `Team::fn(...)` completes `fn` after `::` through the normal symbol/module completion. A `team` used as a value/type reports `E2024` from the compiler. |
+| `together { share a; share b; ... }` | `together` highlighted (`larkinTogether`, linked to `Keyword`) and `share` highlighted (`larkinShare`, linked to `Statement`); both offered by completion and hover help; `E2022`/`E2023` diagnostics come from the compiler. |
+| VirtualASM (`vas`) | `.vas` assembly sources are detected as filetype `vas` (`ftdetect/vas.vim` and `vim.filetype.add`), attached to `larkin lsp` (`filetypes = { "larkin", "vas" }`) and highlighted by `syntax/vas.vim` (instructions, registers, labels, immediates, comments). The server assembles `.vas` buffers for diagnostics (`source = "larkin-vas"`, code `VASM1xx`, whole-line range) and offers instruction/register/label/`CALL_LK`-symbol completion plus hover, go-to-label and document symbols; project `.vas` files are scanned when project analysis is enabled. The `vas` Larkin module is an official extension package: install with `larkin lmm add vas@1.0.0` (or declare it under `packages:`); the server resolves `import vas` from `.larkin-venv` like any other package module, and completion after `vas::` lists its exports. See [docs/en/vas/index.md](../../docs/en/vas/index.md). |
+
+`share` is now reserved: a pre-existing buffer that used `share` as a variable
+name is highlighted as a keyword and the compiler reports `E1015` (keyword used
+as an identifier) until it is renamed.
 
 ## 6. Verify
 

@@ -1,0 +1,54 @@
+/// Static class calls, teams (local and imported) and together/share.
+import lib::greeter
+
+import *from lib::greeter
+
+team Local {
+    fn double(n: Int) -> Int { return n * 2 }
+
+    fn quadruple(n: Int) -> Int { return double(double(n)) }
+}
+
+class Counter {
+    mut value: Int
+
+    fn init(start: Int) -> Void {
+        self.value = start
+    }
+
+    fn bump(self) -> Int {
+        self.value = self.value + 1
+        return self.value
+    }
+
+    fn zero() -> Int { return 0 }
+
+    fn twice(n: Int) -> Int { return n + n }
+}
+
+fn main() -> Void {
+    let g = greeter::Greeter("larkin")
+    let h = Greeter("world")
+    println(g.greet())
+    println(h.greet())
+    println(greeter::Greeter::banner())
+    println(Greeter::banner())
+
+    let c = Counter(5)
+    println(str(c.bump()))
+    println(str(Counter::zero()))
+    println(str(Counter::twice(21)))
+
+    println(str(greeter::Math::square(6)))
+    println(str(Math::sum_squares(3, 4)))
+    println(Math::label())
+    println(str(Local::quadruple(5)))
+
+    let pair = together { share 10; share "twenty" }
+    println(str(pair.0) + " " + pair.1)
+    let (sum, product) = together {
+        share Local::double(3)
+        share Math::square(4)
+    }
+    println(str(sum) + " " + str(product))
+}

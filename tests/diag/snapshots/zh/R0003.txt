@@ -10,7 +10,7 @@ error[R0003]: 除以零
   = help:
     先检查除数：
       if divisor != 0 {
-        let share = total / divisor
+        let part = total / divisor
       }
 
 stack trace:
