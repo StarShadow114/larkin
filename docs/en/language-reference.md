@@ -36,6 +36,7 @@ struct  enum  impl  trait  match  import  export  as  from
 try  except  finally  raise  with  class  newtype  type  super  believe
 lazy
 and  or  not  do  until  guard  defer  is
+team  together  share
 true  false  nil
 ```
 
@@ -43,6 +44,8 @@ true  false  nil
 code that names a function or variable `repeat` keeps working. The word
 operators `and`, `or` and `not` (v0.2.3) are aliases for `&&`, `||` and `!`, and
 `do`, `until`, `guard`, `defer` and `is` are described in sections 13–20.
+`team`, `together` and `share` (v0.2.4 pre-release) are reserved keywords too;
+`share` can no longer be used as an identifier (sections 21–23).
 
 Reserved type keywords (capitalised, case-sensitive):
 
@@ -159,6 +162,8 @@ core_decl      = import_decl
                | [ "export" ] struct_decl
                | [ "export" ] enum_decl
                | [ "export" ] trait_decl
+               | [ "export" ] class_decl
+               | [ "export" ] team_decl
                | impl_decl ;
 
 attribute      = "@" IDENT [ "(" [ expr { "," expr } ] ")" ] ;
@@ -187,6 +192,10 @@ trait_decl     = "trait" IDENT [ "[" IDENT { "," IDENT } "]" ]
 fn_sig         = "fn" IDENT "(" [ param { "," param } ] ")" [ "->" type ] ;
 
 impl_decl      = "impl" [ type "for" ] type "{" { fn_decl } "}" ;
+
+class_decl     = "class" IDENT [ "(" type ")" ] "{" { class_member } "}" ;
+class_member   = "let" IDENT ":" type | fn_decl ;
+team_decl      = "team" IDENT "{" { fn_decl } "}" ;
 
 type           = "[" type "]"
                | "(" type { "," type } ")"
@@ -222,12 +231,14 @@ primary        = literal | IDENT | path | "(" expr ")"
                | "(" expr "," expr { "," expr } ")"
                | "[" [ expr { "," expr } ] "]"
                | if_expr | while_expr | for_expr | loop_expr
-               | match_expr | block ;
+               | match_expr | together_expr | block ;
 
 if_expr        = "if" expr block [ "else" ( if_expr | block ) ] ;
 while_expr     = "while" expr block ;
 for_expr       = "for" IDENT "in" range block ;
 loop_expr      = "loop" block ;
+together_expr  = "together" "{" { share_stmt } "}" ;
+share_stmt     = "share" expr [ ";" ] ;
 match_expr     = "match" expr "{" match_arm { "," match_arm } [ "," ] "}" ;
 match_arm      = pattern [ "if" expr ] "=>" expr ;
 
@@ -247,6 +258,11 @@ Notes on this grammar:
 * The type grammar's `?` is postfix and binds tighter than `[ ]`.
 * Generic arguments on a call are written in the same brackets as indexing; the
   commit rule in [brackets.md](brackets.md) decides.
+* `class` and `team` declarations may be prefixed with `export` and are
+  described in section 7.5 and sections 21–22.
+* `share` is only valid as a direct statement of a `together { ... }` block
+  (**E2023**), and a `together` block needs at least two `share` statements
+  (**E2022**); see section 23.
 
 ## 3. Statements and the semicolon rule
 
@@ -760,7 +776,44 @@ impl Square {
   trait bounds (**E3027**).
 * `self` is the receiver, only available in methods (**E2017**).
 
-### 7.5 Attributes and directives
+### 7.5 Classes and teams
+
+A class bundles fields, an `init` constructor and methods; instances are
+reference values and subclasses can override methods:
+
+```larkin
+export class Animal {
+    let name: Str
+
+    fn init(name: Str) -> Void { self.name = name }
+    fn speak(self) -> Str { "..." }
+}
+
+export class Dog(Animal) {
+    fn init(name: Str) -> Void { super.init(name) }
+    fn speak(self) -> Str { "woof" }
+}
+
+fn main() -> Void {
+    let dog = Dog("rex")
+    println(dog.speak())       // woof
+}
+```
+
+A **team** is a namespace of static functions (section 22):
+
+```larkin
+export team Math {
+    fn square(n: Int) -> Int { n * n }
+}
+```
+
+Both can be exported and imported. Methods that never use `self`/`super` (and
+are not `init`) can be called through the class with `Class::fn(...)`; methods
+that need a receiver must be called on an instance (**E2021**). See sections
+21–23.
+
+### 7.6 Attributes and directives
 
 ```larkin
 @test
@@ -892,8 +945,9 @@ report **E3027**:
 * user-defined operators, implicit conversions;
 * modules declared inside functions (a file *is* a module).
 
-`try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros and
-`std::thread` are implemented and are **not** on this list. See
+`try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros,
+`std::thread`, and the v0.2.4 pre-release additions (static class calls, teams,
+`together`/`share`) are implemented and are **not** on this list. See
 [faq.md](faq.md) for the current, authoritative limitations table.
 
 
@@ -1480,3 +1534,135 @@ cleanup
 The `finally` block of every enclosing `try` on the way out runs before control
 transfers. A `finally` block cannot be skipped by `return`, `break` or
 `continue`; this is the guarantee `defer` builds on (section 16).
+
+## 21. Static class calls (`Class::fn`)
+
+A class method whose body does not reference `self` or `super`, and which is not
+`init`, is **static**: it can be called through the class instead of on an
+instance. The class must be visible (same module, or imported through any import
+form).
+
+```larkin
+export class MathUtil {
+    fn square(n: Int) -> Int { n * n }
+    fn cube(n: Int) -> Int { n * n * n }
+}
+
+fn main() -> Void {
+    println(str(MathUtil::square(4)))    // 16
+    println(str(MathUtil::cube(3)))      // 27
+}
+```
+
+* `Class::fn(args)` works in the defining module and across modules:
+  `lib::MathUtil::square(4)` after `import lib`; `MathUtil::square(4)` after
+  `import { MathUtil } from lib` or `import lib::MathUtil`; `l::MathUtil::square(4)`
+  after `import lib as l`; `import * from lib` and `from lib import MathUtil`
+  bind the class name too.
+* Static calls are **inherited**: given `class More(Util)` (or
+  `class More(lib::MathUtil)`), `More::square(4)` calls the base static method.
+* Calling a method that uses `self`/`super`, or calling `init`, through the class
+  is **E2021** (`Class::fn` is an instance method and needs a receiver).
+* Instance calls such as `dog.speak()` or `c.bump()` are unchanged.
+* Inside a static method, `self` is not available; the same rule applies to all
+  methods that can be called via `Class::fn`.
+
+```larkin
+// lib.lk
+export class MathUtil {
+    fn square(n: Int) -> Int { n * n }
+}
+
+// main.lk
+import lib
+
+class More(lib::MathUtil) { }
+
+fn main() -> Void {
+    println(str(lib::MathUtil::square(4)))   // 16
+    println(str(More::square(5)))            // 25: inherited static call
+}
+```
+
+## 22. Teams (`team`)
+
+A `team` groups functions under a static namespace. It is not a type or a value:
+it cannot be instantiated, stored, passed as an argument or used in a type
+position.
+
+```larkin
+team Math {
+    fn square(n: Int) -> Int { n * n }
+
+    fn sum_squares(a: Int, b: Int) -> Int {
+        square(a) + square(b)      // sibling call: unqualified
+    }
+}
+
+fn main() -> Void {
+    println(str(Math::square(4)))          // 16
+    println(str(Math::sum_squares(3, 4)))  // 25
+}
+```
+
+* `[export] team Name { fn ... }` declares a team. Functions are called as
+  `Team::fn(args)`; functions declared in the same team call each other
+  unqualified.
+* `export team` exports the namespace. All import forms that bind classes also
+  bind teams: `import lib` (`lib::Math::square(4)`), `import lib as l`
+  (`l::Math::square(4)`), `import { Math } from lib` (`Math::square(4)`),
+  `from lib import Math`, `import lib::Math`, and `import * from lib`.
+* Team functions are static (there is no receiver): they cannot use `self` or
+  `super`. A team function that uses `self` is not callable (**E2021**).
+* Using a team as a value or type — `Math(...)`, `let m = Math`, passing `Math`
+  to a function, `let m: Math = ...` — is **E2024**: a team is not a value.
+* Teams have no fields, constructors, instance methods or inheritance.
+
+## 23. `together` and `share`
+
+`together` evaluates two or more `share` contributions from left to right and
+returns them as a tuple. It is plain single-threaded evaluation that collects
+values into a tuple, not concurrency.
+
+```larkin
+fn main() -> Void {
+    let (sum, product) = together {
+        share 2 + 3
+        share 2 * 3
+    }
+    println(str(sum))       // 5
+    println(str(product))   // 6
+}
+```
+
+* `together { share expr; ... }` is an expression. Each `share expr` contributes
+  one tuple element, in source order: the expression above has type
+  `(Int, Int)`; three `share` items produce a 3-tuple.
+* `share` must be a **direct statement** of the `together` block. `share`
+  outside any `together`, or nested inside another block (`if`, loop, function
+  body) within a `together`, is **E2023**; put the condition inside the shared
+  expression instead:
+  `share if ok { 1 } else { 0 }`.
+* Fewer than two `share` statements is **E2022**: a `together` block with one
+  contribution has no tuple to form. For a single value, write the expression
+  directly (or use a block).
+* The result is an ordinary tuple: destructure it with
+  `let (a, b) = together { ... }` (section 19), access `.0`/`.1` (section 19.3),
+  or use it in expressions.
+* `share` is a reserved keyword (section 1.3); it cannot be used as an
+  identifier.
+
+```larkin
+fn main() -> Void {
+    let three = together {
+        share 1
+        share 2
+        share 2 + 1
+    }
+    println(str(three.0))    // 1
+    println(str(three.2))    // 3
+
+    let one = 7              // a single value does not need together
+    println(str(one))
+}
+```

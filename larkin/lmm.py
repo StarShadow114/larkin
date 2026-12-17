@@ -615,6 +615,30 @@ def _entry_path_problem(name: str) -> Optional[str]:
     return None
 
 
+def _docs_entry_problem(rest: str) -> Optional[str]:
+    """Validate the part of a documentation entry after ``docs/``.
+
+    Only Markdown files are allowed: ``docs/<name>.md`` or safely nested
+    ``docs/<dir>/<name>.md``.  Path segments must not be empty or hidden.
+    """
+    if not rest:
+        return "documentation entry `docs/` is not allowed (missing file name)"
+    parts = rest.split("/")
+    for part in parts:
+        if not part or part.startswith("."):
+            return (
+                f"documentation entry `docs/{rest}` is not allowed "
+                "(hidden or empty path segment)"
+            )
+    filename = parts[-1]
+    if not filename.endswith(".md") or len(filename) <= len(".md"):
+        return (
+            f"documentation entry `docs/{rest}` is not allowed "
+            "(only `.md` files may be packed under `docs/`)"
+        )
+    return None
+
+
 def _payload_entry_problem(name: str) -> Optional[str]:
     problem = _entry_path_problem(name)
     if problem is not None:
@@ -628,6 +652,8 @@ def _payload_entry_problem(name: str) -> Optional[str]:
         if rest.endswith(".lk") or rest.endswith(".lki"):
             return None
         return f"entry `{name}` is not allowed in a .lm package"
+    if name.startswith("docs/"):
+        return _docs_entry_problem(name[len("docs/"):])
     return f"entry `{name}` is not allowed in a .lm package"
 
 
@@ -681,7 +707,12 @@ def _validate_lm_bytes(data: bytes) -> Tuple[Dict[str, Any], Dict[str, bytes]]:
                 problem = _entry_path_problem(stripped)
                 if problem is not None:
                     raise _LmError(problem)
-                if stripped != "src" and not stripped.startswith("src/"):
+                if not (
+                    stripped == "src"
+                    or stripped.startswith("src/")
+                    or stripped == "docs"
+                    or stripped.startswith("docs/")
+                ):
                     raise _LmError(
                         f"directory entry `{raw_name}` is not allowed in a .lm package"
                     )
@@ -820,6 +851,17 @@ def _collect_package_files(project_root: Path) -> Tuple[Dict[str, bytes], List[s
         candidate = project_root / extra
         if candidate.is_file() and not candidate.is_symlink():
             files[extra] = candidate.read_bytes()
+    docs_root = project_root / "docs"
+    if docs_root.is_dir():
+        for path in sorted(docs_root.rglob("*")):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(project_root).as_posix()
+            if not relative.startswith("docs/"):
+                continue
+            if _docs_entry_problem(relative[len("docs/"):]) is not None:
+                continue
+            files[relative] = path.read_bytes()
     return files, sorted(files)
 
 

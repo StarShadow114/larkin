@@ -42,7 +42,7 @@ __all__ = ["Parser", "parse_source", "parse_file"]
 #: Tokens that introduce a top-level declaration (used for error recovery).
 _DECL_STARTERS: frozenset[str] = frozenset(
     {"fn", "struct", "enum", "trait", "impl", "import", "export", "@", "#",
-     "let", "mut", "lazy", "from"}
+     "let", "mut", "lazy", "from", "team"}
 )
 
 #: Assignment operator spellings.
@@ -78,7 +78,7 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "true", "false", "nil",
         "if", "while", "for", "loop", "match", "return", "break", "continue",
         "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
-        "believe", "do", "not",
+        "believe", "do", "not", "together", "share",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
     }
 )
@@ -227,6 +227,16 @@ class Parser:
     def _ident_text(token: Token) -> str:
         return token.text if token.text else ""
 
+    def _is_path_segment(self, token: Token) -> bool:
+        """True when ``token`` may be a path segment after ``::``.
+
+        Normally only identifiers qualify.  ``export`` is additionally accepted
+        so ``vas::export(...)`` can call the VirtualASM export hook; this does
+        not make ``export`` a general identifier (a plain ``export(...)`` call
+        or ``let export = ...`` is still a keyword error).
+        """
+        return token.kind == "IDENT" or token.kind == "export"
+
     def _can_start_expr(self, kind: str) -> bool:
         return kind in _EXPR_PREFIX_KINDS
 
@@ -247,7 +257,7 @@ class Parser:
         module_doc: str | None = None
         declaration_starters = {
             "fn", "struct", "enum", "trait", "impl", "class", "type",
-            "newtype", "import", "from", "export", "lazy", "@", "#",
+            "newtype", "import", "from", "export", "lazy", "@", "#", "team",
         }
         while not self.at("EOF"):
             if self.at("NEWLINE") or self.at(";"):
@@ -420,6 +430,8 @@ class Parser:
             decl = self._parse_impl(attrs, doc, start)
         elif self.at("class"):
             decl = self._parse_class(attrs, doc, exported, start)
+        elif self.at("team"):
+            decl = self._parse_team(attrs, doc, exported, start)
         elif self.at("type") or self.at("newtype"):
             decl = self._parse_type_alias(attrs, doc, exported, start)
         elif self.at("import"):
@@ -554,7 +566,15 @@ class Parser:
             self.advance()
         else:
             self._error("E1001", self.current.span, expected="`fn`", found=self._found())
-        name_token = self._expect_ident("function name")
+        # `export` is normally a reserved keyword, but it is accepted as a
+        # function name so the standard library can declare
+        # `export fn export(...)` (VirtualASM mirrors it as `vas::export`).
+        # It remains a keyword everywhere else (variables, parameters, plain
+        # calls, other declarations).
+        if self.at("export"):
+            name_token = self.advance()
+        else:
+            name_token = self._expect_ident("function name")
         type_params = self._parse_type_params()
         params = self._parse_params()
         # Allow a line break before `->` or the body.
@@ -1531,6 +1551,10 @@ class Parser:
             return self._parse_with()
         if token.kind == "believe":
             return self._parse_believe()
+        if token.kind == "together":
+            return self._parse_together()
+        if token.kind == "share":
+            return self._parse_share_expr()
         if token.kind == "super":
             self.advance()
             return ast.SuperExpr(token.span)
@@ -1544,6 +1568,14 @@ class Parser:
             return ast.ContinueExpr(token.span)
         if token.kind == "IDENT":
             return self._parse_ident_primary()
+        if token.kind == "export":
+            # `export` only names a function declaration (handled by the
+            # declaration parser) or a path segment after `::`; in expression
+            # position it is still a reserved keyword, so `export(...)` is not
+            # a valid plain call.
+            self._error("E1015", token.span, name=token.text)
+            self.advance()
+            return ast.NilLit(token.span)
         if token.kind in ("EOF", "NEWLINE", "}", "]", ")", ";", ",", "=>"):
             self._error("E1003", token.span, found=self._found())
             return ast.NilLit(token.span)
@@ -1608,7 +1640,9 @@ class Parser:
         while self.at("::"):
             self.advance()
             next_token = self.current
-            if next_token.kind == "IDENT":
+            # `export` is allowed after `::` (e.g. `vas::export(...)`), see
+            # `_is_path_segment`; every other keyword is still rejected.
+            if self._is_path_segment(next_token):
                 self.advance()
                 segments.append(next_token.text)
             else:
@@ -1654,7 +1688,7 @@ class Parser:
                         while self.at("::"):
                             self.advance()
                             next_token = self.current
-                            if next_token.kind == "IDENT":
+                            if self._is_path_segment(next_token):
                                 self.advance()
                                 path_segments.append(next_token.text)
                             else:
@@ -1726,6 +1760,88 @@ class Parser:
             return self._parse_expr()
         finally:
             self._no_struct_lit = saved
+
+    # -- v0.2.4 collaboration: together / share ------------------------
+    def _parse_together(self) -> ast.TogetherExpr:
+        start_token = self.advance()  # together
+        if not self.at("{"):
+            self._error(
+                "E1001", self.current.span, expected="`{`", found=self._found()
+            )
+            return ast.TogetherExpr([], start_token.span)
+        self.advance()  # {
+        shares: list[ast.Expr] = []
+        saved = self._no_struct_lit
+        self._no_struct_lit = 0
+        try:
+            while True:
+                self._skip_newlines()
+                if self.at("COMMENT") or self.at("DOC_COMMENT"):
+                    self.advance()
+                    continue
+                if self.at(";"):
+                    self.advance()
+                    continue
+                if self.at("}"):
+                    self.advance()
+                    break
+                if self.at("EOF"):
+                    self._error("E1007", start_token.span, ch="{")
+                    break
+                if not self.at("share"):
+                    self._error(
+                        "E1001",
+                        self.current.span,
+                        expected="`share`",
+                        found=self._found(),
+                    )
+                    self._sync({"NEWLINE", ";", "}", "share"})
+                    continue
+                share_token = self.advance()  # share
+                self._skip_newlines()
+                if not self._can_start_expr(self.kind):
+                    self._error("E1003", self.current.span, found=self._found())
+                    value: ast.Expr = ast.NilLit(self.current.span)
+                else:
+                    value = self._parse_expr()
+                shares.append(
+                    ast.ShareExpr(
+                        value,
+                        merge_spans(share_token.span, value.span)
+                        or share_token.span,
+                    )
+                )
+                if self.at(";"):
+                    self.advance()
+                    continue
+                if self.at("NEWLINE"):
+                    self._skip_newlines()
+                    continue
+                if self.at("}") or self.at("EOF"):
+                    continue
+                self._error(
+                    "E1001",
+                    self.current.span,
+                    expected="`;` or `}`",
+                    found=self._found(),
+                )
+                self._sync({"NEWLINE", ";", "}"})
+        finally:
+            self._no_struct_lit = saved
+        span = merge_spans(start_token.span, self._prev_span()) or start_token.span
+        return ast.TogetherExpr(shares, span)
+
+    def _parse_share_expr(self) -> ast.ShareExpr:
+        share_token = self.advance()  # share
+        if not self._can_start_expr(self.kind):
+            self._error("E1003", self.current.span, found=self._found())
+            value: ast.Expr = ast.NilLit(self.current.span)
+        else:
+            value = self._parse_expr()
+        return ast.ShareExpr(
+            value,
+            merge_spans(share_token.span, value.span) or share_token.span,
+        )
 
     # -- v0.2 statements: class / type aliases / try / raise / with ----
     def _parse_class(
@@ -1842,6 +1958,66 @@ class Parser:
         return ast.ClassDecl(
             self._ident_text(name_token), base, traits, fields, methods,
             attrs, doc, exported, span,
+        )
+
+    def _parse_team(
+        self,
+        attrs: list[ast.Attr],
+        doc: str | None,
+        exported: bool,
+        start_span: Span,
+    ) -> ast.ClassDecl:
+        """Parse ``team Name { fn ... }`` into a team-flavoured ClassDecl."""
+        self.advance()  # team
+        name_token = self._expect_ident("team name")
+        methods: list[ast.FnDecl] = []
+        if not self.at("{"):
+            self._error(
+                "E1001", self.current.span, expected="`{`", found=self._found()
+            )
+            span = merge_spans(start_span, self._prev_span()) or start_span
+            return ast.ClassDecl(
+                self._ident_text(name_token), None, [], [], methods,
+                attrs, doc, exported, span, is_team=True,
+            )
+        self.advance()  # {
+        while True:
+            self._skip_newlines()
+            if self.at("EOF"):
+                self._error("E1007", start_span, ch="{")
+                break
+            if self.at("}"):
+                self.advance()
+                break
+            if self.at("COMMENT") or self.at("DOC_COMMENT"):
+                self.advance()
+                continue
+            if self.at(";"):
+                self.advance()
+                continue
+            if self.at("fn") or self.at("@") or self.at("#"):
+                method = self._parse_method_item(in_trait=False)
+                if method is not None:
+                    # Teams reuse the method calling convention (an implicit
+                    # receiver slot); non-static members are rejected by the
+                    # checker with E2021 when called as Team::fn(...).
+                    if not method.params or method.params[0].name != "self":
+                        method.params.insert(
+                            0, ast.Param("self", None, method.span)
+                        )
+                    methods.append(method)
+                continue
+            before = self.index
+            self._error(
+                "E1001", self.current.span, expected="`fn`", found=self._found()
+            )
+            self._sync({"NEWLINE", ";", "}", "fn"})
+            if self.index == before:
+                self.advance()
+        span = merge_spans(start_span, self._prev_span()) or start_span
+        return ast.ClassDecl(
+            self._ident_text(name_token), None, [], [], methods,
+            attrs, doc, exported, span, is_team=True,
         )
 
     def _parse_type_alias(

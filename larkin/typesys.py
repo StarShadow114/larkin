@@ -627,6 +627,9 @@ class FnSig:
     is_method: bool = False
     receiver_type: Type | None = None
     trait_name: str | None = None
+    #: True for class/team methods callable as ``Class::fn(...)`` (their body
+    #: does not use ``self``/``super`` and they are not ``init``).
+    static: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -640,6 +643,7 @@ class FnSig:
                 else type_to_json(self.receiver_type)
             ),
             "trait_name": self.trait_name,
+            "static": self.static,
         }
 
     @classmethod
@@ -665,6 +669,7 @@ class FnSig:
             receiver_type=receiver,
             trait_name=obj.get("trait_name")
             if isinstance(obj.get("trait_name"), str) else None,
+            static=bool(obj.get("static", False)),
         )
 
 
@@ -763,6 +768,8 @@ class ClassSig:
     base: str | None = None
     fields: tuple[tuple[str, Type], ...] = ()
     methods: tuple[FnSig, ...] = ()
+    #: True when the declaration is a ``team`` namespace rather than a class.
+    is_team: bool = False
 
     @property
     def field_names(self) -> tuple[str, ...]:
@@ -786,6 +793,7 @@ class ClassSig:
                 for name, field_type in self.fields
             ],
             "methods": [method.to_json() for method in self.methods],
+            "is_team": self.is_team,
         }
 
     @classmethod
@@ -813,6 +821,7 @@ class ClassSig:
             base=raw_base if isinstance(raw_base, str) else None,
             fields=tuple(fields),
             methods=methods,
+            is_team=bool(obj.get("is_team", False)),
         )
 
 

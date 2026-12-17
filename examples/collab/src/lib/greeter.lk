@@ -1,0 +1,22 @@
+/// Exported class with instance and static members, plus an exported team.
+export class Greeter {
+    let name: Str
+
+    fn init(name: Str) -> Void {
+        self.name = name
+    }
+
+    fn greet(self) -> Str { return "hi " + self.name }
+
+    fn banner() -> Str { return "== greeter ==" }
+}
+
+export team Math {
+    fn square(n: Int) -> Int { return n * n }
+
+    fn sum_squares(a: Int, b: Int) -> Int {
+        return square(a) + square(b)
+    }
+
+    fn label() -> Str { return "math" }
+}

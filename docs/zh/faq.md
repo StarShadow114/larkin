@@ -1,8 +1,9 @@
 # 常见问题
 
-本页描述 Larkin **0.2.4-Snapshot2**（当前预发布快照；上一个正式版本是 0.2.3）。各版本的
-变更见 [v0.2.4 新特性](v0.2.4.md)、[v0.2.3 新特性](v0.2.3.md)、
-[v0.2.2 新特性](v0.2.2.md)、[v0.2.1 新特性](v0.2.1.md) 与 [v0.2 新特性](v0.2.md)。
+本页描述 Larkin **0.2.4-PreRelease1**（`develop` 上的当前预发布候选版本；`main` 仍停留在
+上一个正式版本 0.2.3）。各版本的变更见 [v0.2.4 新特性](version/v0.2.4.md)、
+[v0.2.3 新特性](version/v0.2.3.md)、
+[v0.2.2 新特性](version/v0.2.2.md)、[v0.2.1 新特性](version/v0.2.1.md) 与 [v0.2 新特性](version/v0.2.md)。
 
 ## 1. 为什么用 Python 实现 Larkin？
 
@@ -86,11 +87,20 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 * **v0.2.4-Snapshot1**（预发布快照）—— LSP 项目感知：扫描项目与内置标准库模块目录（不再
   复制临时项目）、按文件发布跨文件诊断、基于扫描到的模块表提供模块限定补全；light 模式保持
   项目扫描开启，只在打开/保存时诊断。hover 与 definition 仍是文件内，跨模块跳转尚未实现。
-* **v0.2.4-Snapshot2**（当前预发布快照）—— `lmm` 包管理器：确定性 `.lm` 包、GitHub 注册表
+* **v0.2.4-Snapshot2**（预发布快照）—— `lmm` 包管理器：确定性 `.lm` 包、GitHub 注册表
   （`StarShadow114/larkin-packages`，本地目录/`file://` 注册表可离线使用）、项目本地的
   `.larkin-venv` 环境（构建前与 LSP 中自动安装）、包命名空间导入，以及跨模块的类（导出、
   导入、构造、类型、继承、继承字段、`super`、虚派发）。新增六个诊断码 `E1201`–`E1206`，
   错误码目录达到 139 个。hover/definition 仍是文件内；版本要求只支持精确版本或 `*`/`latest`。
+* **v0.2.4-PreRelease1**（当前预发布候选版本）—— 静态类调用（不使用 `self`/`super` 且不是
+  `init` 的方法可用 `Class::fn(...)` 调用；支持跨模块与通过子类继承；通过类调用实例方法或
+  `init` 报 `E2021`）、`team Name { fn ... }` 静态函数命名空间（`Team::fn(...)`，像类一样
+  导入；把 team 用作值/类型报 `E2024`，team 函数中使用 `self` 报 `E2021`）、
+  `together { share a; share b; ... }` 从左到右求值的元组表达式（少于两个 `share` 报
+  `E2022`，位置不对的 `share` 报 `E2023`），以及 VirtualASM（`vas`）：用于 FakeOS、教学与
+  底层控制的嵌入式虚拟汇编引擎，提供 `vas::` API 与 `demo/` FakeOS 引导示例（公开的 `vas`
+  模块、README 与 ASM 入门手册来自官方扩展包，`larkin lmm add vas@1.0.0`；`larkin.vas` 引擎
+  随编译器提供）。`team`、`together` 与 `share` 是保留关键字；新增四个诊断码使目录达到 143 个。
 
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
 JSON、时间、随机数与线程，因此程序并不局限于计算与打印。
@@ -246,17 +256,28 @@ LARKIN_LANG=zh larkin run
   **E0501–E0504** 取代。
 * **v0.2.3** 新增单词运算符、`do`/`until` 循环、`guard`、`defer`、
   `is`/`is not`/`not is`、`as?`、解构绑定、元组字段访问以及提前退出时的 `finally`；
-  它们属于当前语言，不是实验性扩展。完整说明与限制见 [v0.2.3](v0.2.3.md)。
+  它们属于当前语言，不是实验性扩展。完整说明与限制见 [v0.2.3](version/v0.2.3.md)。
 * **v0.2.4-Snapshot1** 是预发布的 LSP 快照：语言服务器扫描项目与内置标准库、按文件发布
   跨文件诊断，并在 `module::` 后补全导出符号。hover 与 definition 仍是文件内；跨模块跳转
   （跳到被导入的模块）尚未实现。详情与其余限制（不扫描依赖；`.lks` 脚本按独立脚本分析）
-  见 [v0.2.4](v0.2.4.md)。
+  见 [v0.2.4](version/v0.2.4.md)。
 * **v0.2.4-Snapshot2** 加入包管理器与跨模块的类：`lmm` 打包/安装/发布 `.lm` 包，声明的包
   位于 `.larkin-venv` 并会自动确保就绪，包模块通过包命名空间导入，`export class` 的类可以
   跨模块导入、构造、用作类型与继承。错误码 `E1201`–`E1206`（目录 139 个）覆盖找不到包、
   获取失败、归档无效/发布冲突、版本要求冲突、依赖环与环境失败。限制：只支持精确版本或
   `*`/`latest`；`.lm` 内不支持 path/git 依赖；`index.json` 按发布内容被信任（SHA-256 不是
-  签名）；hover/definition 仍是文件内。见 [lmm.md](lmm.md) 与 [v0.2.4](v0.2.4.md)。
+  签名）；hover/definition 仍是文件内。见 [lmm.md](lmm.md) 与 [v0.2.4](version/v0.2.4.md)。
+* **v0.2.4-PreRelease1** 加入静态类调用、team 与 `together`/`share`：完全不使用
+  `self`/`super`（且不是 `init`）的方法可以在同模块或跨模块以 `Class::fn(...)` 调用，并被
+  子类继承；`team` 是静态函数命名空间，以 `Team::fn(...)` 调用并像类一样导入；
+  `together { share ... }` 从左到右求值其 `share` 项得到元组。错误码 `E2021`–`E2024`
+  （目录 143 个）覆盖通过类调用实例方法、`together` 少于两个 `share`、位置不对的 `share`，
+  以及把 team 用作值/类型。`team`、`together` 与 `share` 现在是保留关键字（`share` 不能再作
+  标识符）。VirtualASM（`vas`）加入嵌入式虚拟汇编架构：`.vas` 引导加载器通过 `CALL_LK` 与
+  `vas::export` 调用 Larkin 内核，并在 `kernel_main` 中调用 `vas::halt()`；`vas` 模块、README
+  与 ASM 入门手册来自官方扩展包（`larkin lmm add vas@1.0.0`），`larkin.vas` 引擎随编译器提供。
+  见 [v0.2.4](version/v0.2.4.md) 第 7 节、[language-reference.md](language-reference.md)
+  第 21–23 节，以及 [vas/index.md](vas/index.md)。
 
 ## 15. 包、`lmm` 与本地环境是如何工作的？
 
@@ -289,3 +310,11 @@ LARKIN_LANG=zh larkin run
 * **常见错误。** `E1201` 找不到包/版本，`E1202` 获取/注册表/校验和失败，`E1203` 归档无效
   或未经 `--force` 发布已存在版本，`E1204` 版本要求冲突，`E1205` 依赖环，`E1206` 环境/
   锁/文件系统失败。完整参考见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。
+* **扩展包 `vas`（VirtualASM）。** 注册表中包含 `vas` 1.0.0（显示名 **VirtualASM**）：
+  官方嵌入式虚拟汇编扩展包，提供 `vas::assemble`、`vas::disassemble`、`vas::load`、
+  `vas::run`、`vas::exec`、`vas::step`、`vas::resume` 及其他 `vas::` 原语，拥有按字寻址的
+  64 位内存（65536 字）、16 个寄存器 `r0`–`r15`、中断与特权级、可捕获的
+  `CustomError(E, "VASM101"–"VASM212", "line N: ...")` 错误，以及 FakeOS 引导示例
+  （`demo/`）。用 `larkin lmm add vas@1.0.0` 安装；Larkin 模块、README 与 ASM 入门手册来自
+  该包，`larkin.vas` 引擎随编译器提供。它是扩展包，不属于 `std::`，也**不是**沙箱。见
+  [vas/index.md](vas/index.md)。

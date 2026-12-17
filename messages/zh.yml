@@ -465,6 +465,66 @@ E2020:
       defer { println("cleanup") }
       return 1
 
+E2021:
+  title: "`{class}::{name}` 是实例方法，需要接收者"
+  explain: |
+    只有不依赖实例的类方法才能通过类以 `Class::fn(...)` 调用。使用 `self`（或
+    `super`）的方法以及 `init` 构造函数需要接收者，因此不带接收者调用它们会被拒绝。
+    完全不提及 `self`/`super` 的方法既可以在实例上调用，也可以通过类调用（包括
+    `Sub::base_fn()` 这样的继承静态调用）。
+  help: |
+    先创建实例再调用该方法，或把逻辑移到一个不使用 `self` 的方法中：
+      class Counter {
+          let n: Int
+          fn init(n: Int) -> Void { self.n = n }
+          fn label() -> Str { "counter" }    // 不用 self：Counter::label() 合法
+      }
+      let c = Counter::init(1)               // 错误：init 需要接收者
+      let c = Counter(1)                     // 构造调用
+      c.label()                              // 实例调用
+
+E2022:
+  title: "`together` 至少需要两个 `share` 贡献"
+  explain: |
+    `together` 块从左到右依次求值其中的 `share` 项，并把它们作为一个元组一起返回。
+    贡献少于两个时无法组成元组，因此没有 `share` 或只有一个 `share` 语句的
+    `together` 块会被拒绝。
+  help: |
+    添加至少两个 `share` 表达式；只需要一个值时则去掉 `together`：
+      let pair = together {
+          share 1 + 1
+          share 2 + 2
+      }
+      // 只需要一个值：直接写表达式
+      let one = 1 + 1
+
+E2023:
+  title: "`share` 必须是 `together` 块的直接语句"
+  explain: |
+    `share` 表示向所在 `together` 块贡献一项，只有作为该块的直接语句时才合法。在
+    任何 `together` 之外使用 `share`，或在 `together` 内把它嵌套进另一个块（如
+    `if`、循环或函数体），都会被拒绝，因为块无法在编译期确定它贡献了多少个值。
+  help: |
+    让每个 `share` 都位于 `together` 块的顶层，条件值在表达式内部计算：
+      let (a, b) = together {
+          share if ok { 1 } else { 0 }
+          share compute_b()
+      }
+
+E2024:
+  title: "`{name}` 是 team，不能用作值"
+  explain: |
+    `team` 是函数的静态命名空间，不是类型也不是值。请用 `Team::fn(...)` 调用 team
+    函数；`Team(...)`、`let t = Team`、把 team 作为参数传递或在类型位置使用它都会被
+    拒绝。team 函数没有接收者，因此使用 `self` 的 team 函数无法调用。
+  help: |
+    直接调用 team 函数，而不是把 team 当作值使用：
+      team Greeter {
+          fn greet() -> Str { "hi" }
+      }
+      println(Greeter::greet())    // 可以
+      let g = Greeter              // 错误：team 不是值
+
 E3001:
   title: "类型不匹配：期望 `{expected}`，实际为 `{found}`"
   explain: |
@@ -1076,7 +1136,7 @@ R0003:
   help: |
     先检查除数：
       if divisor != 0 {
-        let share = total / divisor
+        let part = total / divisor
       }
 
 R0004:

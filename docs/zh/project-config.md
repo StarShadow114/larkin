@@ -12,7 +12,7 @@
 
 ```yaml
 name: my-project
-version: 0.2.4-Snapshot2
+version: 0.2.4-PreRelease1
 authors: []
 description: ""
 lang: en
@@ -58,7 +58,7 @@ test:
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `name` | 字符串 | 目录名 | 项目名，供 `new` 与默认 `output` 使用。 |
-| `version` | 字符串 | `"0.2.4-Snapshot2"` | 自由格式的版本号，记录在生成的产物中。 |
+| `version` | 字符串 | `"0.2.4-PreRelease1"` | 自由格式的版本号，记录在生成的产物中。 |
 | `authors` | 字符串序列 | `[]` | 仅元数据；没有作者时可省略。 |
 | `description` | 字符串 | `""` | 仅元数据。 |
 | `lang` | `en` 或 `zh` | `en` | 诊断语言，`--lang` 可覆盖；其他值是 **E0603**。 |
@@ -160,7 +160,7 @@ nestle:
 ```
 
 每次调用也可以覆盖规则，例如 `larkin nestle . --no-strip-debug` 得到可调试
-构建。Nestle 是威慑层，不是安全保护；见 [v0.2.2](v0.2.2.md)。
+构建。Nestle 是威慑层，不是安全保护；见 [v0.2.2](version/v0.2.2.md)。
 
 ## 8. 源码依赖与包
 

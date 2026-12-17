@@ -1,4 +1,4 @@
-"""Cross-feature end-to-end tests for v0.2.4-Snapshot2.
+"""Cross-feature end-to-end tests for v0.2.4-PreRelease1.
 
 Covers the interaction of the three Snapshot 2 pillars: an LMM package is
 packed and published to a local registry, a project declares it in project.yml

@@ -11,12 +11,13 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.4-Snapshot2**
-> (a pre-release snapshot; the previous formal release is **v0.2.3**). See
-> [What's new in v0.2.4](docs/en/v0.2.4.md) for the current snapshot and
-> [What's new in v0.2.3](docs/en/v0.2.3.md) for the last formal release.
-> Features that are intentionally not implemented are listed explicitly in
-> [docs/en/faq.md](docs/en/faq.md) and [docs/zh/faq.md](docs/zh/faq.md).
+> are the reference implementation. The current version is **v0.2.4-PreRelease1**
+> (the pre-release candidate on `develop`; `main` is still the previous formal
+> release **v0.2.3**). See [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
+> current pre-release additions and [What's new in v0.2.3](docs/en/version/v0.2.3.md)
+> for the last formal release. Features that are intentionally not implemented
+> are listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
+> [docs/zh/faq.md](docs/zh/faq.md).
 
 ## Quick start
 
@@ -35,6 +36,7 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin decompile hello.lko                # FlowerLarkin decompiler
 ./bin/larkin lmm list                           # installed third-party packages
 ./bin/lmm search mathx                          # standalone package manager
+./bin/larkin lmm add vas@1.0.0                  # VirtualASM extension package (`vas`)
 ```
 
 Third-party packages are declared in `project.yml` (`packages: mathx: "1.0.0"`)
@@ -84,7 +86,7 @@ ABIs (`arm64`, `arm32`, `amd64`, `i386`) with
 launcher with the complete compiler embedded, requiring only a Python 3.8+
 interpreter at run time. Pass the hidden `--langdebug` flag to any subcommand
 for timestamped phase/cache/import/link diagnostics and automatic Python stack
-dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
+dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 
 ## Implementation language: **Python 3.12, standard library only**
 
@@ -169,7 +171,7 @@ dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
   of scanned project and standard-library modules. Light/Termux mode keeps
   project scanning enabled and diagnoses on open/save only. Hover and definition
   remain file-local; cross-module navigation is not implemented.
-* **v0.2.4-Snapshot2 libraries and modules** (current pre-release snapshot):
+* **v0.2.4-Snapshot2 libraries and modules** (pre-release snapshot):
   `lmm` — the Larkin Module Manager (`bin/lmm`, `larkin lmm …`,
   `python3 -m larkin.lmm …`) — packs deterministic `.lm` archives, installs
   packages into the per-project `.larkin-venv/`, and publishes to the GitHub
@@ -184,6 +186,26 @@ dumps when a command hangs. See `docs/en/v0.2.2.md` for details.
   inherited fields, `super` and virtual dispatch. Six package-manager
   diagnostics (`E1201`–`E1206`) bring the catalog to 139 codes. See
   [docs/en/lmm.md](docs/en/lmm.md).
+* **v0.2.4-PreRelease1 language extensions** (current pre-release candidate):
+  static class calls — `Class::fn(...)` for methods that do not use
+  `self`/`super` and are not `init`, across modules and inherited through
+  subclasses (`E2021` when an instance method or `init` is called through the
+  class); `team Name { fn ... }` static function namespaces called as
+  `Team::fn(...)` and imported like classes (`E2024` if used as a value/type);
+  `together { share a; share b; ... }` left-to-right tuple expressions
+  (`E2022` when fewer than two shares, `E2023` for a misplaced `share`); and
+  **VirtualASM** (`vas`) — an embedded virtual-assembly engine for FakeOS,
+  teaching and low-level control: `vas::` API, word-addressed 64-bit machine
+  (65536 words, 16 registers, interrupts, privilege trap, 1,000,000-step
+  limit), shared Larkin symbols via `vas::export` + `CALL_LK`, and the `demo/`
+  FakeOS boot example. The public `vas` module, README and `docs/ASM-PRIMER.md`
+  come from the official extension package installed with
+  `larkin lmm add vas@1.0.0` (the `larkin.vas` engine ships with the compiler);
+  see [docs/en/vas/index.md](docs/en/vas/index.md). `team`, `together` and
+  `share` are reserved keywords. Four new diagnostics (`E2021`–`E2024`) bring
+  the catalog to 143 codes. See
+  [docs/en/version/v0.2.4.md](docs/en/version/v0.2.4.md#7-pre-release-additions-024-prerelease1)
+  and [docs/en/language-reference.md](docs/en/language-reference.md).
 
 ## Documentation
 
@@ -192,12 +214,13 @@ Bilingual and structurally symmetric:
 | English | 中文 |
 |---|---|
 | [Documentation contents](docs/en/content.md) | [文档目录](docs/zh/content.md) |
-| [What's new in v0.2](docs/en/v0.2.md) | [v0.2 新特性](docs/zh/v0.2.md) |
+| [What's new in v0.2](docs/en/version/v0.2.md) | [v0.2 新特性](docs/zh/version/v0.2.md) |
 | [Standard library](docs/en/stdlib.md) | [标准库](docs/zh/stdlib.md) |
-| [What's new in v0.2.1](docs/en/v0.2.1.md) | [v0.2.1 新特性](docs/zh/v0.2.1.md) |
-| [What's new in v0.2.2](docs/en/v0.2.2.md) | [v0.2.2 新特性](docs/zh/v0.2.2.md) |
-| [What's new in v0.2.3](docs/en/v0.2.3.md) | [v0.2.3 新特性](docs/zh/v0.2.3.md) |
-| [What's new in v0.2.4](docs/en/v0.2.4.md) | [v0.2.4 新特性](docs/zh/v0.2.4.md) |
+| [VirtualASM (`vas`)](docs/en/vas/index.md) | [VirtualASM（`vas`）](docs/zh/vas/index.md) |
+| [What's new in v0.2.1](docs/en/version/v0.2.1.md) | [v0.2.1 新特性](docs/zh/version/v0.2.1.md) |
+| [What's new in v0.2.2](docs/en/version/v0.2.2.md) | [v0.2.2 新特性](docs/zh/version/v0.2.2.md) |
+| [What's new in v0.2.3](docs/en/version/v0.2.3.md) | [v0.2.3 新特性](docs/zh/version/v0.2.3.md) |
+| [What's new in v0.2.4](docs/en/version/v0.2.4.md) | [v0.2.4 新特性](docs/zh/version/v0.2.4.md) |
 | [Getting started](docs/en/getting-started.md) | [快速开始](docs/zh/getting-started.md) |
 | [Language reference](docs/en/language-reference.md) | [语言参考](docs/zh/language-reference.md) |
 | [Type system](docs/en/type-system.md) | [类型系统](docs/zh/type-system.md) |
@@ -224,8 +247,10 @@ larkin/               compiler + VM + tools (Python package)
   lmm.py              package manager (.lm, registries, .larkin-venv)
   lsp.py, lsp_project.py  language server and project index
 stdlib/std/*.lk       bundled standard library (imported as std::<name>)
+libraries/            official extension package sources (VirtualASM = the `vas` package)
+demo/                 FakeOS demo: boot.vas + kernel.lk + run.py
 messages/             en.yml / zh.yml diagnostic message tables
-docs/en, docs/zh      bilingual documentation
+docs/en, docs/zh      bilingual documentation (root pages; version/ release notes; vas/ VirtualASM)
 examples/             runnable example projects + conformance tests
 benchmarks/           bytecode/VM benchmarks
 tests/                unit, integration, diagnostics, incremental, concurrency
@@ -247,8 +272,8 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 139 codes present in en + zh
-python3 tools/check-docs.py              # 40 docs, symmetric, links, codes
+python3 ci/check-messages.py             # 143 codes present in en + zh
+python3 tools/check-docs.py              # 54 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output
 ```
@@ -274,7 +299,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.4-Snapshot2.zip | head`.
+`unzip -l larkin-0.2.4-PreRelease1.zip | head`.
 
 ## Engineering conventions
 

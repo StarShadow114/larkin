@@ -336,6 +336,15 @@ import * from lib                          // binds every exported class and ite
   unsupported; a class implements traits with `impl Trait for Class` as in a
   single module.
 
+**Static calls and teams.** Importing a class also makes its static methods
+available (methods that do not use `self`/`super` and are not `init`):
+`lib::MathUtil::square(4)` with `import lib`, or `MathUtil::square(4)` after a
+named import; static calls are inherited by subclasses (`Sub::square(4)`).
+A `team` is exported and imported exactly like a class (`export team`), and its
+functions are called as `Team::fn(...)` or `lib::Team::fn(...)`; see
+[language-reference.md](language-reference.md) sections 21–23. `team`,
+`together` and `share` are reserved keywords.
+
 ## 11. Packages and the package namespace
 
 Third-party packages installed by [`lmm`](lmm.md) are imported through their

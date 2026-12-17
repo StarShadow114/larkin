@@ -1,0 +1,7 @@
+// E2024 a team is a function namespace, not a value or type.
+team Tools {
+    fn twice(value: Int) -> Int { value * 2 }
+}
+fn main() -> Void {
+    let _value = Tools(1)
+}

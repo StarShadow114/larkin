@@ -1,0 +1,21 @@
+error[E2023]: `share` must be a direct statement of a `together` block
+  --> <file>:3:5
+  |
+3 |     share println("x")
+  |     ^~~~~~~~~~~~~~~~~~
+  |
+  = explanation:
+    `share` marks one item contributed to the enclosing `together` block and is
+    only valid as a direct statement of that block. Using `share` outside any
+    `together`, or nesting it inside another block (such as an `if`, loop or
+    function body) within a `together`, is rejected because the block could not
+    decide statically how many values it contributes.
+  = help:
+    Keep every `share` at the top level of a `together` block, and compute
+    conditional values in the expression itself:
+      let (a, b) = together {
+          share if ok { 1 } else { 0 }
+          share compute_b()
+      }
+
+aborting due to 1 error(s)

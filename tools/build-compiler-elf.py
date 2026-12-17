@@ -179,6 +179,28 @@ static int make_temp(char *out, size_t out_size) {
     return -1;
 }
 
+/* Look up a command name in PATH.  Always returns a heap-allocated string
+   so the caller can free() every successful result uniformly. */
+static char *search_path(const char *name) {
+    const char *path = getenv("PATH");
+    if (path == NULL || *path == '\0') return NULL;
+    char *copy = strdup(path);
+    if (copy == NULL) return NULL;
+    char *save = NULL;
+    for (char *part = strtok_r(copy, ":", &save); part != NULL;
+         part = strtok_r(NULL, ":", &save)) {
+        char candidate[1200];
+        snprintf(candidate, sizeof(candidate), "%s/%s", part, name);
+        if (access(candidate, X_OK) == 0) {
+            char *result = strdup(candidate);
+            free(copy);
+            return result;
+        }
+    }
+    free(copy);
+    return NULL;
+}
+
 static char *find_python(void) {
     static const char *fixed[] = {
         "/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3",
@@ -186,29 +208,17 @@ static char *find_python(void) {
     };
     const char *override = getenv("LARKIN_PYTHON");
     if (override && *override) {
-        if (access(override, X_OK) == 0) return (char *)override;
-        return NULL;
-    }
-    const char *path = getenv("PATH");
-    if (path != NULL) {
-        char *copy = strdup(path);
-        if (copy != NULL) {
-            char *save = NULL;
-            for (char *part = strtok_r(copy, ":", &save); part != NULL;
-                 part = strtok_r(NULL, ":", &save)) {
-                char candidate[1200];
-                snprintf(candidate, sizeof(candidate), "%s/python3", part);
-                if (access(candidate, X_OK) == 0) {
-                    char *result = strdup(candidate);
-                    free(copy);
-                    return result;
-                }
-            }
-            free(copy);
+        /* Accept an absolute path or a bare command name looked up in PATH. */
+        if (strchr(override, '/') != NULL) {
+            if (access(override, X_OK) == 0) return strdup(override);
+            return NULL;
         }
+        return search_path(override);
     }
+    char *found = search_path("python3");
+    if (found != NULL) return found;
     for (int i = 0; fixed[i] != NULL; i++) {
-        if (access(fixed[i], X_OK) == 0) return (char *)fixed[i];
+        if (access(fixed[i], X_OK) == 0) return strdup(fixed[i]);
     }
     return NULL;
 }
@@ -255,7 +265,7 @@ int main(int argc, char **argv) {
         return 127;
     }
     if (pid == 0) {
-        execv(python, args);
+        execvp(python, args);
         fprintf(stderr, "larkin-elf: cannot execute %s: %s\n", python,
                 strerror(errno));
         _exit(127);

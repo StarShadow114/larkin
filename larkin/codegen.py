@@ -547,6 +547,18 @@ class _FunctionCompiler:
             pops=len(node.items), pushes=1, span=node.span,
         )
 
+    def _gen_TogetherExpr(self, node: ast.TogetherExpr) -> None:
+        for share in node.shares:
+            self.compile_expr(share)
+        self.emit(
+            bytecode.OP_MAKE_TUPLE, len(node.shares),
+            pops=len(node.shares), pushes=1, span=node.span,
+        )
+
+    def _gen_ShareExpr(self, node: ast.ShareExpr) -> None:
+        # A share expression evaluates to its value; TogetherExpr collects them.
+        self.compile_expr(node.value)
+
     def _gen_StructLit(self, node: ast.StructLit) -> None:
         type_name = getattr(node, "type_name", None) or getattr(
             node.type_expr, "name", "?"
@@ -666,6 +678,19 @@ class _FunctionCompiler:
                 target = getattr(callee, "fn_name", None) or "::".join(
                     callee.segments
                 )
+        if getattr(node, "static_receiver", False):
+            # Static class/team member call: push a hidden receiver slot so the
+            # compiled method keeps the uniform (self, args...) convention.
+            if not target:
+                raise CodegenError(f"unresolved static call at {node.span}")
+            self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
+            for arg in node.args:
+                self.compile_expr(arg)
+            self.emit(
+                bytecode.OP_CALL, target, len(node.args) + 1,
+                pops=len(node.args) + 1, pushes=1, span=node.span,
+            )
+            return
         if not target:
             self.compile_expr(callee)
             for arg in node.args:
@@ -1633,7 +1658,9 @@ class ModuleCompiler:
                     }
                 self.enums[name] = {"variants": variants}
         for decl in self.module.decls:
-            if isinstance(decl, ast.ClassDecl):
+            if isinstance(decl, ast.ClassDecl) and not getattr(
+                decl, "is_team", False
+            ):
                 name = _decl_name(self.module_path, decl)
                 fields = list(getattr(decl, "field_names", None) or [
                     f.name for f in decl.fields
@@ -1666,6 +1693,8 @@ class ModuleCompiler:
                 qualified = name if "::" in name else _qualify(module_name, name)
                 self.enums.setdefault(qualified, _enum_layout(sig))
             for name, sig in getattr(iface, "classes", {}).items():
+                if getattr(sig, "is_team", False):
+                    continue
                 qualified = name if "::" in name else _qualify(module_name, name)
                 method_map: dict[str, str] = {}
                 for method in getattr(sig, "methods", ()):

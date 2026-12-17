@@ -5,7 +5,7 @@ the real compiler pipeline, completion, hover, definition, document symbols
 and configuration changes.  Standard library only; run with
 ``python3 -m larkin.lsp`` (or ``larkin lsp``).
 
-Project awareness (v0.2.4-Snapshot1/Snapshot2): the server scans the project/workspace
+Project awareness (v0.2.4-Snapshot1/Snapshot2/PreRelease1): the server scans the project/workspace
 directories to derive the module table and resolves imports against it, scans
 the bundled ``stdlib/`` directory to discover standard-library modules, and
 publishes diagnostics for every affected file (open buffers plus other project
@@ -14,6 +14,14 @@ directory.  Editor buffers are overlaid on the scanned files, so unsaved edits
 drive both the current file and cross-file diagnostics.  See
 :mod:`larkin.lsp_project` for the scanner/analyser and :func:`analyze_documents`
 for the batch entry point.
+
+VirtualASM (v0.2.4-PreRelease1): ``.vas`` files (by extension or by languageId
+``vas``/``vasm``/``virtualasm``) are never passed to the Larkin parser.  They
+are assembled by :mod:`larkin.vas` (imported lazily), so ``VASM1xx`` assembly
+errors are published as diagnostics (source ``larkin-vas``), and completion
+offers instruction mnemonics, registers, buffer labels and exported Larkin
+functions for ``CALL_LK``.  Open ``.vas`` buffers always work; project ``.vas``
+files are scanned together with the project when project analysis is enabled.
 
 Framing/position/analysis helpers are plain module functions so they can be
 unit-tested without starting an editor or a subprocess.
@@ -41,7 +49,8 @@ __all__ = [
     "encode_message", "error_response", "run", "main", "position_to_offset",
     "offset_to_position", "span_to_range", "analyze_document",
     "analyze_documents", "completion_items", "hover_at", "definition_at",
-    "document_symbols",
+    "document_symbols", "analyze_vas_source", "vas_completion_items",
+    "vas_hover_at", "vas_definition_at", "vas_document_symbols",
 ]
 
 # JSON-RPC 2.0 error codes.
@@ -56,6 +65,9 @@ _SKIP_DIRS = frozenset({
     ".larkin-cache", "__pycache__", ".venv", "venv", ".idea", ".vscode",
 })
 _SOURCE_SUFFIXES = (".lk", ".lks", ".lki")
+#: VirtualASM assembly sources (v0.2.4); never sent to the Larkin parser.
+_VAS_SOURCE = "larkin-vas"
+_VAS_LANGUAGE_IDS = frozenset({"vas", "vasm", "virtualasm"})
 
 
 # --------------------------------------------------------------------------
@@ -306,8 +318,8 @@ _KEYWORDS = (
     "else", "enum", "except", "export", "false", "finally", "fn", "for",
     "from", "guard", "if", "impl", "import", "in", "is", "lazy", "let",
     "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
-    "return", "struct", "super", "trait", "true", "try", "type", "until",
-    "while", "with",
+    "return", "share", "struct", "super", "team", "together", "trait", "true",
+    "try", "type", "until", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
 _BUILTINS = (
@@ -370,8 +382,11 @@ _KEYWORD_HELP: dict[str, str] = {
     "or": "Logical OR with short-circuit evaluation; same as `||`.",
     "raise": "Raise an error value: `raise CustomError(E, 9001, \"msg\")`.",
     "return": "Return a value from the current function.",
+    "share": "Contribute one value to a `together` block: `together { share a; share b }`; `share` outside `together` is rejected.",
     "struct": "Declare a struct with named, typed fields.",
     "super": "Base-class receiver: `super.init(...)` / `super.method(...)`.",
+    "team": "Declare a team: a namespace of static functions (`team Name { fn ... }`). Call members as `Name::fn(...)`; members that use `self` or `super` cannot be called that way.",
+    "together": "Evaluate two or more `share` expressions left to right and produce them as a tuple: `together { share a; share b }`.",
     "trait": "Declare a trait (statically dispatched interface).",
     "true": "Boolean literal `true`.",
     "try": "Run a block and handle errors with `except`/`finally`.",
@@ -628,6 +643,8 @@ def _symbol_object(node: Any, name: str, kind: int, detail: str, source: str) ->
 
 def document_symbols(source: str, path: Path | None = None) -> list[dict[str, Any]]:
     """Return top-level ``DocumentSymbol`` objects for a buffer."""
+    if _is_vas_path(path):
+        return vas_document_symbols(source)
     module, _context, _bag = _parse_buffer(source, path)
     if module is None:
         return []
@@ -744,6 +761,9 @@ def analyze_documents(
 
     ``project_analysis=False`` keeps import/stdlib resolution but checks only
     the current module and its transitive imports instead of the whole project.
+    ``.vas`` documents in ``documents`` are VirtualASM sources: they are
+    assembled by :mod:`larkin.vas` instead of being parsed as Larkin, and
+    project ``.vas`` files are included when project analysis is enabled.
     """
     normalized: dict[Path, str] = {}
     for raw_path, text in documents.items():
@@ -766,21 +786,51 @@ def analyze_documents(
             except (OSError, UnicodeError):
                 normalized[current_key] = ""
 
+    # VirtualASM `.vas` buffers never go through the Larkin parser; they are
+    # assembled by `larkin.vas`.  Everything else is Larkin source.
+    vas_documents = {path: text for path, text in normalized.items() if _is_vas_path(path)}
+    larkin_documents = {path: text for path, text in normalized.items() if not _is_vas_path(path)}
+    current_is_vas = _is_vas_path(current_key)
+
+    # Keep the Larkin module-analysis anchor on a Larkin file even when the
+    # first opened buffer of a group happens to be `.vas`: the anchor decides
+    # the module name and entry module of the compiler analysis.
+    if not current_is_vas and current_key != lsp_project.BUFFER_PATH:
+        larkin_current: Path | None = current_key
+    elif larkin_documents:
+        candidates = [path for path in sorted(larkin_documents)
+                      if path != lsp_project.BUFFER_PATH]
+        larkin_current = candidates[0] if candidates else None
+    else:
+        larkin_current = None
+
     is_script = (
-        current_key != lsp_project.BUFFER_PATH
-        and current_key.suffix.lower() == ".lks"
+        larkin_current is not None
+        and larkin_current.suffix.lower() == ".lks"
     )
+
+    if current_key != lsp_project.BUFFER_PATH:
+        index_anchor: Path | None = current_key
+    elif larkin_current is not None:
+        index_anchor = larkin_current
+    else:
+        index_anchor = None
     index = lsp_project.build_index(
-        None if current_key == lsp_project.BUFFER_PATH else current_key,
+        index_anchor,
         workspace_root,
         max_files=max_project_files,
         max_bytes=max_project_bytes,
         scan_project=not is_script,
     )
     cross_file = bool(project_analysis) and not index.truncated and not is_script
-    result = lsp_project.analyze_modules(
-        index, normalized, current_key, cross_file=cross_file
-    )
+
+    # With only `.vas` buffers open there is no Larkin module to check; skip
+    # the compiler pipeline entirely (and never feed `.vas` to it).
+    result = lsp_project.AnalysisResult()
+    if larkin_documents:
+        result = lsp_project.analyze_modules(
+            index, larkin_documents, larkin_current, cross_file=cross_file
+        )
     config_lang = (
         getattr(index.config, "lang", None) if index.config is not None else None
     )
@@ -788,7 +838,29 @@ def analyze_documents(
         getattr(result.context, "lang", None) if result.context is not None else None
     )
     resolved_lang = lang or context_lang or config_lang or "en"
-    return _result_to_lsp(result, resolved_lang)
+    converted = _result_to_lsp(result, resolved_lang)
+
+    # VirtualASM: open `.vas` overlays are always assembled (even in
+    # lightweight mode); project `.vas` files found by the index are added
+    # when project analysis is enabled and the scan was not truncated.
+    include_project_vas = bool(project_analysis) and not index.truncated
+    try:
+        vas_issues = lsp_project.analyze_vas_files(
+            index, vas_documents, include_project=include_project_vas
+        )
+    except Exception:  # pragma: no cover - defensive
+        vas_issues = {}
+    for path, issues in vas_issues.items():
+        if not issues:
+            continue
+        source = vas_documents.get(path)
+        if source is None:
+            try:
+                source = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+        converted[path] = _vas_issues_to_lsp(source, issues)
+    return converted
 
 
 def analyze_document(
@@ -1011,6 +1083,8 @@ def completion_items(source: str, path: Path | None = None,
                      position: dict[str, Any] | None = None,
                      workspace_root: Path | None = None) -> list[dict[str, Any]]:
     """LSP ``CompletionItem`` list for ``position`` in ``source``."""
+    if _is_vas_path(path):
+        return vas_completion_items(source, path, position, workspace_root)
     position = position or {"line": 0, "character": 0}
     try:
         offset = position_to_offset(source, position)
@@ -1067,6 +1141,8 @@ def _find_decl_detail(source: str, path: Path | None, word: str) -> str | None:
 def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | None = None,
              uri: str | None = None) -> dict[str, Any] | None:
     """Return an LSP ``Hover`` for ``position`` or ``None``."""
+    if _is_vas_path(path) or _is_vas_uri(uri):
+        return vas_hover_at(source, position, uri)
     position = position or {"line": 0, "character": 0}
     try:
         offset = position_to_offset(source, position)
@@ -1103,6 +1179,8 @@ def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | N
 def definition_at(source: str, path: Path | None = None, position: dict[str, Any] | None = None,
                   uri: str | None = None) -> dict[str, Any] | None:
     """Best-effort ``textDocument/definition`` for the symbol at ``position``."""
+    if _is_vas_path(path) or _is_vas_uri(uri):
+        return vas_definition_at(source, path, position, uri)
     position = position or {"line": 0, "character": 0}
     try:
         offset = position_to_offset(source, position)
@@ -1153,6 +1231,461 @@ def definition_at(source: str, path: Path | None = None, position: dict[str, Any
 
 
 # --------------------------------------------------------------------------
+# VirtualASM (.vas) support (v0.2.4-PreRelease1)
+# --------------------------------------------------------------------------
+
+_VAS_INSTRUCTIONS: dict[str, tuple[str, str]] = {
+    "MOVI": ("MOVI rD, imm", "Load a 64-bit immediate into register rD."),
+    "MOV": ("MOV rD, rS", "Copy register rS into rD."),
+    "ADD": ("ADD rD, rA, rB", "rD = rA + rB (64-bit wrapping)."),
+    "SUB": ("SUB rD, rA, rB", "rD = rA - rB (64-bit wrapping)."),
+    "MUL": ("MUL rD, rA, rB", "rD = rA * rB (64-bit wrapping)."),
+    "DIV": ("DIV rD, rA, rB", "rD = rA / rB (truncated toward zero); division by zero raises VASM202."),
+    "MOD": ("MOD rD, rA, rB", "rD = rA % rB (sign of the dividend); modulo by zero raises VASM202."),
+    "AND": ("AND rD, rA, rB", "rD = rA & rB (bitwise AND)."),
+    "OR": ("OR rD, rA, rB", "rD = rA | rB (bitwise OR)."),
+    "XOR": ("XOR rD, rA, rB", "rD = rA ^ rB (bitwise XOR)."),
+    "NEG": ("NEG rD, rA", "rD = -rA (arithmetic negation)."),
+    "NOT": ("NOT rD, rA", "rD = ~rA (bitwise NOT)."),
+    "CMP": ("CMP rA, rB", "Compare rA and rB as signed integers; sets the compare flag to -1/0/1."),
+    "JMP": ("JMP label", "Jump unconditionally to label."),
+    "JZ": ("JZ label", "Jump to label if the compare flag is 0 (same as JEQ)."),
+    "JEQ": ("JEQ label", "Jump to label if the compare flag is 0 (same as JZ)."),
+    "JNZ": ("JNZ label", "Jump to label if the compare flag is not 0."),
+    "JGT": ("JGT label", "Jump to label if the compare flag is greater than 0."),
+    "JLT": ("JLT label", "Jump to label if the compare flag is less than 0."),
+    "LOAD": ("LOAD rD, [rA]", "rD = mem[rA]; an out-of-range address raises VASM203."),
+    "STORE": ("STORE [rA], rS", "mem[rA] = rS; an out-of-range address raises VASM203."),
+    "PUSH": ("PUSH rS", "Push rS onto the memory stack (sp -= 1; mem[sp] = rS)."),
+    "POP": ("POP rD", "Pop the top of the memory stack into rD."),
+    "CALL": ("CALL label", "Push the next pc and jump to label."),
+    "RET": ("RET", "Pop a return address from the stack into pc."),
+    "SET_SP": ("SET_SP imm", "Privileged: set sp to imm."),
+    "GET_SP": ("GET_SP rD", "rD = sp."),
+    "SET_PC": ("SET_PC imm", "Privileged: set pc to imm (must be in 0..size-1, else VASM205)."),
+    "GET_PC": ("GET_PC rD", "rD = current pc (the index of the next instruction)."),
+    "PRIV_ON": ("PRIV_ON", "Privileged: enter privileged mode."),
+    "PRIV_OFF": ("PRIV_OFF", "Privileged: leave privileged mode."),
+    "CALL_LK": ("CALL_LK name", "Privileged: call the exported Larkin function name with no arguments; an Int return value goes to r0."),
+    "INT": ("INT vector", "Raise software interrupt vector (0..255) immediately."),
+    "IRET": ("IRET", "Privileged: return from an interrupt, restoring pc, privileged mode and the interrupt flag."),
+    "EI": ("EI", "Privileged: enable interrupts."),
+    "DI": ("DI", "Privileged: disable interrupts."),
+    "HALT": ("HALT", "Privileged: halt the VM (alias HLT)."),
+    "HLT": ("HLT", "Privileged: halt the VM (alias of HALT)."),
+    "NOP": ("NOP", "Do nothing."),
+}
+
+_VAS_LABEL_PREFIX = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*:")
+_VAS_EXPORT_FN_RE = re.compile(r"\bexport\b[^\n;{}]*?\bfn\s+([A-Za-z_][A-Za-z0-9_]*)")
+_VAS_REGISTER_RE = re.compile(r"\br([0-9]+)\b", re.IGNORECASE)
+_VAS_REGISTER_DEFAULT = 16
+
+
+def _is_vas_path(path: Path | None) -> bool:
+    """True when ``path`` names a VirtualASM assembly source (``.vas``)."""
+    return path is not None and path.suffix.lower() == ".vas"
+
+
+def _is_vas_uri(uri: str | None) -> bool:
+    """True when a document URI names a ``.vas`` file (even non-``file:``)."""
+    if not isinstance(uri, str) or not uri:
+        return False
+    try:
+        path = uri_to_path(uri)
+    except Exception:  # pragma: no cover - defensive
+        path = None
+    if path is not None and _is_vas_path(path):
+        return True
+    cleaned = uri.split("?", 1)[0].split("#", 1)[0].lower()
+    return cleaned.endswith(".vas")
+
+
+def _is_vas_language(language_id: Any) -> bool:
+    return isinstance(language_id, str) and language_id.strip().lower() in _VAS_LANGUAGE_IDS
+
+
+def _is_vas_document(document: "Document") -> bool:
+    """True when an open document is VirtualASM (by path, URI or languageId)."""
+    return (
+        _is_vas_path(getattr(document, "path", None))
+        or _is_vas_language(getattr(document, "language_id", None))
+        or _is_vas_uri(getattr(document, "uri", None))
+    )
+
+
+def _vas_line_range(source: str, line: int) -> dict[str, Any]:
+    """LSP range covering 1-based VASM error ``line`` (the whole source line)."""
+    starts = _line_starts(source) or [0]
+    try:
+        index = int(line) - 1
+    except (TypeError, ValueError):  # pragma: no cover - defensive
+        index = 0
+    index = max(0, min(index, len(starts) - 1))
+    start_offset = starts[index]
+    end_offset = start_offset
+    while end_offset < len(source) and source[end_offset] not in "\r\n":
+        end_offset += 1
+    return {
+        "start": offset_to_position(source, start_offset),
+        "end": offset_to_position(source, end_offset),
+    }
+
+
+def _vas_issue_to_lsp(source: str, issue: lsp_project.VasIssue) -> dict[str, Any]:
+    return {
+        "range": _vas_line_range(source, issue.line),
+        "severity": int(getattr(issue, "severity", 1) or 1),
+        "code": issue.code,
+        "source": _VAS_SOURCE,
+        "message": issue.message,
+    }
+
+
+def _vas_issues_to_lsp(
+    source: str, issues: Iterable[lsp_project.VasIssue]
+) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    for issue in issues:
+        try:
+            item = _vas_issue_to_lsp(source, issue)
+        except Exception:  # pragma: no cover - defensive
+            continue
+        key = (item["code"], item["range"]["start"]["line"],
+               item["range"]["start"]["character"], item["message"])
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
+    result.sort(key=lambda item: (
+        item["range"]["start"]["line"],
+        item["range"]["start"]["character"],
+        str(item["code"]),
+        item["message"],
+    ))
+    return result
+
+
+def analyze_vas_source(source: str) -> list[dict[str, Any]]:
+    """LSP diagnostics for one VirtualASM buffer (no project scan).
+
+    Used for open ``.vas`` buffers and untitled VirtualASM documents; returns
+    ``[]`` when the source assembles cleanly or when :mod:`larkin.vas` is not
+    available in this installation.
+    """
+    try:
+        issues = lsp_project.analyze_vas_source(source)
+    except Exception:  # pragma: no cover - defensive
+        return []
+    return _vas_issues_to_lsp(source, issues)
+
+
+def _strip_vas_comment(line: str) -> str:
+    """Remove a ``;`` or ``#`` comment from one VirtualASM source line."""
+    cut = len(line)
+    for marker in (";", "#"):
+        position = line.find(marker)
+        if 0 <= position < cut:
+            cut = position
+    return line[:cut]
+
+
+def _vas_label_defs(source: str) -> list[tuple[str, int, int]]:
+    """Return ``(name, name_start, name_end)`` for labels defined in ``source``.
+
+    Labels sit at the start of a line (several may share a line, e.g.
+    ``start: loop: MOVI r0, 0``), are case-sensitive, and a ``name:`` inside a
+    ``;``/``#`` comment is not a label definition.
+    """
+    labels: list[tuple[str, int, int]] = []
+    offset = 0
+    for raw_line in source.split("\n"):
+        line = _strip_vas_comment(raw_line).rstrip("\r")
+        position = 0
+        while True:
+            match = _VAS_LABEL_PREFIX.match(line, position)
+            if match is None:
+                break
+            labels.append((match.group(1),
+                           offset + match.start(1),
+                           offset + match.end(1)))
+            position = match.end()
+        offset += len(raw_line) + 1
+    return labels
+
+
+def _vas_registers(source: str) -> list[str]:
+    """Registers to offer for a ``.vas`` buffer: ``r0``..``r15`` plus used ``rN``."""
+    stripped = "\n".join(_strip_vas_comment(line) for line in source.split("\n"))
+    numbers = {str(index) for index in range(_VAS_REGISTER_DEFAULT)}
+    for match in _VAS_REGISTER_RE.finditer(stripped):
+        try:
+            index = int(match.group(1))
+        except ValueError:  # pragma: no cover - regex guarantees digits
+            continue
+        if 0 <= index <= 255:
+            numbers.add(str(index))
+    return [f"r{index}" for index in sorted(int(value) for value in numbers)]
+
+
+def _vas_export_functions(
+    path: Path | None, workspace_root: Path | None
+) -> list[str]:
+    """Best-effort ``export fn`` names from the project's Larkin files.
+
+    Used for ``CALL_LK`` completion in ``.vas`` buffers.  Scans the project
+    module table (same roots as the Larkin analysis); parse failures only mean
+    fewer suggestions, never an error.
+    """
+    names: set[str] = set()
+    try:
+        index = lsp_project.build_index(
+            path, workspace_root, max_files=2000, max_bytes=32 * 1024 * 1024
+        )
+    except Exception:  # pragma: no cover - defensive
+        return []
+    for module in list(index.project_modules.values()):
+        module_path = getattr(module, "path", None)
+        if not isinstance(module_path, Path):
+            continue
+        try:
+            text = module_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        # Ignore `//` comments so documentation mentioning `export fn` does
+        # not turn into a CALL_LK suggestion.
+        text = re.sub(r"//[^\n]*", "", text)
+        for match in _VAS_EXPORT_FN_RE.finditer(text):
+            names.add(match.group(1))
+    return sorted(names)
+
+
+def _vas_mnemonic_snippet(syntax: str) -> tuple[str, int | None]:
+    """Return ``(insert_text, insert_text_format)`` for an instruction syntax.
+
+    Instructions with operands become snippets with one placeholder per
+    operand (``ADD ${1:rD}, ${2:rA}, ${3:rB}``); zero-operand instructions
+    insert the plain mnemonic.
+    """
+    parts = syntax.split(" ", 1)
+    name = parts[0]
+    if len(parts) == 1 or not parts[1].strip():
+        return name, None
+    operands = parts[1].split(", ")
+    snippet = name + " " + ", ".join(
+        "${%d:%s}" % (index + 1, operand)
+        for index, operand in enumerate(operands)
+    )
+    return snippet, 2
+
+
+def _vas_mnemonic_items() -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for mnemonic, (syntax, description) in _VAS_INSTRUCTIONS.items():
+        insert_text, format_id = _vas_mnemonic_snippet(syntax)
+        item: dict[str, Any] = {
+            "label": mnemonic,
+            "kind": _KIND["keyword"],
+            "detail": syntax,
+            "documentation": {
+                "kind": "markdown",
+                "value": f"{description}\n\n```vasm\n{syntax}\n```",
+            },
+            "insertText": insert_text,
+        }
+        if format_id is not None:
+            item["insertTextFormat"] = format_id
+        items.append(item)
+    return items
+
+
+def _vas_register_items(source: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for register in _vas_registers(source):
+        index = register[1:]
+        items.append({
+            "label": register,
+            "kind": _KIND["variable"],
+            "detail": "register",
+            "documentation": {
+                "kind": "markdown",
+                "value": (
+                    f"General-purpose 64-bit signed register `{register}` "
+                    f"(index {index}; arithmetic wraps on overflow). The default "
+                    "machine has `r0`..`r15`."
+                ),
+            },
+            "insertText": register,
+        })
+    return items
+
+
+def _vas_label_items(source: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for name, name_start, _name_end in _vas_label_defs(source):
+        if name in seen:
+            continue
+        seen.add(name)
+        line = offset_to_position(source, name_start)["line"] + 1
+        items.append({
+            "label": name,
+            "kind": 18,  # Reference: a label is a named code address
+            "detail": "label",
+            "documentation": {
+                "kind": "markdown",
+                "value": (
+                    f"Label `{name}` defined on line {line} of this `.vas` "
+                    "file; use it as the target of `JMP`/`JZ`/`JEQ`/`JNZ`/"
+                    "`JGT`/`JLT`/`CALL`."
+                ),
+            },
+            "insertText": name,
+        })
+    return items
+
+
+def _vas_export_items(path: Path | None, workspace_root: Path | None) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for name in _vas_export_functions(path, workspace_root):
+        items.append({
+            "label": name,
+            "kind": _KIND["function"],
+            "detail": "Larkin export (CALL_LK)",
+            "documentation": {
+                "kind": "markdown",
+                "value": (
+                    f"Exported Larkin function `{name}`; invoke it from "
+                    f"VirtualASM with `CALL_LK {name}` (privileged, no "
+                    "arguments; an `Int` return value goes to `r0`)."
+                ),
+            },
+            "insertText": name,
+        })
+    return items
+
+
+def vas_completion_items(source: str, path: Path | None = None,
+                         position: dict[str, Any] | None = None,
+                         workspace_root: Path | None = None) -> list[dict[str, Any]]:
+    """LSP ``CompletionItem`` list for a VirtualASM (``.vas``) document.
+
+    Offers the instruction mnemonics (with operand snippets), the default
+    ``r0``..``r15`` registers (plus any higher ``rN`` used in the buffer),
+    labels defined in the buffer, and exported Larkin functions from the
+    project for ``CALL_LK``.  Works for an empty document and for operand
+    positions (the full list is returned; the client filters by the typed
+    prefix).
+    """
+    del position  # The full list is returned; clients filter by prefix.
+    items: list[dict[str, Any]] = []
+    items.extend(_vas_mnemonic_items())
+    items.extend(_vas_register_items(source))
+    items.extend(_vas_label_items(source))
+    items.extend(_vas_export_items(path, workspace_root))
+    return _dedupe_by_label(items)
+
+
+def vas_hover_at(source: str, position: dict[str, Any] | None = None,
+                 uri: str | None = None) -> dict[str, Any] | None:
+    """Return an LSP ``Hover`` for a VirtualASM document or ``None``."""
+    position = position or {"line": 0, "character": 0}
+    try:
+        offset = position_to_offset(source, position)
+    except Exception:  # pragma: no cover - defensive
+        return None
+    word, start, end = _word_at(source, offset)
+    if not word:
+        return None
+    value: str | None = None
+    # Labels (case-sensitive) win over case-insensitive mnemonics/registers.
+    for name, name_start, _name_end in _vas_label_defs(source):
+        if name == word:
+            line = offset_to_position(source, name_start)["line"] + 1
+            value = (
+                f"**label** `{word}`\n\nLabel defined on line {line} of this "
+                "`.vas` file; use it as a jump/call target (`JMP`, `JZ`, `JEQ`, "
+                "`JNZ`, `JGT`, `JLT`, `CALL`)."
+            )
+            break
+    if value is None:
+        upper = word.upper()
+        if upper in _VAS_INSTRUCTIONS:
+            syntax, description = _VAS_INSTRUCTIONS[upper]
+            value = (
+                f"**instruction** `{upper}`\n\n{description}\n\n"
+                f"```vasm\n{syntax}\n```"
+            )
+        elif re.fullmatch(r"[rR][0-9]+", word):
+            index = int(word[1:])
+            value = (
+                f"**register** `r{index}`\n\nGeneral-purpose 64-bit signed "
+                "register (arithmetic wraps on overflow). The default machine "
+                "has `r0`..`r15`."
+            )
+    if value is None:
+        return None
+    return {"contents": {"kind": "markdown", "value": value},
+            "range": {"start": offset_to_position(source, start),
+                      "end": offset_to_position(source, end)}}
+
+
+def vas_definition_at(source: str, path: Path | None = None,
+                      position: dict[str, Any] | None = None,
+                      uri: str | None = None) -> dict[str, Any] | None:
+    """Best-effort ``textDocument/definition`` for labels in a ``.vas`` file."""
+    position = position or {"line": 0, "character": 0}
+    try:
+        offset = position_to_offset(source, position)
+    except Exception:  # pragma: no cover - defensive
+        return None
+    word, _start, _end = _word_at(source, offset)
+    if not word:
+        return None
+    for name, name_start, name_end in _vas_label_defs(source):
+        if name != word:
+            continue
+        if uri is None:
+            if path is None:
+                return None
+            uri = path_to_uri(path)
+        return {
+            "uri": uri,
+            "range": {"start": offset_to_position(source, name_start),
+                      "end": offset_to_position(source, name_end)},
+        }
+    return None
+
+
+def vas_document_symbols(source: str) -> list[dict[str, Any]]:
+    """Document symbols for a ``.vas`` file: its label definitions."""
+    symbols: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for name, name_start, name_end in _vas_label_defs(source):
+        if name in seen:
+            continue
+        seen.add(name)
+        line_index = offset_to_position(source, name_start)["line"]
+        symbols.append({
+            "name": name,
+            "kind": 14,  # Constant: a label names a code address
+            "detail": "label",
+            "range": _vas_line_range(source, line_index + 1),
+            "selectionRange": {
+                "start": offset_to_position(source, name_start),
+                "end": offset_to_position(source, name_end),
+            },
+        })
+    symbols.sort(key=lambda item: (
+        item["range"]["start"]["line"],
+        item["range"]["start"]["character"],
+        item["name"],
+    ))
+    return symbols
+
+
+# --------------------------------------------------------------------------
 # Server
 # --------------------------------------------------------------------------
 
@@ -1165,6 +1698,7 @@ class Document:
     text: str = ""
     version: int | None = None
     path: Path | None = None
+    language_id: str | None = None
 
 
 def _callee_name(call: Any) -> str:
@@ -1182,6 +1716,8 @@ def _callee_name(call: Any) -> str:
 
 def signature_help(source: str, path: Path | None, position: dict[str, Any]) -> dict[str, Any] | None:
     """Return LSP ``SignatureHelp`` for the call surrounding ``position``."""
+    if _is_vas_path(path):
+        return None
     module, _context, _bag = _parse_buffer(source, path)
     if module is None:
         return None
@@ -1253,6 +1789,8 @@ def signature_help(source: str, path: Path | None, position: dict[str, Any]) -> 
 
 def folding_ranges(source: str, path: Path | None) -> list[dict[str, Any]]:
     """Return brace/block folding ranges for a buffer."""
+    if _is_vas_path(path):
+        return []
     module, _context, _bag = _parse_buffer(source, path)
     if module is None:
         return []
@@ -1488,9 +2026,11 @@ class Server:
             raise JsonRpcError(INVALID_PARAMS, "missing textDocument.uri")
         text = text_document.get("text")
         version = text_document.get("version")
+        language_id = text_document.get("languageId")
         self.documents[uri] = Document(
             uri=uri, text=text if isinstance(text, str) else "",
-            version=version if isinstance(version, int) else None, path=uri_to_path(uri))
+            version=version if isinstance(version, int) else None, path=uri_to_path(uri),
+            language_id=language_id if isinstance(language_id, str) else None)
         self._publish_diagnostics(self.documents[uri])
 
     def _on_did_change(self, params: dict[str, Any]) -> None:
@@ -1583,7 +2123,14 @@ class Server:
             return {}
         groups: dict[Path, list[Document]] = {}
         pathless: list[Document] = []
+        standalone_vas: list[Document] = []
         for document in self.documents.values():
+            if _is_vas_document(document) and not _is_vas_path(document.path):
+                # VirtualASM buffer without a `.vas` path (untitled buffer or a
+                # languageId-only document): assemble it standalone and never
+                # hand it to the Larkin parser.
+                standalone_vas.append(document)
+                continue
             if document.path is None:
                 pathless.append(document)
                 continue
@@ -1595,10 +2142,21 @@ class Server:
                 uri_by_path[lsp_project.normalize_path(document.path)] = document.uri
         for _scope, docs in groups.items():
             overlays: dict[Path, str] = {}
+            larkin_docs: list[Document] = []
+            vas_docs: list[Document] = []
             for document in docs:
-                if document.path is not None:
-                    overlays[lsp_project.normalize_path(document.path)] = document.text
-            anchor = docs[0].path
+                if document.path is None:
+                    continue
+                overlays[lsp_project.normalize_path(document.path)] = document.text
+                if _is_vas_document(document):
+                    vas_docs.append(document)
+                else:
+                    larkin_docs.append(document)
+            # Keep the module-analysis anchor on a Larkin buffer when the group
+            # has one; a group of only `.vas` files uses its `.vas` path so
+            # `analyze_documents` can derive the project root and scan for
+            # project `.vas` files.
+            anchor = larkin_docs[0].path if larkin_docs else vas_docs[0].path
             try:
                 diagnostics_by_path = analyze_documents(
                     overlays,
@@ -1630,6 +2188,13 @@ class Server:
                 )
             except Exception:
                 _log_exception(self.stderr, "diagnostics failed")
+                diagnostics = []
+            results[document.uri] = diagnostics
+        for document in standalone_vas:
+            try:
+                diagnostics = analyze_vas_source(document.text)
+            except Exception:
+                _log_exception(self.stderr, "VirtualASM diagnostics failed")
                 diagnostics = []
             results[document.uri] = diagnostics
         return results
@@ -1684,32 +2249,55 @@ class Server:
     def _on_completion(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
         position = self._require_position(params)
-        return [] if document is None else completion_items(
+        if document is None:
+            return []
+        if _is_vas_document(document):
+            return vas_completion_items(
+                document.text, document.path, position,
+                workspace_root=self.workspace_root,
+            )
+        return completion_items(
             document.text, document.path, position, workspace_root=self.workspace_root
         )
 
     def _on_hover(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)
         position = self._require_position(params)
-        return None if document is None else hover_at(document.text, document.path, position, document.uri)
+        if document is None:
+            return None
+        if _is_vas_document(document):
+            return vas_hover_at(document.text, position, document.uri)
+        return hover_at(document.text, document.path, position, document.uri)
 
     def _on_definition(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)
         position = self._require_position(params)
-        return None if document is None else definition_at(document.text, document.path, position, document.uri)
+        if document is None:
+            return None
+        if _is_vas_document(document):
+            return vas_definition_at(document.text, document.path, position, document.uri)
+        return definition_at(document.text, document.path, position, document.uri)
 
     def _on_document_symbol(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
-        return [] if document is None else document_symbols(document.text, document.path)
+        if document is None:
+            return []
+        if _is_vas_document(document):
+            return vas_document_symbols(document.text)
+        return document_symbols(document.text, document.path)
 
     def _on_signature_help(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)
         position = self._require_position(params)
-        return None if document is None else signature_help(document.text, document.path, position)
+        if document is None or _is_vas_document(document):
+            return None
+        return signature_help(document.text, document.path, position)
 
     def _on_folding_range(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
-        return [] if document is None else folding_ranges(document.text, document.path)
+        if document is None or _is_vas_document(document):
+            return []
+        return folding_ranges(document.text, document.path)
 
 
 # --------------------------------------------------------------------------

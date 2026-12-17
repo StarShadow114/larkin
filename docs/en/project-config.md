@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.2.4-Snapshot2
+version: 0.2.4-PreRelease1
 authors: []
 description: ""
 lang: en
@@ -62,7 +62,7 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.2.4-Snapshot2"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.4-PreRelease1"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
@@ -172,7 +172,7 @@ nestle:
 
 The same rules can be overridden per invocation, for example
 `larkin nestle . --no-strip-debug` for a debuggable build. Nestle is a
-deterrence layer, not security; see [v0.2.2](v0.2.2.md).
+deterrence layer, not security; see [v0.2.2](version/v0.2.2.md).
 
 ## 8. Source dependencies and packages
 

@@ -1,4 +1,4 @@
--- Larkin language support for LazyVim (v0.2.4-Snapshot2).
+-- Larkin language support for LazyVim (v0.2.4-PreRelease1).
 --
 -- Copy this file to ~/.config/nvim/lua/plugins/larkin.lua (see
 -- editors/lazyvim/README.md).  It registers the `larkin` server with
@@ -9,11 +9,13 @@ return {
   {
     "neovim/nvim-lspconfig",
     init = function()
-      -- `.lk` is the Larkin source extension.  Registering the filetype in
-      -- `init` runs at startup, before the FileType event of the first buffer.
-      -- `.lko` is a compiled bytecode artifact, not source: do not attach the
-      -- language server to it.  Only `.lk` files are Larkin source.
-      vim.filetype.add({ extension = { lk = "larkin", lks = "larkin" } })
+      -- `.lk`/`.lks` are Larkin source; `.vas` is VirtualASM assembly.  The
+      -- language server handles both (`.vas` gets assembler diagnostics and
+      -- completion, not Larkin parsing).  `.lko` is a compiled bytecode
+      -- artifact, not source: do not attach the server to it.
+      vim.filetype.add({
+        extension = { lk = "larkin", lks = "larkin", vas = "vas" },
+      })
     end,
     opts = function(_, opts)
       -- Low-memory / Termux mode.  Set `vim.g.larkin_lsp` before the plugin
@@ -44,7 +46,7 @@ return {
       opts.servers = opts.servers or {}
       opts.servers.larkin = vim.tbl_deep_extend("force", opts.servers.larkin or {}, {
         cmd = { "larkin", "lsp" },
-        filetypes = { "larkin" },
+        filetypes = { "larkin", "vas" },
         -- A Larkin project is rooted at the nearest project.yml; `.git`
         -- keeps the server attached to a checkout that has no project file.
         root_markers = { "project.yml", ".git" },

@@ -37,6 +37,8 @@ KEYWORDS: frozenset[str] = frozenset(
         "type", "super", "believe",
         # v0.2.3: word operators and new control-flow/type-test keywords.
         "and", "or", "not", "do", "until", "guard", "defer", "is",
+        # v0.2.4 pre-release: collaboration features (teams, together/share).
+        "team", "together", "share",
     }
 )
 

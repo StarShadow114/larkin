@@ -1,9 +1,10 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4-Snapshot2** (the current pre-release
-snapshot; the previous formal release is 0.2.3). For release-by-release changes
-see [What's new in v0.2.4](v0.2.4.md), [v0.2.3](v0.2.3.md),
-[v0.2.2](v0.2.2.md), [v0.2.1](v0.2.1.md) and [v0.2](v0.2.md).
+This page describes Larkin **0.2.4-PreRelease1** (the current pre-release
+candidate on `develop`; `main` is still the previous formal release 0.2.3). For
+release-by-release changes
+see [What's new in v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
+[v0.2.2](version/v0.2.2.md), [v0.2.1](version/v0.2.1.md) and [v0.2](version/v0.2.md).
 
 ## 1. Why is Larkin implemented in Python?
 
@@ -107,7 +108,7 @@ The following are **implemented** and must not be listed as limitations:
   mode keeping project scanning enabled while diagnosing on open/save only.
   Hover and definition remain file-local; cross-module navigation is not
   implemented.
-* **v0.2.4-Snapshot2** (current pre-release snapshot) — the `lmm` package
+* **v0.2.4-Snapshot2** (pre-release snapshot) — the `lmm` package
   manager: deterministic `.lm` packages, a GitHub registry
   (`StarShadow114/larkin-packages`, with local directory/`file://` registries
   for offline use), the per-project `.larkin-venv` environment with automatic
@@ -116,6 +117,20 @@ The following are **implemented** and must not be listed as limitations:
   fields, `super`, virtual dispatch). Six new diagnostics `E1201`–`E1206` bring
   the catalog to 139 codes. Hover/definition remain file-local; package
   requirements are exact versions or `*`/`latest` only.
+* **v0.2.4-PreRelease1** (current pre-release candidate) — static class calls
+  (`Class::fn(...)` for methods that do not use `self`/`super` and are not
+  `init`; cross-module and inherited through subclasses; `E2021` when an
+  instance method or `init` is called through the class), `team Name { fn ... }`
+  static function namespaces (`Team::fn(...)`, imported like classes; `E2024`
+  when a team is used as a value/type, `E2021` for `self` in a team function),
+  `together { share a; share b; ... }` left-to-right tuple expressions (`E2022`
+  with fewer than two shares, `E2023` for a misplaced `share`), and VirtualASM
+  (`vas`): an embedded virtual-assembly engine for FakeOS, teaching and
+  low-level control, with the `vas::` API and the `demo/` FakeOS boot example
+  (the public `vas` module, README and ASM primer come from the official `vas`
+  extension package, `larkin lmm add vas@1.0.0`; the `larkin.vas` engine ships
+  with the compiler). `team`, `together` and `share` are reserved keywords;
+  four new diagnostics bring the catalog to 143 codes.
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -289,12 +304,12 @@ consistent.
 * **v0.2.3** adds the word operators, `do`/`until` loops, `guard`, `defer`,
   `is`/`is not`/`not is`, `as?`, destructuring bindings, tuple field access and
   early-exit `finally`; these are part of the current language, not experimental
-  extensions. See [v0.2.3](v0.2.3.md) for the full notes and limitations.
+  extensions. See [v0.2.3](version/v0.2.3.md) for the full notes and limitations.
 * **v0.2.4-Snapshot1** is a pre-release LSP snapshot: the language server scans
   the project and bundled standard library, publishes cross-file diagnostics per
   file, and completes exports after `module::`. Hover and definition are still
   file-local; cross-module navigation (jump into an imported module) is not
-  implemented. See [v0.2.4](v0.2.4.md) for the details and the remaining limits
+  implemented. See [v0.2.4](version/v0.2.4.md) for the details and the remaining limits
   (dependencies are not scanned; `.lks` scripts are analysed standalone).
 * **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
   packs/installs/publishes `.lm` packages, declared packages live in
@@ -306,7 +321,24 @@ consistent.
   environment failures. Limits: exact versions or `*`/`latest` only, no
   path/git dependencies inside `.lm`, `index.json` is trusted (SHA-256 is not a
   signature), and hover/definition remain file-local. See [lmm.md](lmm.md) and
-  [v0.2.4](v0.2.4.md).
+  [v0.2.4](version/v0.2.4.md).
+* **v0.2.4-PreRelease1** adds static class calls, teams and `together`/`share`:
+  methods that never use `self`/`super` (and are not `init`) can be called as
+  `Class::fn(...)` in the same module or across modules and are inherited by
+  subclasses; a `team` is a static function namespace called as `Team::fn(...)`
+  and imported like a class; `together { share ... }` evaluates its `share`
+  items left to right into a tuple. Error codes `E2021`–`E2024` (catalog 143)
+  cover calling an instance method through the class, `together` with fewer
+  than two shares, a misplaced `share`, and using a team as a value/type.
+  `team`, `together` and `share` are now reserved keywords (`share` can no
+  longer be an identifier). VirtualASM (`vas`) adds an embedded virtual-assembly
+  architecture: a `.vas` bootloader calls a Larkin kernel through `CALL_LK` and
+  `vas::export`, with `vas::halt()` in `kernel_main`; the `vas` module, README
+  and ASM primer come from the official extension package (`larkin lmm add
+  vas@1.0.0`), while the `larkin.vas` engine ships with the compiler. See
+  [v0.2.4](version/v0.2.4.md) section 7 and
+  [language-reference.md](language-reference.md) sections 21–23, and
+  [vas/index.md](vas/index.md) for VirtualASM.
 
 ## 15. How do packages, `lmm` and the local environment work?
 
@@ -352,3 +384,14 @@ consistent.
   dependency cycle, `E1206` environment/lock/filesystem failure. The full
   reference is [lmm.md](lmm.md) and
   [error-codes.md](error-codes.md).
+* **Extension package `vas` (VirtualASM).** The registry includes `vas` 1.0.0
+  (display name **VirtualASM**), an official extension package for embedded
+  virtual assembly: `vas::assemble`, `vas::disassemble`, `vas::load`, `vas::run`,
+  `vas::exec`, `vas::step`, `vas::resume` and the other `vas::` primitives,
+  with word-addressed 64-bit memory (65536 words), 16 registers `r0`–`r15`,
+  interrupts and privilege levels, catchable `CustomError(E, "VASM101"–"VASM212",
+  "line N: ...")` errors, and the FakeOS boot example (`demo/`). Install it
+  with `larkin lmm add vas@1.0.0`; the Larkin module, README and ASM primer come
+  from the package, while the `larkin.vas` engine ships with the compiler. It is
+  an extension package, not part of `std::`, and it is **not** a sandbox. See
+  [vas/index.md](vas/index.md).

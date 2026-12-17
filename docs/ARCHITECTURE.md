@@ -76,7 +76,7 @@ below; if it needs more, this document is updated first.
 | every `Expr` | `.type: typesys.Type` |
 | `Var` | `.binding_kind: "local"\|"fn"\|"builtin"`; `.fn_name: str` when fn/builtin |
 | `Path` | `.binding_kind: "fn"\|"type"\|"enum_variant"\|"builtin"`; `.fn_name: str`; `.resolved_type: Type` for type; for `enum_variant`: `.enum_type_name`, `.variant_tag`; parser may add dynamic `.type_args` (list) |
-| `Call` | `.call_kind: "fn"\|"builtin"\|"method"\|"value"\|"enum_variant"`; `.target_name: str` (qualified `mod::fn`, builtin name without prefix, or `""` for value/enum calls); `.mono_args: list[Type]` (concrete args of the callee's type params, may be empty); `.mono_key: str` (qualified specialised name, only when every type argument is concrete); `.is_method_call: bool`; `.receiver_type: Type|None`; for `enum_variant`: `.enum_type_name`, `.variant_tag`, `.payload_count`; checker may also set `.value_call: bool` for calls through function-typed values |
+| `Call` | `.call_kind: "fn"\|"builtin"\|"method"\|"value"\|"enum_variant"`; `.target_name: str` (qualified `mod::fn`, builtin name without prefix, or `""` for value/enum calls); `.mono_args: list[Type]` (concrete args of the callee's type params, may be empty); `.mono_key: str` (qualified specialised name, only when every type argument is concrete); `.is_method_call: bool`; `.receiver_type: Type|None`; `.static_receiver: bool` — set `True` when the call was written as `Class::fn(...)` / `Team::fn(...)` and resolved as a static call (no receiver is pushed; `target_name` is the qualified function, `Call` is compiled like a plain function call); absent/False for instance calls; for `enum_variant`: `.enum_type_name`, `.variant_tag`, `.payload_count`; checker may also set `.value_call: bool` for calls through function-typed values |
 | `FieldAccess` | `.field_index: int` when a struct field; `.tuple_index: int` for tuple `.N` access; `.method_name: str` when the callee of a `.method(...)` call; `.resolved_method: str` when resolved standalone; parser may add dynamic `.type_args` (list) for `value.method[Type](...)` |
 | `StructLit` | `.type_name: str` (qualified); `.struct_type: Type`; `.field_order: list[str]` |
 | `Cast` | `.cast_kind: str` in `int_float,float_int,int_char,char_int,int_int,float_float`; `.target_type: Type`; `.safe: bool` for `as?` with `.test_desc` |
@@ -89,6 +89,9 @@ below; if it needs more, this document is updated first.
 | `StructDecl` | `.qualified_name: str`; `.field_names: list[str]`; `.field_types: list[Type]`; `.generic: bool` |
 | `EnumDecl` | `.qualified_name: str`; `.variant_names: list[str]`; `.variant_tags: dict[str,int]`; `.variant_payloads: dict[str,list[Type]]`; `.generic: bool` |
 | `TraitDecl` | `.qualified_name: str`; `.method_sigs: dict[str, FnSig]` |
+| `ClassDecl` | `.qualified_name: str`; `.is_team: bool` — `True` for a `team Name { ... }` declaration (a function-only static namespace represented as a `ClassDecl`, with no base and no fields; `export team` sets the exported flag like `export class`). The module interface mirrors it as `typesys.ClassSig.is_team`. |
+| `TogetherExpr` | `.shares: list[Expr]` — the `share` contribution expressions in source order; evaluated left to right and `.type` is the tuple of their types; fewer than two contributions is E2022 |
+| `ShareExpr` | `.value: Expr` — one `share expr` statement; only valid as a direct item of a `TogetherExpr` (else E2023), never a standalone value |
 | `ImplDecl` | `.type_name: str` (qualified); `.trait_name: str|None` |
 | `TypeExpr` | `.resolved_type: Type` (also on type arguments; includes the TypeExpr of `StructLit`) |
 | declarations | parser attaches dynamic `.directives: list[Directive]` (e.g. `#cfg`); checker/codegen skip inactive declarations |
@@ -140,6 +143,7 @@ in the incremental cache and hashed for dependency invalidation (§8).
     is_method: bool = False
     receiver_type: Type | None = None
     trait_name: str | None = None
+    static: bool = False      # callable via Class::fn(...) / Team::fn(...): no self/super, not init
 @dataclass class GlobalDecl:
     name: str; mutable: bool; type: TypeExpr | None; init: Expr | None
     lazy: bool; span: Span
@@ -295,7 +299,7 @@ Defaults (also documented in docs/{en,zh}/project-config.md):
 
 ```yaml
 name: my-project            # default: directory name
-version: 0.2.4-Snapshot2
+version: 0.2.4-PreRelease1
 authors: []                 # default []
 description: ""             # default ""
 lang: en                    # en|zh, default en
@@ -410,8 +414,11 @@ E2008 return outside function · E2009 unknown field · E2010 missing struct
 field · E2011 duplicate struct field · E2012 unknown enum variant ·
 E2013 private item · E2014 duplicate parameter · E2015 unresolved method ·
 E2016 missing `main` · E2017 `self` outside method · E2019 `guard` else must
-exit · E2020 `defer` body cannot transfer control.  *Phase 2*: E0201 no entry
-function in a test file.
+exit · E2020 `defer` body cannot transfer control · E2021 `Class::fn(...)` is an
+instance method and needs a receiver (args `class`, `name`) · E2022 `together`
+requires at least two `share` contributions · E2023 `share` must be a direct
+statement of a `together` block · E2024 a team cannot be used as a value (args
+`name`).  *Phase 2*: E0201 no entry function in a test file.
 
 **Types E3xxx**: E3001 type mismatch · E3002 no implicit numeric conversion ·
 E3003 unsupported operator · E3004 condition must be Bool · E3005 wrong
@@ -540,6 +547,28 @@ internal error. `--lang` beats project.yml beats `LARKIN_LANG` beats locale.
 11. `#cfg(...)` directives are parsed; the only active condition is
     `target` (`"linux"`, `"macos"`, `"windows"`); non-matching declarations are
     skipped before name resolution.
+12. **Static class calls (v0.2.4 pre-release)** — `Class::fn(...)` (same module,
+    imported module, alias, named/wildcard import or package module) is legal
+    only when `fn`'s body does not reference `self` or `super` and `fn` is not
+    `init`. Such methods are `FnSig.static`; the call carries
+    `Call.static_receiver`. Instance methods and `init` called through the class
+    are **E2021**; inherited static calls work through a subclass
+    (`Sub::base_fn()`). Implicit-self instance calls are unchanged.
+13. **`team`** — `[export] team Name { fn ... }` declares a function-only static
+    namespace, represented as a `ClassDecl` with `is_team = True`; it exports and
+    imports like a class, and functions are called as `Team::fn(...)` (sibling
+    calls inside the team are unqualified). A team is not a type or value:
+    `Team(...)`, assignment, argument passing or a type position is **E2024**;
+    team functions have no receiver, so `self` in a team function makes it
+    uncallable (**E2021**).
+14. **`together` / `share`** — `together { share expr; share expr; ... }` is an
+    expression that evaluates its `share` items left to right and returns them
+    as a tuple. Fewer than two `share` items is **E2022**; `share` outside a
+    `together` block or not as a direct statement of it (for example nested in
+    an `if`/loop/function body) is **E2023**. `share` is a reserved keyword.
+15. **Reserved keywords (v0.2.4 pre-release)** — `team`, `together` and `share`
+    join the reserved lower-case keywords; identifier uses of `share` (for
+    example the old `R0003` help example) were renamed.
 
 ## 12. YAML subset (`yamlparse.py`)
 

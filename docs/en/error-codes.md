@@ -79,6 +79,10 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E2017 | error | `self` outside method | `self` 用在方法之外 |
 | E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 |
 | E2020 | error | defer body cannot use a keyword | defer 块不能使用控制转移关键字 |
+| E2021 | error | `Class::fn(...)` needs a receiver | `Class::fn(...)` 需要接收者 |
+| E2022 | error | `together` needs at least two `share` items | `together` 至少需要两个 `share` 项 |
+| E2023 | error | `share` must be directly inside `together` | `share` 必须直接位于 `together` 块内 |
+| E2024 | error | team cannot be used as a value | team 不能用作值 |
 | E3001 | error | type mismatch | 类型不匹配 |
 | E3002 | error | no implicit numeric conversion | 没有隐式数值转换 |
 | E3003 | error | unsupported operator | 不支持的运算符 |
@@ -761,6 +765,139 @@ fn work() -> Int {
 Calling functions and `raise` are allowed inside a `defer` body; only control
 transfer out of the block is rejected. The `{keyword}` in the message is
 `return`, `break` or `continue`.
+
+### E2021 · instance method called through the class
+
+`Class::fn(...)` is legal only when the method body does not reference `self`
+or `super` and the method is not `init`. Calling an instance method or the
+constructor through the class is rejected:
+
+```larkin
+class Counter {
+    let n: Int
+    fn init(n: Int) -> Void { self.n = n }
+    fn bump() -> Void { self.n = self.n + 1 }
+    fn kind() -> Str { "counter" }     // no self/super: static call is legal
+}
+
+fn main() -> Void {
+    let c = Counter(1)
+    c.bump()                           // instance call
+    println(Counter::kind())           // static call through the class
+    Counter::bump()                    // E2021: `Counter::bump` uses `self`
+}
+```
+
+```larkin
+class Counter {
+    let n: Int
+    fn init(n: Int) -> Void { self.n = n }
+    fn bump() -> Void { self.n = self.n + 1 }
+    fn kind() -> Str { "counter" }
+}
+
+fn main() -> Void {
+    let c = Counter(1)
+    c.bump()
+    println(Counter::kind())
+}
+```
+
+Methods that never mention `self`/`super` can be called on an instance
+(`c.kind()`) or through the class (`Counter::kind()`), including inherited
+static calls through a subclass (`class Sub(Counter)` → `Sub::kind()`). The
+diagnostic names the class and the method.
+
+### E2022 · `together` requires at least two `share` contributions
+
+```larkin
+fn main() -> Void {
+    let only = together {
+        share 1 + 1    // E2022: together requires at least two `share` contributions
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        share 1 + 1
+        share 2 + 2
+    }
+    println(str(a + b))    // 6
+}
+```
+
+Each `share` contributes one value, in source order, and the `together`
+expression returns them as a tuple. Zero or one `share` has no tuple to form;
+for a single value, write the expression directly (or use a block).
+
+### E2023 · `share` outside or nested inside `together`
+
+```larkin
+fn main() -> Void {
+    let x = share 1    // E2023: share outside a `together` block
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        if true {
+            share 1    // E2023: not a direct statement of the `together` block
+        }
+        share 2
+    }
+}
+```
+
+```larkin
+fn main() -> Void {
+    let (a, b) = together {
+        share if true { 1 } else { 0 }    // conditional value in the expression
+        share 2
+    }
+    println(str(a + b))
+}
+```
+
+`share` is only valid as a direct statement of a `together` block. Using it
+outside any `together`, or nesting it inside another block (`if`, loop, function
+body) inside a `together`, is rejected; put the condition in the shared
+expression instead.
+
+### E2024 · team used as a value
+
+```larkin
+team Greeter {
+    fn greet() -> Str { "hi" }
+}
+
+fn main() -> Void {
+    let g = Greeter()    // E2024: `Greeter` is a team and cannot be used as a value
+}
+```
+
+```larkin
+team Greeter {
+    fn greet() -> Str { "hi" }
+}
+
+export team Helpers {
+    fn twice(n: Int) -> Int { n * 2 }
+}
+
+fn main() -> Void {
+    println(Greeter::greet())          // hi
+    println(str(Helpers::twice(21)))   // 42
+}
+```
+
+A `team` is a static function namespace, not a type or a value: `Team(...)`,
+assigning it, passing it as an argument or using it in a type position is
+**E2024**. Team functions take no receiver, so a team function that uses `self`
+is not callable (**E2021**). `export team` exports the namespace like an
+exported class or function.
 
 ## 5. Type errors (E3xxx)
 
@@ -2063,3 +2200,15 @@ lmm install --venv /tmp/larkin-venv     # a writable environment directory
 The title includes the path and the reason. Check that the path is writable and
 not read-only; if another `lmm` process is not running, remove a stale lock and
 retry. The project's own files are never modified by a failed install.
+
+## 12. VirtualASM library codes (`VASM1xx` / `VASM2xx`)
+
+VirtualASM — the embedded virtual assembly used by the `vas` extension package
+and the FakeOS demo — has its own error codes, `VASM101`–`VASM105` (assembly)
+and `VASM201`–`VASM212` (runtime), all with messages beginning `line N: `. They
+are **library** codes of the VirtualASM subsystem, not compiler diagnostics, so
+they are not part of the 143-code `E`/`W`/`R` catalog above and are not emitted
+by the parser, checker or bytecode VM. From Larkin they surface as catchable
+`CustomError(E, "VASMxxx", "line N: ...")` values; from Python as
+`larkin.vas.VasError`. The complete reference is
+[vas/errors.md](vas/errors.md).

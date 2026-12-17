@@ -41,7 +41,7 @@ commands:
 | `--color` | `auto`、`always`、`never` | 诊断的 ANSI 颜色策略。`auto` 为默认，仅在 TTY 上着色。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.4-Snapshot2`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.4-PreRelease1`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -213,7 +213,7 @@ larkin flowerlarkin FILE     # decompile 的别名
 * `larkin run FILE.lko` 与 `larkin debug FILE.lko` 直接运行/调试字节码；
   校验和会拒绝损坏容器。
 
-格式、命令与限制见 [v0.2.2](v0.2.2.md)。
+格式、命令与限制见 [v0.2.2](version/v0.2.2.md)。
 
 ## 11. 退出码
 
@@ -287,5 +287,5 @@ larkin lsp
 在 stdin/stdout 上使用 LSP JSON-RPC（Content-Length 帧）运行语言服务器，供内置的
 LazyVim/Neovim 扩展等编辑器使用。它扫描项目目录与内置标准库，叠加打开的缓冲区，解析
 `.larkin-venv` 中已安装的声明包，并在打开/保存时按文件发布 `E…`/`W…` 诊断；它是常驻
-服务，在 stdin 关闭时退出。见 [v0.2.4.md](v0.2.4.md) 与
+服务，在 stdin 关闭时退出。见 [v0.2.4.md](version/v0.2.4.md) 与
 [editors/lazyvim/README.md](../../editors/lazyvim/README.md)。

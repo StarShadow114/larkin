@@ -312,6 +312,13 @@ import * from lib                          // 绑定所有导出的类与条目
 * **限制**：泛型类、多继承与特质对象仍不支持；类用 `impl Trait for Class` 实现特质，
   与单模块内相同。
 
+**静态调用与 team。** 导入类同时也能使用它的静态方法（不使用 `self`/`super` 且不是
+`init` 的方法）：`import lib` 后写 `lib::MathUtil::square(4)`，具名导入后写
+`MathUtil::square(4)`；静态调用会被子类继承（`Sub::square(4)`）。`team` 与类完全一样
+导出与导入（`export team`），其函数以 `Team::fn(...)` 或 `lib::Team::fn(...)` 调用；见
+[language-reference.md](language-reference.md) 第 21–23 节。`team`、`together` 与 `share`
+是保留关键字。
+
 ## 11. 包与包命名空间
 
 由 [`lmm`](lmm.md) 安装的第三方包以**包名**作为模块路径第一段导入。包 `<pkg>` 暴露：

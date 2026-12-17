@@ -1,0 +1,4 @@
+// E2022 together requires at least two share contributions.
+fn main() -> Void {
+    let _values = together { share 1 }
+}

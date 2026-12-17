@@ -1,0 +1,194 @@
+/// VirtualASM: execute a small virtual assembly inside the Larkin VM.
+///
+/// VirtualASM is intended for building simulated operating systems (FakeOS),
+/// teaching demonstrations, and code that needs low-level instruction control.
+/// It is not a general-purpose programming interface and provides no sandbox
+/// isolation guarantee.
+///
+/// [Thread safety] Every API in this module is not thread-safe. Concurrent
+/// calls on the same VM instance from multiple threads are a data race with
+/// undefined results. Avoid it by using one VM instance per thread, or by
+/// serialising calls yourself.
+///
+/// Each Larkin thread has its own default VirtualASM instance; `configure`
+/// resets it. `assemble` returns an immutable `Program` that can be inspected
+/// through `size` and `ops` and run/stepped/resumed on the current instance.
+
+export class Program {
+    let handle: Int
+    let size: Int
+    let ops: [Str]
+
+    fn init(handle: Int, size: Int, ops: [Str]) -> Void {
+        self.handle = handle
+        self.size = size
+        self.ops = ops
+    }
+}
+
+export class StepResult {
+    let halted: Bool
+    let pc: Int
+    let steps: Int
+    let privileged: Bool
+    let interrupts_enabled: Bool
+
+    fn init(
+        halted: Bool,
+        pc: Int,
+        steps: Int,
+        privileged: Bool,
+        interrupts_enabled: Bool
+    ) -> Void {
+        self.halted = halted
+        self.pc = pc
+        self.steps = steps
+        self.privileged = privileged
+        self.interrupts_enabled = interrupts_enabled
+    }
+}
+
+fn _snapshot() -> StepResult {
+    return StepResult(
+        _vas_halted(),
+        _vas_pc(),
+        _vas_steps(),
+        _vas_privileged(),
+        _vas_if_enabled()
+    )
+}
+
+/// Assemble source text into a program. Raises `CustomError(E, "VASM1xx", ...)`.
+export fn assemble(text: Str) -> Program {
+    let handle = _vas_assemble(text)
+    return Program(handle, _vas_program_size(handle), _vas_program_ops(handle))
+}
+
+/// Disassemble a program into canonical, re-assemblable text.
+export fn disassemble(program: Program) -> Str {
+    return _vas_disassemble(program.handle)
+}
+
+/// Load a program into the current instance and reset its execution state.
+export fn load(program: Program) -> Void {
+    _vas_load(program.handle)
+}
+
+/// Load a program and run it until `HALT`; returns the final state.
+export fn run(program: Program) -> StepResult {
+    _vas_run(program.handle)
+    return _snapshot()
+}
+
+/// Assemble `source` and run it until `HALT`.
+export fn exec(source: Str) -> StepResult {
+    let program = assemble(source)
+    return run(program)
+}
+
+/// Execute exactly one instruction (or deliver one pending interrupt).
+export fn step() -> StepResult {
+    _vas_step()
+    return _snapshot()
+}
+
+/// Continue from the current position until `HALT`.
+export fn resume() -> StepResult {
+    _vas_resume()
+    return _snapshot()
+}
+
+/// Queue an external interrupt for the current instance.
+export fn inject_interrupt(vector: Int) -> Void {
+    _vas_inject_interrupt(vector)
+}
+
+/// Register the handler address for an interrupt vector (0 unregisters).
+export fn set_interrupt_handler(vector: Int, address: Int) -> Void {
+    _vas_set_interrupt_handler(vector, address)
+}
+
+/// Export a Larkin function so assembly `CALL_LK name` can call it.
+export fn export(name: Str, function: Any) -> Void {
+    _vas_export(name, function)
+}
+
+/// Invoke an exported Larkin function by name; an Int result is returned.
+export fn call_larkin(name: Str) -> Int {
+    return _vas_call_larkin(name)
+}
+
+/// Set the stack pointer (privileged instruction equivalent).
+export fn set_sp(addr: Int) -> Void {
+    _vas_set_sp(addr)
+}
+
+/// Read the stack pointer.
+export fn get_sp() -> Int {
+    return _vas_get_sp()
+}
+
+/// Set the program counter (privileged instruction equivalent).
+export fn set_pc(addr: Int) -> Void {
+    _vas_set_pc(addr)
+}
+
+/// Read the program counter.
+export fn get_pc() -> Int {
+    return _vas_get_pc()
+}
+
+/// Switch privileged mode.
+export fn set_privileged(flag: Bool) -> Void {
+    _vas_set_privileged(flag)
+}
+
+/// Query privileged mode.
+export fn is_privileged() -> Bool {
+    return _vas_is_privileged()
+}
+
+/// Halt the current instance.
+export fn halt() -> Void {
+    _vas_halt()
+}
+
+/// Read one word of virtual memory.
+export fn mem_read(addr: Int) -> Int {
+    return _vas_mem_read(addr)
+}
+
+/// Write one word of virtual memory.
+export fn mem_write(addr: Int, value: Int) -> Void {
+    _vas_mem_write(addr, value)
+}
+
+/// Read one register.
+export fn reg_read(index: Int) -> Int {
+    return _vas_reg_read(index)
+}
+
+/// Write one register.
+export fn reg_write(index: Int, value: Int) -> Void {
+    _vas_reg_write(index, value)
+}
+
+/// Reconfigure and reset the current thread's default instance.
+export fn configure(memory_size: Int, register_count: Int, step_limit: Int) -> Void {
+    _vas_configure(memory_size, register_count, step_limit)
+}
+
+/// Configured number of memory words.
+export fn memory_size() -> Int {
+    return _vas_memory_size()
+}
+
+/// Configured number of registers.
+export fn register_count() -> Int {
+    return _vas_register_count()
+}
+
+/// Configured step limit.
+export fn step_limit() -> Int {
+    return _vas_step_limit()
+}

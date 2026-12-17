@@ -5,7 +5,8 @@ Larkin ships a small standard library implemented in Larkin itself
 the `std::` prefix and are available to every project without declaring a
 dependency. Third-party packages are separate: they are installed by `lmm` into
 `.larkin-venv` and imported under their own package names; see
-[lmm.md](lmm.md).
+[lmm.md](lmm.md). VirtualASM (`vas`) is such an official extension package, not
+part of the standard library; see [vas/index.md](vas/index.md).
 
 ## 1. Importing the standard library
 
@@ -115,7 +116,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.4-Snapshot2"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.4-PreRelease1"` in this release). |
 
 ### Example
 
@@ -340,7 +341,7 @@ the same process. Only use trusted code.
 
 Primitive values, arrays and JSON-like mappings cross the boundary
 automatically; other Python objects remain opaque `Any` handles. Failures raise
-**R0016**. See [v0.2.2](v0.2.2.md) for the full mapping and the Python embedding
+**R0016**. See [v0.2.2](version/v0.2.2.md) for the full mapping and the Python embedding
 API.
 
 ### Example
@@ -381,7 +382,7 @@ Limitations in v0.2:
 
 Pointers and memory blocks are language runtime features, not a `std` module:
 `&x`, `*p`, `mem_alloc`, `mem_read`, `mem_write`, `mem_len` and `mem_free` are
-available without imports. See [What's New in v0.2](v0.2.md) for their
+available without imports. See [What's New in v0.2](version/v0.2.md) for their
 semantics and safety rules (`R0010`/`R0011`).
 
 

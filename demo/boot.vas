@@ -1,0 +1,6 @@
+; FakeOS bootloader — runs on VirtualASM.
+; Sets up the stack, enters privileged mode and jumps into the Larkin kernel.
+SET_SP 65536
+PRIV_ON
+CALL_LK kernel_main
+HALT

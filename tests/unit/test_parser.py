@@ -689,6 +689,104 @@ class TypeTests(ParserTestCase):
 
 
 # ---------------------------------------------------------------------------
+# `export` as a function name / path member (0.2.4-PreRelease1)
+# ---------------------------------------------------------------------------
+
+
+class ExportNameTests(ParserTestCase):
+    """``export`` stays a reserved keyword except in exactly two places:
+
+    * as a function name directly after ``fn`` (``export fn export(...)``);
+    * as a path segment after ``::`` in expression position
+      (``vas::export(...)``).
+
+    Everywhere else (variables, parameters, plain calls, other keywords) the
+    keyword rules still apply.
+    """
+
+    def test_exported_function_named_export(self):
+        module = self.parse_ok("export fn export(name: Str, f: Any) -> Void {}\n")
+        decl = module.decls[0]
+        self.assertIsInstance(decl, ast.FnDecl)
+        self.assertEqual(decl.name, "export")
+        self.assertTrue(decl.exported)
+        self.assertEqual([param.name for param in decl.params], ["name", "f"])
+        self.assertEqual(decl.ret.name, "Void")
+        self.assertIsInstance(decl.body, ast.Block)
+
+    def test_function_named_export_without_export_prefix(self):
+        decl = self.first_decl("fn export() {}\n")
+        self.assertIsInstance(decl, ast.FnDecl)
+        self.assertEqual(decl.name, "export")
+        self.assertFalse(decl.exported)
+
+    def test_exported_function_named_export_multiline(self):
+        module = self.parse_ok(
+            "export fn export(name: Str, function: Any) -> Void {\n"
+            "  println(name)\n"
+            "}\n"
+        )
+        decl = module.decls[0]
+        self.assertEqual(decl.name, "export")
+        self.assertTrue(decl.exported)
+        self.assertEqual(
+            [param.name for param in decl.params], ["name", "function"]
+        )
+
+    def test_generic_function_named_export(self):
+        decl = self.first_decl("fn export[T](value: T) -> T { value }\n")
+        self.assertEqual(decl.name, "export")
+        self.assertEqual(decl.type_params, ["T"])
+
+    def test_qualified_export_call_parses_as_path_and_call(self):
+        body = function_body('vas::export("kernel_main", f)')
+        call = body.items[0]
+        self.assertIsInstance(call, ast.Call)
+        self.assertIsInstance(call.callee, ast.Path)
+        self.assertEqual(call.callee.segments, ["vas", "export"])
+        self.assertEqual(len(call.args), 2)
+        self.assertIsInstance(call.args[0], ast.StrLit)
+        self.assertEqual(call.args[0].value, "kernel_main")
+        self.assertIsInstance(call.args[1], ast.Var)
+        self.assertEqual(call.args[1].name, "f")
+        self.assertIsNone(call.type_args)
+
+    def test_qualified_export_path_without_call(self):
+        let = function_body("let hook = vas::export").items[0]
+        self.assertIsInstance(let, ast.LetStmt)
+        self.assertIsInstance(let.init, ast.Path)
+        self.assertEqual(let.init.segments, ["vas", "export"])
+
+    def test_qualified_export_as_argument(self):
+        let = function_body("let x = register(vas::export)").items[0]
+        self.assertIsInstance(let.init, ast.Call)
+        arg = let.init.args[0]
+        self.assertIsInstance(arg, ast.Path)
+        self.assertEqual(arg.segments, ["vas", "export"])
+
+    def test_export_still_rejected_as_variable_name(self):
+        module, bag = parse("fn main() {\n  let export = 1\n}\n")
+        self.assertIn("E1001", codes(bag))
+
+    def test_export_still_rejected_as_plain_call(self):
+        module, bag = parse("fn main() {\n  export()\n}\n")
+        self.assertIn("E1015", codes(bag))
+
+    def test_export_still_rejected_as_parameter_name(self):
+        self.assert_codes("fn f(export: Int) {}\n", "E1015")
+
+    def test_other_keywords_still_rejected_as_function_names(self):
+        for keyword in ("class", "match", "let", "struct", "if", "for"):
+            with self.subTest(keyword=keyword):
+                module, bag = parse(f"fn {keyword}() {{}}\n")
+                self.assertIn("E1015", codes(bag))
+
+    def test_other_keywords_still_rejected_after_path_separator(self):
+        module, bag = parse("fn main() {\n  vas::fn()\n}\n")
+        self.assertIn("E1006", codes(bag))
+
+
+# ---------------------------------------------------------------------------
 # Bracket disambiguation (ARCHITECTURE section 11.1)
 # ---------------------------------------------------------------------------
 

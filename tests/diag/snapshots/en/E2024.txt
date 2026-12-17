@@ -1,0 +1,21 @@
+error[E2024]: `Tools` is a team and cannot be used as a value
+  --> <file>:6:18
+  |
+6 |     let _value = Tools(1)
+  |                  ^~~~~
+  |
+  = explanation:
+    A `team` is a static namespace for functions, not a type or a value. Call a
+    team function with `Team::fn(...)`; `Team(...)`, `let t = Team`, passing the
+    team as an argument or using it in a type position are rejected. Team
+    functions have no receiver, so a team function that uses `self` cannot be
+    called.
+  = help:
+    Call the team function directly instead of using the team as a value:
+      team Greeter {
+          fn greet() -> Str { "hi" }
+      }
+      println(Greeter::greet())    // ok
+      let g = Greeter              // error: a team is not a value
+
+aborting due to 1 error(s)

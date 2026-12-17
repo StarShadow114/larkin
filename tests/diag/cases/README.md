@@ -181,6 +181,10 @@ Severity: `error` / `warning` / `runtime`. Titles are the message-table summarie
 | E2017 | error | `self` used outside a method | `self` 用在方法之外 | `self.x` in a free function |
 | E2019 | error | `guard` else block must exit | `guard` 的 else 块必须退出 | `guard cond else { println("x") }` |
 | E2020 | error | `defer` body cannot use `{keyword}` | `defer` 体内不能使用 `{keyword}` | `defer { return }` |
+| E2021 | error | `{class}::{name}` is an instance method and needs a receiver | `{class}::{name}` 是实例方法，需要接收者 | `Counter::inc()` on a self-using method |
+| E2022 | error | `together` requires at least two `share` contributions | `together` 至少需要两个 `share` 项 | `together { share 1 }` |
+| E2023 | error | `share` must be a direct statement of a `together` block | `share` 必须是 `together` 块的直接语句 | top-level `share` |
+| E2024 | error | `{name}` is a team and cannot be used as a value | `{name}` 是 team，不能用作值 | `Tools(1)` / `let x: Tools` |
 
 ### Type errors (E3xxx)
 

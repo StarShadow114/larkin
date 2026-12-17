@@ -36,8 +36,11 @@ __all__ = [
     "IndexedModule",
     "ProjectIndex",
     "AnalysisResult",
+    "VasIssue",
     "build_index",
     "analyze_modules",
+    "analyze_vas_source",
+    "analyze_vas_files",
     "stdlib_module_names",
 ]
 
@@ -176,6 +179,54 @@ def _scan_root(
     return result
 
 
+def _scan_vas_files(
+    root: Path,
+    budget: _ScanBudget | None,
+    *,
+    skip_nested_projects: bool = False,
+    skip_paths: set[Path] | None = None,
+) -> list[Path]:
+    """Scan ``root`` for VirtualASM ``.vas`` files (sorted, budget-limited).
+
+    Uses the same directory-pruning and ``_ScanBudget`` rules as
+    :func:`_scan_root`; ``.vas`` files are not modules, they are only recorded
+    so the language server can assemble them (``index.vas_files``).
+    """
+    result: list[Path] = []
+    if not root.is_dir():
+        return result
+    base = root.resolve()
+    skip = {normalize_path(path) for path in (skip_paths or set())}
+    for directory, dirnames, filenames in os.walk(base):
+        current = Path(directory)
+        kept: list[str] = []
+        for name in sorted(dirnames):
+            if name in _SKIP_DIRS or name.startswith("."):
+                continue
+            child = current / name
+            try:
+                resolved_child = child.resolve()
+            except OSError:  # pragma: no cover - defensive
+                resolved_child = child
+            if resolved_child in skip:
+                continue
+            if skip_nested_projects and (child / "project.yml").is_file():
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in sorted(filenames):
+            if not name.lower().endswith(".vas"):
+                continue
+            path = current / name
+            if budget is not None and not budget.admit(path):
+                continue
+            try:
+                result.append(path.resolve())
+            except OSError:  # pragma: no cover - defensive
+                result.append(path)
+    return result
+
+
 @dataclass
 class ProjectIndex:
     """Directory-derived module table used for import resolution and analysis."""
@@ -194,6 +245,8 @@ class ProjectIndex:
     project_modules: dict[str, IndexedModule] = field(default_factory=dict)
     #: canonical standard-library modules by module name
     stdlib_modules: dict[str, IndexedModule] = field(default_factory=dict)
+    #: VirtualASM ``.vas`` files found under the project roots (v0.2.4)
+    vas_files: list[Path] = field(default_factory=list)
     config: Any = None
     truncated: bool = False
 
@@ -430,6 +483,22 @@ def build_index(
                 modules_by_path[module_path] = info
                 project_modules.setdefault(name, info)
 
+    # VirtualASM ``.vas`` files are not Larkin modules: they are assembled by
+    # ``larkin.vas`` and only recorded here so the LSP can include project
+    # ``.vas`` files in its diagnostics (v0.2.4 VirtualASM).  The same scan
+    # budget/limits as the module scan apply.
+    vas_files: list[Path] = []
+    if scan_project and not skip_project_scan:
+        seen_vas: set[Path] = set()
+        for root in project_roots:
+            for vas_path in _scan_vas_files(
+                root, budget, skip_nested_projects=True, skip_paths=stdlib_skip
+            ):
+                if vas_path in seen_vas:
+                    continue
+                seen_vas.add(vas_path)
+                vas_files.append(vas_path)
+
     # Third-party packages installed in the project's ``.larkin-venv`` are
     # scanned as module namespaces: package ``mathx`` contributes the modules
     # ``mathx`` (``src/mod.lk``) and ``mathx::sub`` (``src/sub.lk``).
@@ -504,6 +573,7 @@ def build_index(
         modules_by_path=modules_by_path,
         project_modules=project_modules,
         stdlib_modules=stdlib_modules,
+        vas_files=vas_files,
         config=config,
         truncated=budget.truncated,
     )
@@ -853,3 +923,111 @@ def _under_roots(path: Path, index: ProjectIndex) -> bool:
         except ValueError:
             continue
     return False
+
+
+# ---------------------------------------------------------------------------
+# VirtualASM (``.vas``) analysis (v0.2.4-PreRelease1)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class VasIssue:
+    """One VirtualASM assembly error produced by :mod:`larkin.vas`."""
+
+    code: str
+    message: str
+    line: int = 1
+    severity: int = 1
+
+
+def _vas_module() -> Any | None:
+    """Import :mod:`larkin.vas` lazily; ``None`` when unavailable.
+
+    The assembler is optional from the language server's point of view: an
+    installation without the VirtualASM engine (or a partially written one)
+    simply gets no ``.vas`` diagnostics instead of crashing the server.
+    """
+    try:
+        from . import vas  # type: ignore[attr-defined]
+    except Exception:
+        return None
+    if not callable(getattr(vas, "assemble", None)):
+        return None
+    return vas
+
+
+def _vas_issues_for_source(source: str, vas: Any | None) -> list[VasIssue]:
+    """Assemble ``source`` and translate ``VasError`` into a :class:`VasIssue`."""
+    if vas is None:
+        return []
+    try:
+        vas.assemble(source)
+    except Exception as exc:
+        error_type = getattr(vas, "VasError", None)
+        is_vas_error = isinstance(error_type, type) and isinstance(exc, error_type)
+        if is_vas_error:
+            code = str(getattr(exc, "code", "") or "VASM100")
+            raw_line = getattr(exc, "line", 1)
+            try:
+                line = int(raw_line)
+            except (TypeError, ValueError):
+                line = 1
+            line = max(1, line)
+            message = str(exc) or f"line {line}: {code}"
+            return [VasIssue(code=code, message=message, line=line)]
+        # An unexpected failure inside the assembler must not take the LSP
+        # down; surface it as a diagnostic instead of silently swallowing it.
+        return [VasIssue(code="VASM000",
+                         message=f"VirtualASM assembler error: {exc}", line=1)]
+    return []
+
+
+def analyze_vas_source(source: str) -> list[VasIssue]:
+    """Assemble one VirtualASM source string; returns ``[]`` when valid/absent."""
+    return _vas_issues_for_source(source, _vas_module())
+
+
+def analyze_vas_files(
+    index: ProjectIndex | None,
+    overlays: dict[Path | str, str] | None = None,
+    *,
+    include_project: bool = True,
+) -> dict[Path, list[VasIssue]]:
+    """Assemble open ``.vas`` overlays and (optionally) project ``.vas`` files.
+
+    Open buffers are always analysed, even when ``include_project`` is false
+    (low-memory mode / project analysis disabled); project files are taken
+    from ``index.vas_files`` only when ``include_project`` is true, and the
+    caller decides that from the project-analysis setting and truncation.
+    Returns ``{}`` when :mod:`larkin.vas` cannot be imported, and otherwise one
+    entry per analysed file (valid files map to an empty list).
+    """
+    vas = _vas_module()
+    if vas is None:
+        return {}
+    overlays = overlays or {}
+    sources: dict[Path, str] = {}
+    candidates: list[Path] = []
+    for raw_path, text in overlays.items():
+        path = raw_path if isinstance(raw_path, Path) else Path(raw_path)
+        key = path if _is_virtual(path) else normalize_path(path)
+        if key.suffix.lower() != ".vas":
+            continue
+        if key in sources:
+            continue
+        sources[key] = text
+        candidates.append(key)
+    if include_project and index is not None:
+        for raw_path in getattr(index, "vas_files", []) or []:
+            key = normalize_path(Path(raw_path))
+            if key in sources:
+                continue
+            try:
+                sources[key] = key.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            candidates.append(key)
+    result: dict[Path, list[VasIssue]] = {}
+    for key in candidates:
+        result[key] = _vas_issues_for_source(sources[key], vas)
+    return result

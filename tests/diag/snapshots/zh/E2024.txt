@@ -1,0 +1,19 @@
+error[E2024]: `Tools` 是 team，不能用作值
+  --> <file>:6:18
+  |
+6 |     let _value = Tools(1)
+  |                  ^~~~~
+  |
+  = explanation:
+    `team` 是函数的静态命名空间，不是类型也不是值。请用 `Team::fn(...)` 调用 team
+    函数；`Team(...)`、`let t = Team`、把 team 作为参数传递或在类型位置使用它都会被
+    拒绝。team 函数没有接收者，因此使用 `self` 的 team 函数无法调用。
+  = help:
+    直接调用 team 函数，而不是把 team 当作值使用：
+      team Greeter {
+          fn greet() -> Str { "hi" }
+      }
+      println(Greeter::greet())    // 可以
+      let g = Greeter              // 错误：team 不是值
+
+因 1 个错误而中止
