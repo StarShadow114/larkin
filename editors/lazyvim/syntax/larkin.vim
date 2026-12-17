@@ -22,10 +22,12 @@ syn case match
 syn sync fromstart
 
 " ---------------------------------------------------------------------------
-" Comments (defined first so the `#` directives below take precedence)
+" Comments (defined first so the `#` directives below take precedence).
+" `///` doc comments get their own group so they are not left unhighlighted.
 " ---------------------------------------------------------------------------
 syn match   larkinLineComment   /#.*$/ contains=@Spell
 syn region  larkinBlockComment  start="/\*" end="\*/" contains=@Spell
+syn match   larkinDocComment    /^\s*\/\/\/.*$/ contains=@Spell
 
 " ---------------------------------------------------------------------------
 " Shebang, compiler directives and attributes
@@ -118,6 +120,7 @@ hi def link larkinNumber       Number
 hi def link larkinFloat        Float
 hi def link larkinLineComment  Comment
 hi def link larkinBlockComment Comment
+hi def link larkinDocComment   SpecialComment
 hi def link larkinShebang      Comment
 hi def link larkinDirective    PreProc
 hi def link larkinAttribute    PreProc
