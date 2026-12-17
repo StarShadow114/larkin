@@ -315,7 +315,7 @@ def decompile_bundle(
         for mangled, original in (symbols or {}).items()
     }
     out: list[str] = [
-        "// Decompiled by FlowerLarkin (Larkin v0.2.4-PreRelease1)",
+        "// Decompiled by FlowerLarkin (Larkin v0.2.4-PreRelease2)",
         "// Best-effort structural reconstruction; labels/gotos preserve control flow.",
     ]
     if source_name:

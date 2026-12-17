@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.4-PreRelease1**
+> are the reference implementation. The current version is **v0.2.4-PreRelease2**
 > (the pre-release candidate on `develop`; `main` is still the previous formal
 > release **v0.2.3**). See [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
 > current pre-release additions and [What's new in v0.2.3](docs/en/version/v0.2.3.md)
@@ -205,7 +205,11 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   `share` are reserved keywords. Four new diagnostics (`E2021`–`E2024`) bring
   the catalog to 143 codes. See
   [docs/en/version/v0.2.4.md](docs/en/version/v0.2.4.md#7-pre-release-additions-024-prerelease1)
-  and [docs/en/language-reference.md](docs/en/language-reference.md).
+  and [docs/en/language-reference.md](docs/en/language-reference.md). The
+  PreRelease 2 maintenance update (version bump and LazyVim comment
+  highlighting) is documented in
+  [§8 of What's new in v0.2.4](docs/en/version/v0.2.4.md#8-prerelease-2-maintenance-update-024-prerelease2)
+  and [v0.2.4 新特性](docs/zh/version/v0.2.4.md).
 
 ## Documentation
 
@@ -299,7 +303,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.4-PreRelease1.zip | head`.
+`unzip -l larkin-0.2.4-PreRelease2.zip | head`.
 
 ## Engineering conventions
 

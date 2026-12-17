@@ -63,7 +63,7 @@ __all__ = [
 
 CONFIG_FILENAME = "project.yml"
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.2.4-PreRelease1"
+DEFAULT_VERSION = "0.2.4-PreRelease2"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"

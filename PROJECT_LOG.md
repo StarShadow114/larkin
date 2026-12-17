@@ -552,3 +552,31 @@ described in Phase 5 (8 registers, 256 memory words, `PRINT`, `VASM001`/
   implementation task.
 * Docs count grows from 40 to 54 files (27 per language); compiler catalog
   remains 143 codes.
+
+## Phase 7 — v0.2.4-PreRelease2: maintenance release and bilingual update notes
+
+PreRelease 2 is a maintenance pre-release on `develop`. No language syntax,
+semantics or diagnostics change; the compiler catalog stays at 143 codes.
+
+* Version bump to `0.2.4-PreRelease2` in `larkin/__init__.py`,
+  `larkin/project.py` (`DEFAULT_VERSION`), `stdlib/std/sys.lk`, the
+  FlowerLarkin decompiler header, PEP 440 `0.2.4rc2` in `pyproject.toml`,
+  all "current version" documentation (en/zh `cli.md`, `stdlib.md`,
+  `project-config.md`, `faq.md`, `content.md`, `README.md`, `VASM_SPEC.md`,
+  `editors/lazyvim/`) and the version assertions in
+  `tests/integration/test_cli_commands.py` and `tests/unit/test_project.py`.
+  Historical "introduced in 0.2.4-PreRelease1" annotations (earlier phase
+  entries, VirtualASM/LSP comments, test docstrings, §7 of the version pages)
+  are kept.
+* Because `compiler_version` is part of every incremental cache key, the first
+  build/check/run after the bump recompiles all units once; no cache cleanup is
+  required.
+* `editors/lazyvim/syntax/larkin.vim`: added `larkinSlashComment` (`//`) and
+  `larkinDocComment` (`///`, linked to `SpecialComment`); `#` line comments and
+  `/* */` block comments were already covered. Nested block comments remain a
+  known limitation of pattern-based Vim syntax.
+* Bilingual release notes: new §8 in `docs/en/version/v0.2.4.md` and
+  `docs/zh/version/v0.2.4.md` (§8.1 version bump and cache invalidation, §8.2
+  LazyVim comment highlighting, §8.3 documentation and tests), with the former
+  §8/§9 renumbered to §9/§10 in both languages. `tools/check-docs.py` keeps the
+  heading sequences of the two documentation trees symmetric.

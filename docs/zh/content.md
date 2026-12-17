@@ -16,7 +16,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [v0.2.1 新特性](version/v0.2.1.md) | `believe` 块与源码级调试器 |
 | [v0.2.2 新特性](version/v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
 | [v0.2.3 新特性](version/v0.2.3.md) | 单词运算符、do/until 循环、guard、defer、`is`/`as?`、解构、元组字段、提前退出的 `finally` |
-| [v0.2.4 新特性](version/v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2）；静态类调用、`team`、`together`/`share`、VirtualASM（`vas`）与 E2021–E2024（PreRelease 1） |
+| [v0.2.4 新特性](version/v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2）；静态类调用、`team`、`together`/`share`、VirtualASM（`vas`）与 E2021–E2024（PreRelease 1）；版本号提升与 LazyVim 注释高亮修复（PreRelease 2） |
 
 ## 2. 学习语言
 

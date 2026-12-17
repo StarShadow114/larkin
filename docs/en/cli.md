@@ -43,7 +43,7 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics. `auto` is the default and colourises only on a TTY. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-PreRelease1`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-PreRelease2`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error

@@ -18,7 +18,7 @@ under `vas/`.
 | [What's new in v0.2.1](version/v0.2.1.md) | The `believe` block and the source-level debugger |
 | [What's new in v0.2.2](version/v0.2.2.md) | input, Python bridge, LKO/Nestle/FlowerLarkin, AST and stdlib expansion, Python network servers |
 | [What's new in v0.2.3](version/v0.2.3.md) | Word operators, do/until loops, guard, defer, `is`/`as?`, destructuring, tuple fields, early-exit `finally` |
-| [What's new in v0.2.4](version/v0.2.4.md) | LSP project awareness and cross-file diagnostics (Snapshot 1); packages, `lmm` and cross-module classes (Snapshot 2); static class calls, `team`, `together`/`share`, VirtualASM (`vas`) and E2021–E2024 (PreRelease 1) |
+| [What's new in v0.2.4](version/v0.2.4.md) | LSP project awareness and cross-file diagnostics (Snapshot 1); packages, `lmm` and cross-module classes (Snapshot 2); static class calls, `team`, `together`/`share`, VirtualASM (`vas`) and E2021–E2024 (PreRelease 1); version bump and complete LazyVim comment highlighting (PreRelease 2) |
 
 ## 2. Learn the language
 
