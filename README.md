@@ -128,6 +128,9 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 * **Lazy initialization**: `lazy fn` / `let` / `mut` / `import`, module-level
   `let`/`mut` globals, and a VM one-shot state machine with thread-safe
   first-access semantics and E0801 cycle detection.
+* **Borrow checker (0.2.4)**: `&x` / `&mut x` borrows with scope-inferred
+  lifetimes, `move` ownership transfer and E4001–E4006 diagnostics; static
+  rules over managed pointers, no new opcode.
 * **First-class functions (0.2.4)**: anonymous `fn(x: Int) -> Int { x + 1 }`
   lambdas with by-value captures (closures), and explicitly instantiated generic
   function values `id::<Int>` (turbofish); no new keyword or builtin.
@@ -280,7 +283,7 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 143 codes present in en + zh
+python3 ci/check-messages.py             # 149 codes present in en + zh
 python3 tools/check-docs.py              # 54 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output

@@ -656,3 +656,39 @@ Batch B of the 0.2.4 extension plan.
 * Tests: `tests/unit/test_syntax_024_lambda.py` (10), opcode-count assertion in
   `tests/unit/test_vm.py` updated to 82, two CLI end-to-end cases in
   `tests/integration/test_language_features.py`.
+
+## Phase 11 — 0.2.4 (formal release path): borrow checker, lifetimes and ownership
+
+Batch C of the 0.2.4 extension plan; E4xxx is no longer reserved.
+
+* `larkin/tokens.py`: `move` keyword. `larkin/ast.py`: `MoveExpr`.
+  `larkin/parser.py`: `&mut` unary operator (two existing tokens) and the
+  `move` branch in `_parse_primary`. `larkin/codegen.py`: `_gen_MoveExpr`
+  compiles to its operand (static rule only); `_gen_Unary` accepts `&mut`.
+* `larkin/checker.py`: `_Borrow` record, `borrows` / `moved` state,
+  `_borrow_root`, `_borrow_use`, `_record_borrow`, `_check_move` and
+  `_pop_scope` borrow release (scope-inferred lifetimes). Use checks hooked
+  into `_check_var`, `_check_addressable` (with `check_uses=False` for borrow
+  operands to avoid duplicate diagnostics), `_check_lvalue`,
+  `_require_mutable_root` and `_check_return` (E4004 escape). State is reset
+  per function and saved/restored around `_check_lambda`; captures count as
+  uses of the outer binding. A `&mut` marks the binding mutated so W0004
+  stays quiet.
+* Diagnostics E4001–E4006 in both message tables; `ci/check-messages.py`
+  gains the `(4001, 4006)` range, catalog 143 → 149. E3027 wording updated:
+  lambdas/closures/`f::<Int>` and E4xxx are no longer unsupported.
+  `docs/ARCHITECTURE.md` §9 gains the Ownership E4xxx paragraph; both
+  `error-codes.md` chapters gain rows, trigger/fix sections and 149-code text.
+* `larkin/fmt.py`: `&mut` kept compact; `_is_prefix_position` now treats a
+  line break as prefix context so `*`/`-` at line start stay tight.
+  `examples/memory/src/main.lk` updated to `*block` / `*pointer`.
+  `editors/lazyvim/syntax/larkin.vim` highlights `move`.
+* Bilingual docs: `language-reference.md` §25 (plus §11 updates),
+  `type-system.md` §9, `faq.md` limitations/implemented lists,
+  `version/v0.2.4.md` §8.7 / §9.1 / §9.2 / §10, `content.md`,
+  `vas/errors.md`, README. `tools/check-docs.py` passes (54 files, symmetric).
+* Tests: `tests/unit/test_syntax_024_borrow.py` (14): keyword/AST, one exact
+  trigger per E4xxx code, scope release, static-only moves, shared-borrow
+  coexistence, lambda capture borrow rules and formatter idempotence.
+  Full suite: 932 unit + 194 integration, `ci/check-messages.py`,
+  `fmt --check examples benchmarks`, `tools/check-docs.py`.

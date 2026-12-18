@@ -35,7 +35,7 @@ under `vas/`.
 | Page | What it covers |
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
-| [Diagnostic code reference](error-codes.md) | All 143 error, warning and runtime codes, with triggers and fixes |
+| [Diagnostic code reference](error-codes.md) | All 149 error, warning and runtime codes, with triggers and fixes |
 | [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path, hash, isyu and thread |
 | [VirtualASM (`vas`)](vas/index.md) | Embedded virtual assembly and FakeOS: purpose, install, [instructions](vas/instructions.md), [API](vas/api.md), [interrupts](vas/interrupts.md), [errors](vas/errors.md), [FakeOS](vas/fakeos.md) and [primer](vas/primer.md) |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |

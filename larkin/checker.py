@@ -588,6 +588,17 @@ class _FnContext:
 
 
 @dataclass
+class _Borrow:
+    """One active borrow of a local binding, scoped by checker scope depth."""
+
+    owner: str
+    owner_id: int
+    kind: str  # "shared" | "mut"
+    scope: int
+    span: Span
+
+
+@dataclass
 class _Import:
     """A name bound by an ``import`` declaration."""
 
@@ -693,6 +704,8 @@ class Checker:
         self.deprecated: dict[str, str | None] = {}
         self.used_functions: set[str] = set()
         self._lambda_counter: int = 0
+        self.borrows: list[_Borrow] = []
+        self.moved: set[int] = set()
 
         # body-checking state
         self.scopes: list[dict[str, _Local]] = []
@@ -2321,6 +2334,8 @@ class Checker:
         self.defer_depth = 0
         self.local_log = []
         self.scopes = [{}]
+        self.borrows = []
+        self.moved = set()
         seen: set[str] = set()
         for param in decl.params:
             if param.name == "self":
@@ -2376,6 +2391,8 @@ class Checker:
         self.type_params = {}
         self.local_log = []
         self.scopes = []
+        self.borrows = []
+        self.moved = set()
 
     def _emit_local_warnings(self) -> None:
         for local in self.local_log:
@@ -2410,6 +2427,11 @@ class Checker:
     def _pop_scope(self) -> None:
         if self.scopes:
             self.scopes.pop()
+        # Borrows cannot outlive the scope in which they were created.
+        self.borrows = [
+            borrow for borrow in self.borrows
+            if borrow.scope <= len(self.scopes)
+        ]
 
     def _find_local(self, name: str) -> _Local | None:
         for scope in reversed(self.scopes):
@@ -2616,6 +2638,7 @@ class Checker:
                 return self._annotate(target, ErrorType())
             target.binding_kind = "local"
             local.mutated = True
+            self._borrow_use(local, target.name, target.span, write=True)
             if not local.mutable:
                 self.bag.add("E2005", target.span, name=target.name)
             return self._annotate(target, local.type)
@@ -2655,6 +2678,7 @@ class Checker:
             local = self._find_local(root.name)
             if local is not None:
                 local.mutated = True
+                self._borrow_use(local, root.name, expr.span, write=True)
                 if not local.mutable:
                     self.bag.add("E2005", expr.span, name=root.name)
                 return
@@ -2687,6 +2711,8 @@ class Checker:
             return self._check_var(node)
         if isinstance(node, ast.LambdaExpr):
             return self._check_lambda(node, expected)
+        if isinstance(node, ast.MoveExpr):
+            return self._check_move(node)
         if isinstance(node, ast.Path):
             return self._check_path_value(node, expected)
         if isinstance(node, ast.ArrayLit):
@@ -2862,10 +2888,79 @@ class Checker:
                 )
         return self._annotate(node, ArrayType(element_type))
 
+    # -- ownership, borrowing and lifetimes ----------------------------
+    @staticmethod
+    def _borrow_root(expr: ast.Expr) -> ast.Var | None:
+        """Root variable of an addressable expression, if it is a local."""
+        root: ast.Expr = expr
+        while isinstance(root, (ast.FieldAccess, ast.Index)):
+            root = root.obj
+        return root if isinstance(root, ast.Var) else None
+
+    def _borrow_use(self, local: _Local, name: str, span: Span,
+                    *, write: bool = False) -> None:
+        """Check a read/write of a local against active borrows and moves."""
+        active = [
+            borrow for borrow in self.borrows
+            if borrow.owner_id == id(local)
+        ]
+        if any(b.kind == "mut" for b in active) or (write and active):
+            self.bag.add("E4003", span, name=name)
+            return
+        if id(local) in self.moved:
+            self.bag.add("E4006", span, name=name)
+
+    def _record_borrow(self, node: ast.Unary, kind: str) -> None:
+        """Register `&x` / `&mut x` and check borrow-conflict rules."""
+        root = self._borrow_root(node.operand)
+        if root is None:
+            return  # globals and non-local roots keep their existing behaviour
+        local = self._find_local(root.name)
+        if local is None:
+            return
+        active = [
+            borrow for borrow in self.borrows
+            if borrow.owner_id == id(local)
+        ]
+        if id(local) in self.moved:
+            self.bag.add("E4006", node.span, name=root.name)
+        if kind == "mut":
+            local.mutated = True  # a mutable borrow may write through the pointer
+            if not local.mutable:
+                self.bag.add("E4005", node.span, name=root.name)
+            if active:
+                self.bag.add("E4001", node.span, name=root.name)
+        elif any(borrow.kind == "mut" for borrow in active):
+            self.bag.add("E4002", node.span, name=root.name)
+        self.borrows.append(
+            _Borrow(
+                owner=root.name,
+                owner_id=id(local),
+                kind=kind,
+                scope=len(self.scopes),
+                span=node.span,
+            )
+        )
+        node.borrow_owner_id = id(local)
+        node.borrow_kind = kind
+
+    def _check_move(self, node: ast.MoveExpr) -> Type:
+        """`move x` transfers ownership of a local binding (static rule)."""
+        value_type = self._check_expr(node.operand)
+        root = self._borrow_root(node.operand)
+        if root is not None:
+            local = self._find_local(root.name)
+            if local is not None:
+                self._borrow_use(local, root.name, node.span, write=True)
+                self.moved.add(id(local))
+                node.moved_id = id(local)
+        return self._annotate(node, value_type)
+
     def _check_var(self, node: ast.Var) -> Type:
         local = self._find_local(node.name)
         if local is not None:
             local.used = True
+            self._borrow_use(local, node.name, node.span)
             node.binding_kind = "local"
             return self._annotate(node, local.type)
         if node.name in self.globals:
@@ -3071,11 +3166,12 @@ class Checker:
         capture_types = [
             (name, self._find_local(name)) for name in captured
         ]
-        # The outer binding is read (by value) when the closure is built; mark
-        # it used so `_emit_local_warnings` does not report a false positive.
-        for _name, outer in capture_types:
+        # Capturing reads each outer binding by value when the closure is built,
+        # so it must obey the same borrow/move rules as any other use.
+        for name, outer in capture_types:
             if outer is not None:
                 outer.used = True
+                self._borrow_use(outer, name, node.span)
         self._lambda_counter += 1
         name = f"{self.module_path}::__lambda{self._lambda_counter}"
         node.name = name
@@ -3087,7 +3183,10 @@ class Checker:
         saved = (
             self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
             self.defer_depth, self.local_log, self.team_context,
+            self.borrows, self.moved,
         )
+        self.borrows = []
+        self.moved = set()
         self.fn_ctx = _FnContext(ret=ret, receiver=None, is_method=False)
         self.team_context = None
         self.type_params = dict(self.type_params)
@@ -3124,7 +3223,8 @@ class Checker:
             self._emit_local_warnings()
         finally:
             (self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
-             self.defer_depth, self.local_log, self.team_context) = saved
+             self.defer_depth, self.local_log, self.team_context,
+             self.borrows, self.moved) = saved
         return self._annotate(node, fn_type)
 
     def _check_path_value(
@@ -4494,11 +4594,13 @@ class Checker:
         body_type, _ = self._check_block(node.body, expected=expected)
         return self._annotate(node, body_type)
 
-    def _check_addressable(self, target: ast.Expr) -> Type:
+    def _check_addressable(self, target: ast.Expr, *, check_uses: bool = True) -> Type:
         if isinstance(target, ast.Var):
             local = self._find_local(target.name)
             if local is not None:
                 local.used = True
+                if check_uses:
+                    self._borrow_use(local, target.name, target.span)
                 target.binding_kind = "local"
                 return self._annotate(target, local.type)
             global_decl = self.globals.get(target.name)
@@ -4520,10 +4622,13 @@ class Checker:
     # -- operators ------------------------------------------------------
     def _check_unary(self, node: ast.Unary) -> Type:
         op = node.op
-        if op == "&":
-            operand = self._check_addressable(node.operand)
+        if op in ("&", "&mut"):
+            # `_record_borrow` performs the full conflict/move check; suppress
+            # the generic use-check on the operand to avoid duplicate errors.
+            operand = self._check_addressable(node.operand, check_uses=False)
             if isinstance(operand, ErrorType):
                 return self._annotate(node, ErrorType())
+            self._record_borrow(node, "mut" if op == "&mut" else "shared")
             return self._annotate(node, PtrType(operand))
         if op == "*":
             operand = self._check_expr(node.operand)
@@ -5457,6 +5562,8 @@ class Checker:
             return self._annotate(node, VOID)
         expected = context.ret if context.ret != VOID else None
         value_type = self._check_expr(node.value, expected=expected)
+        if getattr(node.value, "borrow_owner_id", None) is not None:
+            self.bag.add("E4004", node.value.span)
         if context.ret == VOID:
             if not isinstance(value_type, ErrorType):
                 self.bag.add(

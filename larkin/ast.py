@@ -645,6 +645,14 @@ class LambdaExpr(Expr):
 
 
 @dataclass
+class MoveExpr(Expr):
+    """``move expr``: an explicit ownership transfer (static rule only)."""
+
+    operand: Expr
+    span: Span
+
+
+@dataclass
 class Call(Expr):
     callee: Expr
     args: list[Expr]

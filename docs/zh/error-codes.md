@@ -10,8 +10,9 @@
 * 每个错误码随后给出一个**触发**片段与**修复**后的片段。标注为 `error` / `warning` /
   `runtime` 的片段在编译（`R…` 则在运行）时能复现该诊断；配置片段为 YAML；缓存片段描述
   缓存状态。
-* `E4xxx` **为未来的借用检查器保留，当前未实现**。v0.2 支持受管理的安全指针（`&T`、
-  `&x`、`*p`）；原始指针转换与借用检查器仍未支持。
+* `E4xxx` 是 **0.2.4 的借用/所有权检查器**：`&x` / `&mut x` 借用、由作用域推断的
+  生命周期、`move` 所有权转移与受管理的安全指针（`&T`、`*p`）。原始指针转换与手动
+  内存管理仍未实现。
 * 错误码永远不会被删除；少数错误码是为计划中的功能保留的，并标注为在 v0.1 中无法触发。
   这类错误码保留在目录表格中，并如实说明，而不是给出一个实际会产生其他诊断的触发片段。
 
@@ -107,6 +108,12 @@
 | E3027 | error | unsupported feature | 不支持的特性 |
 | E3028 | error | runtime type test not supported | 不支持该类型的运行时类型判断 |
 | E3029 | error | tuple index out of range | 元组下标越界 |
+| E4001 | error | mutable borrow conflicts with an active borrow | 可变借用与活跃借用冲突 |
+| E4002 | error | shared borrow of a mutably borrowed value | 对已可变借用值的共享借用 |
+| E4003 | error | use of a borrowed binding | 使用被借用的绑定 |
+| E4004 | error | borrowed value does not live long enough | 借用值生命周期不足 |
+| E4005 | error | mutable borrow of an immutable binding | 对不可变绑定的可变借用 |
+| E4006 | error | use after move | 使用已移动的值 |
 | E5001 | error | reserved (I/O failure only) | 保留（仅用于读取失败） |
 | E5002 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
 | E5003 | error | reserved (superseded by E0504) | 保留（由 E0504 取代） |
@@ -1351,6 +1358,125 @@ println(pair.1)
 
 元组上的非数字字段仍然是 **E2009**；只有超出元组元数的数字字段才产生 `E3029`。
 
+### E4001 · 可变借用与活跃借用冲突
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let a = &x
+    let b = &mut x    // E4001
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    {
+        let a = &x
+        println(str(*a))
+    }
+    let b = &mut x
+    *b = 2
+}
+```
+
+### E4002 · 对已可变借用值的共享借用
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let a = &mut x
+    let b = &x        // E4002
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    {
+        let a = &mut x
+        *a = 2
+    }
+    let b = &x
+    println(str(*b))
+}
+```
+
+### E4003 · 使用被借用的绑定
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    println(str(x))   // E4003
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    *p = 2
+    println(str(*p))
+}
+```
+
+借用在其创建所在块的右花括号处结束，无需生命周期标注。
+
+### E4004 · 借用值生命周期不足
+
+```larkin
+fn borrow() -> &Int {
+    mut x = 1
+    return &x         // E4004
+}
+```
+
+```larkin
+fn borrow() -> Int {
+    mut x = 1
+    return x
+}
+```
+
+### E4005 · 对不可变绑定的可变借用
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let p = &mut x    // E4005
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    *p = 2
+}
+```
+
+### E4006 · 使用已移动的值
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let y = move x
+    println(str(x))   // E4006
+}
+```
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let y = move x
+    println(str(y))
+}
+```
+
+所有权是静态规则：`move` 不改变 VM 的值语义，但在用新的 `let` 重新绑定之前，原名不能被
+读写、借用或再次移动。
+
 ## 6. 模块错误（E5xxx）
 
 ### E5001 · 找不到模块
@@ -2164,7 +2290,7 @@ lmm install --venv /tmp/larkin-venv     # 可写的环境目录
 
 VirtualASM——`vas` 扩展包与 FakeOS 演示所使用的嵌入式虚拟汇编——拥有自己的错误码：
 `VASM101`–`VASM105`（汇编）与 `VASM201`–`VASM212`（运行时），消息都以 `line N: ` 开头。
-它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 143 个 `E`/`W`/`R`
+它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 149 个 `E`/`W`/`R`
 码的目录，也不会由解析器、检查器或字节码虚拟机抛出。在 Larkin 中它们表现为可捕获的
 `CustomError(E, "VASMxxx", "line N: ...")`；在 Python 中为 `larkin.vas.VasError`。完整参考见
 [vas/errors.md](vas/errors.md)。

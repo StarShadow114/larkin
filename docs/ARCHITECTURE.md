@@ -432,7 +432,15 @@ E3020 trait used as type · E3021 not a struct · E3022 invalid cast ·
 E3023 empty array needs annotation · E3024 pattern type mismatch ·
 E3025 impl for foreign type · E3026 missing return value · E3027 unsupported
 feature · E3028 runtime type test not supported for target type · E3029 tuple
-index out of range.  *Phase 2*: E0710 undeclared type subcategory · E0711
+index out of range.
+
+**Ownership E4xxx** (v0.2.4): E4001 mutable borrow conflicts with an active
+borrow · E4002 shared borrow of a mutably borrowed value · E4003 use of a
+borrowed binding · E4004 borrowed value escapes its owner's lifetime ·
+E4005 mutable borrow of an immutable binding · E4006 use after move.
+Lifetimes are inferred from checker scopes; there is no annotation syntax.
+
+*Phase 2*: E0710 undeclared type subcategory · E0711
 illegal implicit subcategory conversion.
 
 **Modules E5xxx**: E5005 invalid module path · E5006 ambiguous import ·

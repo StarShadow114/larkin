@@ -931,9 +931,9 @@ lives in the standard modules (`std::io`, `std::os`, `std::sys`, `std::json`,
 The following are **not** part of Larkin and are rejected or simply absent; most
 report **E3027**:
 
-* borrow checking, lifetimes, ownership annotations — **E4xxx is reserved for a
-  future borrow checker and is not implemented**. Managed pointers (`&x`, `*p`,
-  `&T`) exist since v0.2, but there is no borrow checker or lifetime system;
+* raw pointers / manual memory management — managed pointers (`&x`, `*p`, `&T`),
+  borrows and ownership are implemented in v0.2.4 (section 25), but the pointer
+  is never an integer and no manual allocation API exists;
 * trait bounds (`[T: Show]`) and `where` clauses, and *uninstantiated* generic
   function values (`let g = f`; **E3027**) — `f::<Int>` is supported (section 24);
 * dynamic trait objects (`dyn Trait`), trait objects in general (**E3020** for a
@@ -946,7 +946,8 @@ report **E3027**:
 
 `try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros,
 `std::thread`, and the v0.2.4 additions (static class calls, teams,
-`together`/`share`, anonymous functions and turbofish generic values) are implemented and are **not** on this list. See
+`together`/`share`, anonymous functions, turbofish generic values and the
+borrow/ownership checker) are implemented and are **not** on this list. See
 [faq.md](faq.md) for the current, authoritative limitations table.
 
 
@@ -1729,3 +1730,69 @@ sites. Type arguments must be concrete and match the number of type parameters
 documented in [brackets.md](brackets.md): `f[Int]` remains an index expression,
 while `f[Int](x)` is the existing explicit generic *call* syntax. The formatter
 keeps `::<Int>` compact and `::<` is not a new token or keyword.
+
+## 25. Borrows, lifetimes and ownership
+
+### 25.1 Shared and mutable borrows
+
+`&x` borrows a local binding shared, `&mut x` borrows it mutably. The resulting
+`&T` still resolves to `PtrType(T)` and the VM's managed pointer semantics are
+unchanged — the borrow checker is a **static** layer in `larkin/checker.py`:
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    {
+        let p = &mut x
+        *p = 2
+        println(str(*p))
+    }
+    let q = &x
+    println(str(*q))
+}
+```
+
+Rules, checked against the set of active borrows:
+
+* A mutable borrow is exclusive: while any borrow of the binding is active, a
+  second `&mut` is **E4001**; a shared borrow of a mutably borrowed binding is
+  **E4002**; reading (or writing) the original name is **E4003**.
+* `&mut` requires a `mut` binding (**E4005**); a `&mut` also counts as a write
+  of the binding, so the existing "unnecessary `mut`" warning stays quiet.
+* Any number of shared borrows of one binding may coexist. Writing through the
+  original name while a shared borrow is active is also **E4003**.
+
+### 25.2 Scope-inferred lifetimes
+
+Lifetimes are inferred from **checker scopes**, not annotations: a borrow ends
+at the closing brace of the block in which it was created. There is no
+`'a`-style lifetime syntax, no explicit drop and no non-lexical lifetime
+analysis. `_pop_scope` releases the borrows of that scope. Returning `&x` out
+of the function that owns `x` is **E4004** (borrowed value does not live long
+enough); the fix is to return the value itself.
+
+### 25.3 `move` ownership transfer
+
+`move expr` transfers ownership of a local binding:
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let y = move x
+    println(str(y))
+    let x = 9        // a fresh binding makes the name usable again
+}
+```
+
+Ownership is a **static rule only**: the value still follows the VM's value
+semantics and `move` compiles to its operand. After a move, reading, writing,
+borrowing or moving the original name is **E4006** until a new `let` rebinds it.
+Moves are tracked per local binding (including parameters), not per type, and
+they are isolated per function and per lambda body. Capturing an outer local in
+a lambda counts as a use of that binding and therefore obeys the same
+borrow/move rules.
+
+`move` is a reserved keyword; `&mut` is a unary operator spelled with two
+existing tokens, so no new token kind was added. The formatter keeps `&mut`
+compact. Six new diagnostics (E4001–E4006) bring the catalog to 149 codes; see
+[error-codes.md](error-codes.md).

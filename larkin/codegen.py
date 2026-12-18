@@ -941,8 +941,12 @@ class _FunctionCompiler:
         )
 
     # operators --------------------------------------------------------
+    def _gen_MoveExpr(self, node: ast.MoveExpr) -> None:
+        # Ownership transfer is a static rule; values keep the VM's value semantics.
+        self.compile_expr(node.operand)
+
     def _gen_Unary(self, node: ast.Unary) -> None:
-        if node.op == "&":
+        if node.op in ("&", "&mut"):
             target = node.operand
             if isinstance(target, ast.Var):
                 if getattr(target, "binding_kind", "local") == "global":

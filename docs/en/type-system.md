@@ -236,6 +236,8 @@ while `f::<Int>` explicitly instantiates one.
 
 ## 9. Mutability and the type system
 
+Borrow rules are checked statically on top of these mutability rules: `&mut x` requires a `mut` binding (E4005), active borrows restrict further uses (E4001–E4003), and `move x` transfers ownership of a binding (E4006). Lifetimes come from block scopes (E4004); see section 25 of [language-reference.md](language-reference.md).
+
 Mutability is a property of a **binding**, not of a type:
 
 ```larkin

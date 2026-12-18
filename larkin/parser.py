@@ -1363,9 +1363,13 @@ class Parser:
     def _parse_unary(self) -> ast.Expr:
         if self.kind in ("-", "!", "~", "&", "*", "not"):
             op_token = self.advance()
+            op = op_token.kind
+            if op == "&" and self.at("mut"):
+                self.advance()  # `&mut x` — a mutable borrow
+                op = "&mut"
             operand = self._parse_unary()
             return ast.Unary(
-                op_token.kind,
+                op,
                 operand,
                 merge_spans(op_token.span, operand.span) or op_token.span,
             )
@@ -1580,6 +1584,13 @@ class Parser:
             return ast.SuperExpr(token.span)
         if token.kind == "return":
             return self._parse_return()
+        if token.kind == "move":
+            move_token = self.advance()
+            operand = self._parse_unary()
+            return ast.MoveExpr(
+                operand,
+                merge_spans(move_token.span, operand.span) or move_token.span,
+            )
         if token.kind == "fn":
             return self._parse_lambda()
         if token.kind == "break":

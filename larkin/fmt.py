@@ -295,6 +295,8 @@ def _separator(
         return ""
     if current_kind in (".", "..", "::"):
         return ""
+    if previous_kind == "&" and current_kind == "mut":
+        return ""  # `&mut x` is one borrow operator, not bitwise-and + keyword
     if current_kind == "?":
         return ""
     if previous_kind in (".", "..", "::"):
@@ -478,7 +480,10 @@ def _render(events: list[_Event], source: str, options: FormatOptions) -> str:
         elif token.kind == "{":
             brace_depth += 1
         previous_was_prefix = (
-            token.kind in _AMBIGUOUS_UNARY and _is_prefix_position(previous)
+            token.kind in _AMBIGUOUS_UNARY
+            # A line break resets the "value ending" context, so `-`/`*` at
+            # the start of a line is still a prefix operator.
+            and (breaks > 0 or _is_prefix_position(previous))
         )
         previous = event
     writer.end_line()

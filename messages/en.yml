@@ -874,14 +874,14 @@ E3027:
   title: "Unsupported feature"
   explain: |
     The construct is not part of the implemented Larkin subset. Examples include
-    trait bounds (`[T: Show]`), lambdas, closures, dynamic trait objects, and
-    using a generic function as a value. The E4xxx code range is reserved for a
-    future borrow checker, which Larkin does not have today; the language
-    specification deliberately leaves these out of scope for route A.
+    trait bounds (`[T: Show]`), `where` clauses, dynamic trait objects, and an
+    uninstantiated generic function value (`let g = f`). Lambdas, closures,
+    `f::<Int>` values and the E4xxx borrow/ownership rules are implemented in
+    0.2.4; those features are deliberately not listed here.
   help: |
     Restructure with the supported features: plain generic parameters, static
-    trait dispatch through `impl`, named functions, and non-generic function
-    values.
+    trait dispatch through `impl`, named functions, anonymous functions and
+    explicitly instantiated generic function values.
 
 E3028:
   title: "Runtime type test is not supported for `{type}`"
@@ -1655,3 +1655,76 @@ labels:
 footer:
   errors: "aborting due to {n} error(s)"
   warnings: "{n} warning(s)"
+
+E4001:
+  title: "Cannot borrow `{name}` as mutable because it is also borrowed"
+  explain: |
+    A mutable borrow (`&mut x`) gives exclusive access to a local binding. While
+    any shared (`&x`) or mutable borrow of the same binding is active in the
+    enclosing scope, creating another mutable borrow would alias the value.
+  help: |
+    Finish using the earlier pointer before taking the mutable borrow, or put
+    the borrows in separate scopes:
+      {
+        let a = &x
+      }
+      let b = &mut x
+
+E4002:
+  title: "Cannot borrow `{name}` because it is mutably borrowed"
+  explain: |
+    An active mutable borrow has exclusive access to the binding, so no shared
+    borrow (`&x`) of the same value can be created until the mutable borrow's
+    scope ends.
+  help: |
+    Move the shared borrow after the mutable borrow's scope, or drop the
+    mutable pointer first.
+
+E4003:
+  title: "Cannot use `{name}` while it is borrowed"
+  explain: |
+    An active mutable borrow has exclusive access to a binding; reading or
+    writing the original name is not allowed. Likewise, writing through the
+    original name while a shared borrow exists would invalidate that pointer.
+    Lifetimes are inferred from checker scopes, so borrows end at the closing
+    brace of the block in which they were created.
+  help: |
+    Use the pointer (`*p`) while the borrow is active, or end the borrow's scope
+    before touching the original binding.
+
+E4004:
+  title: "Borrowed value does not live long enough"
+  explain: |
+    A pointer to a local binding cannot escape the function that owns it:
+    returning `&x` (or storing it into a global) would leave a pointer to a
+    frame that no longer exists. Larkin infers lifetimes from scopes and has no
+    lifetime annotation syntax.
+  help: |
+    Return the value itself, copy it into an owned result, or pass the pointer
+    only to functions that do not store it beyond the call.
+
+E4005:
+  title: "Cannot borrow `{name}` as mutable: binding is immutable"
+  explain: |
+    A mutable borrow can write through the pointer, so the original binding must
+    itself be declared `mut`. An immutable `let` binding may only be shared-
+    borrowed with `&x`.
+  help: |
+    Declare the binding mutable:
+      mut x = 1
+      let p = &mut x
+      *p = 2
+
+E4006:
+  title: "Use of moved value `{name}`"
+  explain: |
+    `move x` transfers ownership of a local binding. Ownership is a static
+    rule: the value still follows the VM's value semantics, but the checker
+    rejects any later read, write, borrow or second move of the original name
+    until it is rebound with a new `let`.
+  help: |
+    Use the receiving binding instead, or declare a fresh binding:
+      let y = move x
+      println(str(y))
+      let x = 0
+

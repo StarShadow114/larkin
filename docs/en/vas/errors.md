@@ -35,7 +35,7 @@ fn main() -> Void {
 ```
 
 * `VASM` codes are VirtualASM library codes, not compiler message-table codes.
-  The compiler diagnostic catalog (143 `E`/`W`/`R` codes) is documented in
+  The compiler diagnostic catalog (149 `E`/`W`/`R` codes) is documented in
   [../error-codes.md](../error-codes.md); `VASM*` codes are never emitted by
   the parser, checker or bytecode VM.
 
