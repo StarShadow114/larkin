@@ -113,8 +113,10 @@ fn main() -> Void {
 }
 ```
 
-`exec` 汇编并运行源码，返回 `StepResult`。使用单独 `.vas` 文件的引导加载器示例见
-[fakeos.md](fakeos.md)。
+`exec` 汇编并运行源码，返回 `StepResult`。若想直接从 `.vas` 文件运行，调用
+`vas::runvasfile(path)` —— 名称是 "run"、"vas"、"file" 的连写缩写，等价于带
+`import std::io` 的 `vas::exec(io::read_file(path))`。使用单独 `.vas` 文件的引导加载器
+示例见 [fakeos.md](fakeos.md)。
 
 ## 6. 线程安全
 

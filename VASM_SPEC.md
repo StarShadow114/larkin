@@ -145,7 +145,9 @@ Classes: `Program { size: Int, ops: [Str] }`, `StepResult { halted: Bool, pc: In
 steps: Int, privileged: Bool, interrupts_enabled: Bool }`.
 Functions: `assemble(text: Str) -> Program`, `disassemble(program: Program) ->
 Str`, `load(program: Program) -> Void`, `run(program: Program) -> StepResult`,
-`exec(source: Str) -> StepResult`, `step() -> StepResult`, `resume() ->
+`exec(source: Str) -> StepResult`, `runvasfile(path: Str) -> StepResult`
+(read a `.vas` file with `std::io::read_file` and `exec` it; the package module
+imports `std::io` for this), `step() -> StepResult`, `resume() ->
 StepResult`, `inject_interrupt(vector: Int) -> Void`,
 `set_interrupt_handler(vector: Int, address: Int) -> Void`,
 `export(name: Str, function: Any) -> Void`, `call_larkin(name: Str) -> Int`,

@@ -11,7 +11,8 @@ VirtualASM 以结构化错误报告失败：错误码稳定，消息始终以 `l
   与 `.message`（**不含** `"line N: "` 前缀的 detail 文本）；`str(err)` 为
   `line N: <detail>`。汇编错误由 `assemble` 抛出；运行时错误由 `run`、`resume`、`step` 与
   失败的原语抛出。
-* **Larkin。** `vas::run`、`vas::step`、`vas::resume`、`vas::exec`、`assemble` 与原语抛出
+* **Larkin。** `vas::run`、`vas::step`、`vas::resume`、`vas::exec`、
+  `vas::runvasfile`、`assemble` 与原语抛出
   形如 `CustomError(E, "VASMxxx", "line N: ...")` 的可捕获错误，因此 `try`/`except` 可用；
   绑定的 `err.code` 是 `VASMxxx` 字符串，`err.message` 是完整的 `line N: ...` 文本：
 

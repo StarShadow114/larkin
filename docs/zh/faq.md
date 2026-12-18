@@ -317,7 +317,8 @@ LARKIN_LANG=zh larkin run
   锁/文件系统失败。完整参考见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。
 * **扩展包 `vas`（VirtualASM）。** 注册表中包含 `vas` 1.0.0（显示名 **VirtualASM**）：
   官方嵌入式虚拟汇编扩展包，提供 `vas::assemble`、`vas::disassemble`、`vas::load`、
-  `vas::run`、`vas::exec`、`vas::step`、`vas::resume` 及其他 `vas::` 原语，拥有按字寻址的
+  `vas::run`、`vas::exec`、`vas::runvasfile`、`vas::step`、`vas::resume` 及其他 `vas::`
+  原语，拥有按字寻址的
   64 位内存（65536 字）、16 个寄存器 `r0`–`r15`、中断与特权级、可捕获的
   `CustomError(E, "VASM101"–"VASM212", "line N: ...")` 错误，以及 FakeOS 引导示例
   （`demo/`）。用 `larkin lmm add vas@1.0.0` 安装；Larkin 模块、README 与 ASM 入门手册来自

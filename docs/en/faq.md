@@ -393,7 +393,8 @@ consistent.
 * **Extension package `vas` (VirtualASM).** The registry includes `vas` 1.0.0
   (display name **VirtualASM**), an official extension package for embedded
   virtual assembly: `vas::assemble`, `vas::disassemble`, `vas::load`, `vas::run`,
-  `vas::exec`, `vas::step`, `vas::resume` and the other `vas::` primitives,
+  `vas::exec`, `vas::runvasfile`, `vas::step`, `vas::resume` and the other
+  `vas::` primitives,
   with word-addressed 64-bit memory (65536 words), 16 registers `r0`–`r15`,
   interrupts and privilege levels, catchable `CustomError(E, "VASM101"–"VASM212",
   "line N: ...")` errors, and the FakeOS boot example (`demo/`). Install it

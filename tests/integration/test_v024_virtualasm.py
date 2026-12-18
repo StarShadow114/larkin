@@ -139,6 +139,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         self.assertIn("not a general-purpose programming interface", readme_flat)
         self.assertIn("no sandbox isolation guarantee", readme_flat)
         self.assertIn("CALL_LK", readme)
+        self.assertIn("vas::runvasfile", readme)
         self.assertIn("VASM210", readme)
         self.assertIn("VASM212", readme)
         self.assertIn("65536", readme)
@@ -157,6 +158,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         # src/mod.lk is the public `vas` module (wraps _vas_* builtins and
         # must not import itself).
         self.assertNotIn("import vas", module_source)
+        self.assertIn("import std::io", module_source)
         self.assertIn("_vas_assemble", module_source)
         self.assertIn("export class Program", module_source)
         self.assertIn("export class StepResult", module_source)
@@ -166,6 +168,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
             "export fn load(",
             "export fn run(",
             "export fn exec(",
+            "export fn runvasfile(",
             "export fn step(",
             "export fn resume(",
             "export fn inject_interrupt(",
@@ -285,6 +288,38 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         self.assertIn("no packages installed", listed.stdout)
 
     # -- Larkin `vas::` API end to end ---------------------------------
+    def test_runvasfile_assembles_and_runs_a_vas_file(self) -> None:
+        boot_source = "MOVI r0, 6\nMOVI r1, 7\nMUL r2, r0, r1\nHALT\n"
+        main = (
+            "import std::io\n"
+            "import vas\n"
+            "\n"
+            "fn main() -> Void {\n"
+            '    let result = vas::runvasfile("boot.vas")\n'
+            '    println("file: halted=" + str(result.halted) + " steps=" + str(result.steps))\n'
+            '    println("file: r2=" + str(vas::reg_read(2)))\n'
+            '    let equivalent = vas::exec(io::read_file("boot.vas"))\n'
+            '    println("exec: halted=" + str(equivalent.halted) + " steps=" + str(equivalent.steps))\n'
+            '    println("exec: r2=" + str(vas::reg_read(2)))\n'
+            "}\n"
+        )
+        consumer = self._consumer_project(
+            "consumer_runvasfile",
+            main,
+            packages={"vas": "1.0.0"},
+            registry=self.registry,
+        )
+        (consumer / "boot.vas").write_text(boot_source, encoding="utf-8")
+        result = self._run_larkin("run", ".", cwd=consumer)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            "file: halted=true steps=4\n"
+            "file: r2=42\n"
+            "exec: halted=true steps=4\n"
+            "exec: r2=42\n",
+        )
+
     def test_fakeos_boot_kernel_pattern_and_error_catch(self) -> None:
         main = (
             "import vas\n"

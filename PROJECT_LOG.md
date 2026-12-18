@@ -580,3 +580,23 @@ semantics or diagnostics change; the compiler catalog stays at 143 codes.
   LazyVim comment highlighting, §8.3 documentation and tests), with the former
   §8/§9 renumbered to §9/§10 in both languages. `tools/check-docs.py` keeps the
   heading sequences of the two documentation trees symmetric.
+
+## Phase 8 — v0.2.4-PreRelease2: `vas::runvasfile` convenience API
+
+* `libraries/VirtualASM/src/mod.lk` (the public `vas` package module) now
+  imports `std::io` and exports `runvasfile(path: Str) -> StepResult`, a
+  concatenation-style shorthand for "run vas file":
+  `return exec(io::read_file(path))`. No new `_vas_*` builtins, no language,
+  checker, codegen, VM or diagnostic changes; the catalog stays at 143 codes.
+  `runvasfile` returns the same `StepResult` as `exec`; assembly errors point at
+  the `.vas` file's lines, and a missing/unreadable path raises catchable
+  `R0012` "File operation failed" from `std::io` before assembly.
+* Bilingual docs updated symmetrically (`docs/{en,zh}/vas/api.md`, `index.md`,
+  `primer.md`, `errors.md`, `fakeos.md`; `lmm.md`; `faq.md`; §7.4 and new §8.4
+  of `version/v0.2.4.md`), plus `VASM_SPEC.md`, the packed
+  `libraries/VirtualASM/README.md` and `docs/ASM-PRIMER.md`. The package module
+  still does not import itself.
+* `tests/integration/test_v024_virtualasm.py` gains
+  `test_runvasfile_assembles_and_runs_a_vas_file` (writes `boot.vas`, compares
+  `runvasfile` with `exec(io::read_file(...))`), an `export fn runvasfile(`
+  marker, an `import std::io` check and a packed-README assertion.
