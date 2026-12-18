@@ -631,6 +631,20 @@ class StructLit(Expr):
 
 
 @dataclass
+class LambdaExpr(Expr):
+    """An anonymous ``fn(params) -> Ret { body }`` expression.
+
+    The checker annotates ``name`` (synthetic lifted function), ``captured``
+    (ordered outer locals captured by value), ``param_types`` and ``ret_type``.
+    """
+
+    params: list[Param]
+    ret: TypeExpr | None
+    body: Block
+    span: Span
+
+
+@dataclass
 class Call(Expr):
     callee: Expr
     args: list[Expr]

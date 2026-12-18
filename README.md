@@ -128,6 +128,9 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 * **Lazy initialization**: `lazy fn` / `let` / `mut` / `import`, module-level
   `let`/`mut` globals, and a VM one-shot state machine with thread-safe
   first-access semantics and E0801 cycle detection.
+* **First-class functions (0.2.4)**: anonymous `fn(x: Int) -> Int { x + 1 }`
+  lambdas with by-value captures (closures), and explicitly instantiated generic
+  function values `id::<Int>` (turbofish); no new keyword or builtin.
 * **Everything is an expression**: blocks, `if`, `match`, loops have values;
   the last expression of a function is its result.
 * **Pattern matching**: literals, inclusive ranges, bindings, guards, wildcard,

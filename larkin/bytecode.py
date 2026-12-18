@@ -119,6 +119,7 @@ OP_STORE_PTR = 77
 OP_ADDR_FIELD = 78
 OP_TYPE_IS = 79
 OP_SAFE_CAST = 80
+OP_MAKE_CLOSURE = 81
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -202,6 +203,7 @@ OPCODE_NAMES: dict[int, str] = {
     OP_ADDR_FIELD: "ADDR_FIELD",
     OP_TYPE_IS: "TYPE_IS",
     OP_SAFE_CAST: "SAFE_CAST",
+    OP_MAKE_CLOSURE: "MAKE_CLOSURE",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -297,6 +299,7 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_ADDR_FIELD: ("u",),
     OP_TYPE_IS: ("type",),
     OP_SAFE_CAST: ("type",),
+    OP_MAKE_CLOSURE: ("call", "u"),
 }
 
 CAST_INT_TO_FLOAT = 0

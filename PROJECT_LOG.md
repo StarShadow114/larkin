@@ -624,3 +624,35 @@ checker, codegen, VM, bytecode ISA or diagnostic-code changes.
 * Tests: `tests/unit/test_project.py` `TaskSectionTests`,
   `tests/integration/test_cli_commands.py` `TaskCommandTests`, and
   `tests/integration/test_debugger.py::test_debug_color_always_and_never`.
+
+## Phase 10 — 0.2.4 (formal release path): lambdas, closures and generic function values
+
+Batch B of the 0.2.4 extension plan.
+
+* `larkin/ast.py`: `LambdaExpr`; `larkin/parser.py`: `_parse_lambda` (expression
+  position `fn`), `_parse_turbofish_args` and the `::<...>` branch in
+  `_parse_ident_primary`; `_parse_postfix` now moves `Var.type_args` onto
+  `Call` so `id::<Int>(x)` also works. `::<` is not a lexer token.
+* `larkin/checker.py`: `_check_lambda` records an ordered capture list,
+  synthetic `module::__lambdaN` name, param/return types and an isolated
+  function context; `_lambda_free_names` walks the body (blocks, let/destructure,
+  for, match arms and nested lambdas) to find outer locals; `_generic_fn_value`
+  resolves `f::<Int>` to `module::f$Int` via `_finalize_mono`. Uninstantiated
+  generic values still report E3027.
+* `larkin/codegen.py`: `_gen_LambdaExpr` lifts the body into a synthetic
+  function (captures as leading parameters) and emits `MAKE_CLOSURE`;
+  `link` already clones templates for `fn` constants, so `f::<Int>` is
+  monomorphised without new call sites in codegen.
+* `larkin/bytecode.py`: `OP_MAKE_CLOSURE = 81` (`"call", "u"` operands), ISA now
+  82 opcodes. `larkin/vm.py`: `ClosureVal`, `_make_closure`, `_call_value`
+  prepending captures, and `_display` for `<closure ...>`.
+* `larkin/fmt.py`: turbofish state keeps `::<Int>` compact and the `>` tail
+  tight to a following call; no new token kind, so the token-preserving
+  formatter contract is unchanged.
+* Bilingual docs: `language-reference.md` §24, `type-system.md` §8,
+  `generics.md` feature tables, `faq.md` §5 limitations/implemented lists,
+  `brackets.md` rules of thumb, `version/v0.2.4.md` §8.6, README feature
+  overview; `tools/check-docs.py` passes (54 files, symmetric headings).
+* Tests: `tests/unit/test_syntax_024_lambda.py` (10), opcode-count assertion in
+  `tests/unit/test_vm.py` updated to 82, two CLI end-to-end cases in
+  `tests/integration/test_language_features.py`.

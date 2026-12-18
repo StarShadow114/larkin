@@ -93,6 +93,7 @@ from .bytecode import (
     OP_LOAD_PTR,
     OP_LT,
     OP_MAKE_ARRAY,
+    OP_MAKE_CLOSURE,
     OP_MAKE_ENUM,
     OP_MAKE_RANGE,
     OP_MAKE_STRUCT,
@@ -179,6 +180,18 @@ class EnumVal:
     type_name: str
     tag: int
     payload: list[Any]
+
+
+@dataclass
+class ClosureVal:
+    """A first-class function value with captured variables.
+
+    ``captured`` is prepended to the call arguments by ``CALL_VALUE`` so the
+    lifted lambda's synthetic function sees its captures as leading locals.
+    """
+
+    name: str
+    captured: list[Any]
 
 
 @dataclass
@@ -413,6 +426,8 @@ def _display(value: Any, nested: bool = False) -> str:
         return f"<iterator {value.kind}>"
     if kind is FnVal:
         return f"<fn {value.name}>"
+    if kind is ClosureVal:
+        return f"<closure {value.name}>"
     if kind is PyVal:
         return f"<python {value.label}: {value.value!r}>"
     return str(value)
@@ -1461,26 +1476,36 @@ class VM:
             )
         self._push_frame(call_stack, function, args)
 
+    def _make_closure(self, frame: _Frame, name: str, count: int) -> None:
+        """Build a FnVal/ClosureVal from ``count`` captured values on the stack."""
+        captured = self._pop_n(frame, count)
+        frame.stack.append(FnVal(name) if count == 0 else ClosureVal(name, captured))
+
     def _call_value(self, call_stack: list[_Frame], argc: int) -> None:
         frame = call_stack[-1]
         args = self._pop_n(frame, argc)
         callee = self._pop(frame)
-        if not isinstance(callee, FnVal):
+        if isinstance(callee, ClosureVal):
+            args = list(callee.captured) + args
+            name = callee.name
+        elif isinstance(callee, FnVal):
+            name = callee.name
+        else:
             raise _data_type_error("call", callee)
-        builtin = self._builtins.get(callee.name)
+        builtin = self._builtins.get(name)
         if builtin is not None:
             self._check_builtin_arity(callee.name, len(args))
             frame.stack.append(builtin(args))
             return
-        function = self.functions.get(callee.name)
+        function = self.functions.get(name)
         if function is None:
             raise BytecodeError(
                 f"function {frame.function.name!r}: call to unknown function "
-                f"{callee.name!r}"
+                f"{name!r}"
             )
         if function.params != len(args):
             raise BytecodeError(
-                f"function {frame.function.name!r}: {callee.name!r} takes "
+                f"function {frame.function.name!r}: {name!r} takes "
                 f"{function.params} argument(s), got {len(args)}"
             )
         self._push_frame(call_stack, function, args)
@@ -1729,6 +1754,8 @@ class VM:
                     self._call_named(call_stack, instruction[1], instruction[2])
                 elif op == OP_CALL_VALUE:
                     self._call_value(call_stack, instruction[1])
+                elif op == OP_MAKE_CLOSURE:
+                    self._make_closure(frame, instruction[1], instruction[2])
                 elif op == OP_RETURN:
                     value = self._pop(frame)
                     call_stack.pop()

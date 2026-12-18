@@ -502,7 +502,7 @@ fn main() -> Void {
 }
 ```
 
-Named functions can be used as values; there are no lambdas or closures.
+Named functions can be used as values, and anonymous functions can capture local state (section 24).
 
 ## 5. `let` bindings
 
@@ -934,9 +934,8 @@ report **E3027**:
 * borrow checking, lifetimes, ownership annotations — **E4xxx is reserved for a
   future borrow checker and is not implemented**. Managed pointers (`&x`, `*p`,
   `&T`) exist since v0.2, but there is no borrow checker or lifetime system;
-* lambdas, closures and anonymous functions;
-* trait bounds (`[T: Show]`) and `where` clauses, and using a generic function
-  as a value (**E3027**);
+* trait bounds (`[T: Show]`) and `where` clauses, and *uninstantiated* generic
+  function values (`let g = f`; **E3027**) — `f::<Int>` is supported (section 24);
 * dynamic trait objects (`dyn Trait`), trait objects in general (**E3020** for a
   trait used as a type);
 * method or function overloading by argument type;
@@ -946,8 +945,8 @@ report **E3027**:
 * modules declared inside functions (a file *is* a module).
 
 `try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros,
-`std::thread`, and the v0.2.4 pre-release additions (static class calls, teams,
-`together`/`share`) are implemented and are **not** on this list. See
+`std::thread`, and the v0.2.4 additions (static class calls, teams,
+`together`/`share`, anonymous functions and turbofish generic values) are implemented and are **not** on this list. See
 [faq.md](faq.md) for the current, authoritative limitations table.
 
 
@@ -1666,3 +1665,67 @@ fn main() -> Void {
     println(str(one))
 }
 ```
+
+## 24. Anonymous functions and generic function values
+
+### 24.1 Syntax
+
+In expression position, `fn` starts an **anonymous function** (lambda):
+
+```larkin
+fn(x: Int) -> Int { x + 1 }
+fn(x) { x * 2 }            // parameter/return types inferred from a fn type
+fn() -> Void { println("hi") }
+```
+
+The general form is `fn(params) -> Ret { body }`; `-> Ret` may be omitted, and
+parameter types may be omitted when the expected type is a function type such as
+`let f: fn(Int) -> Int = fn(x) { x + 1 }`. Otherwise the return type defaults to
+`Void`, and an omitted parameter type is an error. This does not clash with the
+function *type* syntax `fn(Int) -> Int`: type expressions are parsed only where a
+type is expected (section 4). The body is an ordinary expression-oriented block,
+so its last expression is the result, and `return` exits the lambda only.
+
+### 24.2 Captures and lifting
+
+A lambda may reference locals of the enclosing function. Free locals are
+**captured by value** when the closure value is created — later mutation of the
+outer binding does not change the captured value:
+
+```larkin
+fn make_adder(n: Int) -> fn(Int) -> Int {
+    let inner = fn(x: Int) -> Int { x + n }
+    inner
+}
+```
+
+The checker records an ordered capture list and a synthetic lifted name
+`module::__lambdaN`; codegen emits a matching lifted function whose leading
+parameters are the captures, plus a `MAKE_CLOSURE` opcode that bundles the
+lifted name with the captured values. With no captures the value is an ordinary
+`FnVal`. Globals, builtins and named functions are resolved inside the lifted
+function and are not captured. Nesting works: a nested lambda's free names become
+captures of the enclosing lambda, so the lifted functions chain correctly.
+
+### 24.3 Explicitly instantiated generic function values
+
+A generic function is not a first-class value by itself (`let g = f` is
+**E3027**). Give explicit type arguments with the turbofish `::<...>`:
+
+```larkin
+fn id[T](x: T) -> T { x }
+
+fn main() -> Void {
+    let f = id::<Int>          // fn(Int) -> Int
+    println(str(f(42)))
+    println(str(id::<Int>(9)))  // also valid as a call
+}
+```
+
+`f::<Int>` names the monomorphised `module::id$Int` function; the linker clones
+the template on demand because `fn` constants count as monomorphisation call
+sites. Type arguments must be concrete and match the number of type parameters
+(**E3016**, **E3013**). The `::<...>` form deliberately avoids the `[` ambiguity
+documented in [brackets.md](brackets.md): `f[Int]` remains an index expression,
+while `f[Int](x)` is the existing explicit generic *call* syntax. The formatter
+keeps `::<Int>` compact and `::<` is not a new token or keyword.

@@ -20,6 +20,7 @@ Design notes
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
@@ -691,6 +692,7 @@ class Checker:
         self.decl_sigs: dict[int, FnSig] = {}
         self.deprecated: dict[str, str | None] = {}
         self.used_functions: set[str] = set()
+        self._lambda_counter: int = 0
 
         # body-checking state
         self.scopes: list[dict[str, _Local]] = []
@@ -2683,6 +2685,8 @@ class Checker:
             return self._annotate(node, self._nil_type(node, expected))
         if isinstance(node, ast.Var):
             return self._check_var(node)
+        if isinstance(node, ast.LambdaExpr):
+            return self._check_lambda(node, expected)
         if isinstance(node, ast.Path):
             return self._check_path_value(node, expected)
         if isinstance(node, ast.ArrayLit):
@@ -2880,10 +2884,7 @@ class Checker:
             node.binding_kind = "fn"
             node.fn_name = qualified
             if signature.type_params:
-                self.bag.add(
-                    "E3027", node.span, feature="generic function value"
-                )
-                return self._annotate(node, ErrorType())
+                return self._generic_fn_value(node, signature, qualified)
             self._warn_deprecated(qualified, node.span)
             return self._annotate(
                 node, FnType(tuple(signature.params), signature.ret)
@@ -2910,6 +2911,222 @@ class Checker:
         self.bag.add("E2001", node.span, name=node.name)
         return self._annotate(node, ErrorType())
 
+    def _generic_fn_value(self, node: ast.Expr, signature: FnSig,
+                          qualified: str) -> Type:
+        """An explicitly instantiated generic function used as a value.
+
+        ``id[Int]`` resolves to the monomorphised ``mod::id$Int`` function;
+        the linker clones the template on demand (``fn`` constants count as
+        call sites).  Without type arguments a generic function is still not a
+        first-class value (E3027).
+        """
+        explicit = getattr(node, "type_args", None)
+        if not explicit:
+            self.bag.add("E3027", node.span, feature="generic function value")
+            return self._annotate(node, ErrorType())
+        resolved = [
+            self._resolve_type(argument, self.type_params)
+            for argument in explicit
+        ]
+        type_params = tuple(signature.type_params)
+        if len(resolved) != len(type_params):
+            self.bag.add(
+                "E3016", node.span, n=len(type_params), found=len(resolved)
+            )
+            return self._annotate(node, ErrorType())
+        mapping = dict(zip(type_params, resolved))
+        _mono_args, mono_key = self._finalize_mono(
+            type_params, mapping, qualified, node
+        )
+        if mono_key is None:
+            return self._annotate(node, ErrorType())
+        node.binding_kind = "fn"
+        node.fn_name = mono_key
+        self._warn_deprecated(qualified, node.span)
+        return self._annotate(
+            node,
+            FnType(
+                tuple(substitute(parameter, mapping)
+                      for parameter in signature.params),
+                substitute(signature.ret, mapping),
+            ),
+        )
+
+    # -- anonymous functions -------------------------------------------
+    @staticmethod
+    def _pattern_bindings(pattern: ast.Node | None) -> list[str]:
+        """Names bound by a destructuring/match pattern."""
+        names: list[str] = []
+        def walk(node: ast.Node | None) -> None:
+            if node is None:
+                return
+            if isinstance(node, ast.BindingPat):
+                names.append(node.name)
+                return
+            if isinstance(node, ast.EnumPat):
+                for item in node.payload:
+                    walk(item)
+                return
+            if isinstance(node, ast.TuplePat):
+                for item in node.items:
+                    walk(item)
+                return
+            if isinstance(node, ast.StructPat):
+                for field in node.fields:
+                    walk(field.pattern)
+                return
+            if isinstance(node, ast.StructPatField):
+                walk(node.pattern)
+        walk(pattern)
+        return names
+
+    def _lambda_free_names(self, body: ast.Block,
+                           params: list[ast.Param]) -> list[str]:
+        """Ordered outer locals referenced by a lambda body (capture list)."""
+        out: list[str] = []
+        seen: set[str] = set()
+
+        def record(name: str, scopes: list[set[str]]) -> None:
+            if any(name in scope for scope in scopes) or name in seen:
+                return
+            if self._find_local(name) is None:
+                return
+            seen.add(name)
+            out.append(name)
+
+        def scan(node: Any, scopes: list[set[str]]) -> None:
+            if isinstance(node, ast.Var):
+                record(node.name, scopes)
+                return
+            if isinstance(node, ast.LambdaExpr):
+                # A nested lambda's free names become captures of this one.
+                scan(node.body, scopes + [{p.name for p in node.params}])
+                return
+            if isinstance(node, ast.Block):
+                inner = scopes + [set()]
+                for item in node.items:
+                    if isinstance(item, ast.LetStmt):
+                        if item.init is not None:
+                            scan(item.init, inner)
+                        inner[-1].add(item.name)
+                    elif isinstance(item, ast.DestructureStmt):
+                        if item.init is not None:
+                            scan(item.init, inner)
+                        for name in self._pattern_bindings(item.pattern):
+                            inner[-1].add(name)
+                    else:
+                        scan(item, inner)
+                return
+            if isinstance(node, ast.ForExpr):
+                scan(node.iterable, scopes)
+                bound = {node.name} | set(self._pattern_bindings(node.pattern))
+                scan(node.body, scopes + [bound])
+                return
+            if isinstance(node, ast.MatchArm):
+                inner = scopes + [set(self._pattern_bindings(node.pattern))]
+                if node.guard is not None:
+                    scan(node.guard, inner)
+                scan(node.body, inner)
+                return
+            if isinstance(node, ast.Node):
+                for field in dataclasses.fields(node):
+                    if field.name == "span":
+                        continue
+                    scan(getattr(node, field.name), scopes)
+                return
+            if isinstance(node, (list, tuple)):
+                for item in node:
+                    scan(item, scopes)
+
+        scan(body, [{param.name for param in params}])
+        return out
+
+    def _check_lambda(self, node: ast.LambdaExpr,
+                      expected: Type | None = None) -> Type:
+        """Check an anonymous ``fn(...) { ... }`` and lift it to a function.
+
+        The checker records the synthetic function name and the ordered capture
+        list on the node; codegen emits a matching ``MAKE_CLOSURE`` and a
+        lifted function whose parameters are captures followed by the declared
+        ones.
+        """
+        param_types: list[Type] = [
+            self._resolve_type(param.type, self.type_params)
+            if param.type is not None else ErrorType()
+            for param in node.params
+        ]
+        ret: Type | None = (
+            self._resolve_type(node.ret, self.type_params)
+            if node.ret is not None else None
+        )
+        if isinstance(expected, FnType):
+            if ret is None:
+                ret = expected.ret
+            for index, param in enumerate(node.params):
+                if param.type is None and index < len(expected.params):
+                    param_types[index] = expected.params[index]
+        ret = ret or VOID
+        fn_type = FnType(tuple(param_types), ret)
+        captured = self._lambda_free_names(node.body, node.params)
+        capture_types = [
+            (name, self._find_local(name)) for name in captured
+        ]
+        # The outer binding is read (by value) when the closure is built; mark
+        # it used so `_emit_local_warnings` does not report a false positive.
+        for _name, outer in capture_types:
+            if outer is not None:
+                outer.used = True
+        self._lambda_counter += 1
+        name = f"{self.module_path}::__lambda{self._lambda_counter}"
+        node.name = name
+        node.captured = captured
+        node.param_types = tuple(param_types)
+        node.ret_type = ret
+        node.fn_type = fn_type
+
+        saved = (
+            self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
+            self.defer_depth, self.local_log, self.team_context,
+        )
+        self.fn_ctx = _FnContext(ret=ret, receiver=None, is_method=False)
+        self.team_context = None
+        self.type_params = dict(self.type_params)
+        self.loop_depth = 0
+        self.defer_depth = 0
+        self.local_log = []
+        self.scopes = [{}]
+        for cap_name, outer in capture_types:
+            cap_type = outer.type if outer is not None else ErrorType()
+            self._declare_local(cap_name, cap_type, node.span, "param",
+                                mutable=False, warn_shadow=False)
+        seen: set[str] = set()
+        for index, param in enumerate(node.params):
+            if param.name in seen:
+                continue
+            seen.add(param.name)
+            self._declare_local(param.name, param_types[index], param.span,
+                                "param", mutable=False, warn_shadow=False)
+        try:
+            body_type, diverged = self._check_block(node.body, expected=ret)
+            if not diverged:
+                if ret == VOID:
+                    if not isinstance(body_type, ErrorType) and body_type != VOID:
+                        self.bag.add("E3015", node.body.span,
+                                     expected="Void", found=type_to_str(body_type))
+                elif not isinstance(body_type, ErrorType):
+                    if body_type == VOID:
+                        self.bag.add("E3026", node.body.span,
+                                     expected=type_to_str(ret))
+                    elif not self._is_assignable(ret, body_type):
+                        self.bag.add("E3015", node.body.span,
+                                     expected=type_to_str(ret),
+                                     found=type_to_str(body_type))
+            self._emit_local_warnings()
+        finally:
+            (self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
+             self.defer_depth, self.local_log, self.team_context) = saved
+        return self._annotate(node, fn_type)
+
     def _check_path_value(
         self, node: ast.Path, expected: Type | None = None
     ) -> Type:
@@ -2921,10 +3138,7 @@ class Checker:
             node.binding_kind = "fn"
             node.fn_name = qualified
             if signature.type_params:
-                self.bag.add(
-                    "E3027", node.span, feature="generic function value"
-                )
-                return self._annotate(node, ErrorType())
+                return self._generic_fn_value(node, signature, qualified)
             self._warn_deprecated(qualified, node.span)
             return self._annotate(
                 node, FnType(tuple(signature.params), signature.ret)

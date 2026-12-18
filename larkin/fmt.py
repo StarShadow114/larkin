@@ -277,10 +277,14 @@ def _tokens_would_merge(previous_text: str, current_text: str) -> bool:
 
 
 def _separator(
-    previous: _Event | None, token: Token, previous_was_prefix: bool
+    previous: _Event | None, token: Token, previous_was_prefix: bool,
+    turbofish: bool = False,
 ) -> str:
     """Whitespace between ``previous`` and ``token`` on the same line."""
     if previous is None:
+        return ""
+    if turbofish:
+        # `name::<T, U>` is one syntactic unit, not comparisons.
         return ""
     if previous.kind == "comment":
         return " "
@@ -388,6 +392,8 @@ def _render(events: list[_Event], source: str, options: FormatOptions) -> str:
     stack: list[_Bracket] = []
     previous: _Event | None = None
     previous_was_prefix = False
+    turbofish_active = False
+    turbofish_tail = False
     for event in events:
         breaks = (
             _count_newlines(source[previous.end:event.start])
@@ -440,7 +446,17 @@ def _render(events: list[_Event], source: str, options: FormatOptions) -> str:
                 _maybe_blank_before_top_level(writer)
             writer.append(" " * (unit * (brace_depth + bracket_depth)))
         else:
-            writer.append(_separator(previous, token, previous_was_prefix))
+            prev_token = previous.token if previous is not None else None
+            if (token.kind == "<" and prev_token is not None
+                    and prev_token.kind == "::"):
+                turbofish_active = True
+            writer.append(_separator(previous, token, previous_was_prefix,
+                                     turbofish_active or turbofish_tail))
+            if turbofish_active and token.kind == ">":
+                turbofish_active = False
+                turbofish_tail = True
+            else:
+                turbofish_tail = False
         if (
             token.kind == "]"
             and closing is not None

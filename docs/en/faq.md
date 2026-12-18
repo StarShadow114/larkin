@@ -74,10 +74,8 @@ these work:
 |---|---|
 | borrow checker / lifetimes / ownership | **not implemented**; `E4xxx` reserved |
 | raw pointers / manual memory management | not implemented; managed `&x` / `*p` pointers only |
-| lambdas, closures, anonymous functions | not implemented; `E3027` |
 | dynamic traits / trait objects (`dyn Trait`) | not implemented; static dispatch only; `E3020` |
 | trait bounds (`[T: Show]`) and `where` clauses | not implemented; `E3027` |
-| generic function values | not implemented; `E3027` |
 | string interpolation | not implemented |
 | `async`/`await` | not implemented |
 | method/function overloading by type | not implemented |
@@ -101,6 +99,7 @@ The following are **implemented** and must not be listed as limitations:
   `guard`, `defer`, runtime type tests `is`/`is not`/`not is`, safe casts `as?`,
   tuple/struct destructuring, tuple field access `.N`, and `finally` running on
   early exits.
+* **v0.2.4** — anonymous functions `fn(x: Int) -> Int { ... }` with by-value captures (closures), and explicitly instantiated generic function values `id::<Int>` (turbofish); `::` and `<`/`>` remain ordinary tokens, so no new keyword was added.
 * **v0.2.4-Snapshot1** (pre-release snapshot) — LSP project awareness: directory
   scanning of project and bundled standard-library modules instead of a
   temporary project copy, cross-file diagnostics published per file, and

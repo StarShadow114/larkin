@@ -229,9 +229,10 @@ fn main() -> Void {
 Function values are compared by identity, not structurally. Parameters are
 **contravariant** and return types are **covariant**: a function that accepts
 `Any` (such as the builtin `str`) can be passed where `fn(Int) -> Str` is
-expected. Functions must still agree on arity. There are no lambdas or closures,
-so every function value must name an existing function; capturing local state is
-not possible (**E3027**).
+expected. Functions must still agree on arity. A function value either names an existing
+function or is an anonymous function (`fn(x: Int) -> Int { x + 1 }`) that captures
+local state by value; an uninstantiated generic function value is still **E3027**,
+while `f::<Int>` explicitly instantiates one.
 
 ## 9. Mutability and the type system
 

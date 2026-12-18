@@ -244,4 +244,5 @@ rebuilt from the new template at link time.
 | method type arguments (`value.map[Str](...)`) | yes |
 | trait bounds / `where` | no — **E3027** |
 | `impl Trait`, `dyn Trait` | no — **E3027** / **E3020** |
-| lambdas or closures as generic values | no — **E3027** |
+| generic function values `f::<Int>` (turbofish) | yes |
+| uninstantiated generic function values (`let g = f`) | no — **E3027** |
