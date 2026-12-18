@@ -5,13 +5,15 @@
 " Install:    copy to ~/.config/nvim/syntax/larkin.vim (or use the
 "             editors/lazyvim plugin directory on 'runtimepath').
 "
-" Covers v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4 pre-release: keywords (including
-" and/or/not, do/until, guard, defer, is, team/together/share), the `as?` safe
+" Covers v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4: keywords (including
+" and/or/not, do/until, guard, defer, is, team/together/share, move), the `as?` safe
 " cast, `is not` / `not is` type tests,
 " type keywords, @attributes, # directives and #![inner attributes], shebang
 " lines, strings/chars with escapes, decimal, long (123L), hex and binary
 " numbers, comments, operators, functions, user types, stdlib modules, builtins,
-" error kinds (E/W/R) and CustomError.  `repeat` is intentionally NOT a keyword
+" error kinds (E/W/R) and CustomError, plus the 0.2.4 formal-release syntax
+" (`fn(...) { ... }` lambdas, `::<T>` turbofish and `&mut` borrows).
+" `repeat` is intentionally NOT a keyword
 " (it remains an ordinary function name).
 
 if exists("b:current_syntax")
@@ -57,7 +59,7 @@ syn match   larkinNumber  /\<0[bB][01_]\+\%(L\)\?\>/
 syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 
 " ---------------------------------------------------------------------------
-" Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4 pre-release)
+" Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4)
 " ---------------------------------------------------------------------------
 syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share move
 
@@ -107,6 +109,15 @@ syn match   larkinOperator  /[+\-*%=<>!&|^~?:.]/
 " pattern matches `as?` only and never plain `as`.
 syn match   larkinCast      /\<as[?]/
 
+" 0.2.4 formal-release syntax.  These are defined after the generic operator
+" rules so they win at the same start position (Vim uses the last match).
+" Anonymous functions: `fn(x: Int) -> Int { ... }` in expression position.
+syn match   larkinLambda    /\<fn\ze\s*(/
+" Explicit generic function values: `id::<Int>` / `id::<Int, Str>`.
+syn match   larkinTurbofish /::<[^>]*>/ contains=larkinTypeKeyword,larkinType,larkinNumber
+" Mutable borrow operator `&mut x` (the shared `&x` stays a plain operator).
+syn match   larkinBorrow    /&mut\>/
+
 " ---------------------------------------------------------------------------
 " Highlight links
 " ---------------------------------------------------------------------------
@@ -141,5 +152,9 @@ hi def link larkinTeam         Structure
 hi def link larkinTogether     Keyword
 hi def link larkinShare        Statement
 hi def link larkinCast         Operator
+hi def link larkinMove        Statement
+hi def link larkinLambda      Keyword
+hi def link larkinTurbofish   Operator
+hi def link larkinBorrow      Operator
 
 let b:current_syntax = "larkin"

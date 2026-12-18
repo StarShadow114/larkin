@@ -35,6 +35,7 @@
   "export" "as" "from" "true" "false" "nil" "lazy" "try" "except"
   "finally" "raise" "with" "class" "newtype" "type" "super" "believe"
   "and" "or" "not" "do" "until" "guard" "defer" "is"
+  "team" "together" "share" "move"
 ] @keyword
 
 ; ---------------------------------------------------------------------------
@@ -53,6 +54,17 @@
 (inner_attribute) @attribute
 (directive) @preproc
 (shebang) @comment
+
+; 0.2.4 formal-release syntax.  Node names describe the grammar we expect;
+; unknown nodes are ignored by nvim-treesitter, so these entries are inert until
+; a matching `larkin` grammar is installed.
+(lambda_expression "fn" @keyword)
+(closure_expression "fn" @keyword)
+(move_expression "move" @keyword)
+(borrow_expression operator: _ @operator)
+(turbofish "::" @operator "<" @punctuation.bracket ">" @punctuation.bracket)
+(type_arguments (type_identifier) @type)
+(generic_function_value name: (identifier) @function)
 
 ; ---------------------------------------------------------------------------
 ; Functions and calls

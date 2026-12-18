@@ -1,4 +1,4 @@
--- Larkin language support for LazyVim (v0.2.4-PreRelease2).
+-- Larkin language support for LazyVim (v0.2.4, fix1 editor update).
 --
 -- Copy this file to ~/.config/nvim/lua/plugins/larkin.lua (see
 -- editors/lazyvim/README.md).  It registers the `larkin` server with

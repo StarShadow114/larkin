@@ -190,7 +190,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(response["id"], 1)
         capabilities = response["result"]["capabilities"]
         self.assertEqual(capabilities["textDocumentSync"]["change"], 2)
-        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":"])
+        self.assertEqual(capabilities["completionProvider"]["triggerCharacters"], [".", ":", "<"])
         self.assertTrue(capabilities["hoverProvider"])
         self.assertTrue(capabilities["definitionProvider"])
         self.assertTrue(capabilities["documentSymbolProvider"])

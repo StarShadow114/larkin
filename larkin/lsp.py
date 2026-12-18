@@ -318,8 +318,8 @@ _KEYWORDS = (
     "else", "enum", "except", "export", "false", "finally", "fn", "for",
     "from", "guard", "if", "impl", "import", "in", "is", "lazy", "let",
     "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
-    "return", "share", "struct", "super", "team", "together", "trait", "true",
-    "try", "type", "until", "while", "with",
+    "move", "return", "share", "struct", "super", "team", "together", "trait",
+    "true", "try", "type", "until", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
 _BUILTINS = (
@@ -362,7 +362,7 @@ _KEYWORD_HELP: dict[str, str] = {
     "export": "Expose a declaration to importing modules.",
     "false": "Boolean literal `false`.",
     "finally": "Cleanup block that always runs after a `try` (including on `return`, `break` and `continue`).",
-    "fn": "Declares a function: `fn name(args) -> Ret { ... }`.",
+    "fn": "Declares a function: `fn name(args) -> Ret { ... }`. In expression position `fn(x: Int) -> Int { ... }` is an anonymous function (lambda) capturing free locals by value; `fn(Int) -> Int` is a function type.",
     "for": "Iterate over an array, string or range: `for x in xs { ... }`; `for (a, b) in pairs` destructures tuples.",
     "from": "Import names from a module: `from a::b import x`.",
     "guard": "Guard statement: `guard cond else { ... }` exits the enclosing scope when the condition is false; the `else` block must leave the scope (`return`, `raise`, `break` or `continue`, or an `if`/`match` whose branches all exit).",
@@ -375,7 +375,8 @@ _KEYWORD_HELP: dict[str, str] = {
     "let": "Declare an immutable local (or module-level) binding; `let (a, b) = pair` and `let Point { x, y } = p` destructure (`let mut` makes the bindings mutable).",
     "loop": "Infinite loop: `loop { ... }`.",
     "match": "Pattern-match an expression: `match value { pat => expr }`.",
-    "mut": "Declare a mutable binding, e.g. `let mut x = 0`.",
+    "move": "Transfer ownership of a local binding: `let y = move x`. Ownership is a static rule; the original name cannot be read, written, borrowed or moved again until a new `let` rebinds it (E4006).",
+    "mut": "Declare a mutable binding, e.g. `let mut x = 0`. `&mut x` borrows it mutably (exclusive access until the enclosing block ends).",
     "newtype": "Declare a distinct nominal type: `newtype Meters = Float`.",
     "nil": "The optional-value nil literal.",
     "not": "Logical negation, same as `!`; also used in the `is not` / `not is` type tests.",
@@ -921,7 +922,9 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
     items: list[dict[str, Any]] = []
     add = items.append
     for keyword in _KEYWORDS:
-        add({"label": keyword, "kind": _KIND["keyword"], "detail": "keyword"})
+        add({"label": keyword, "kind": _KIND["keyword"], "detail": "keyword",
+             "documentation": {"kind": "markdown",
+                               "value": _KEYWORD_HELP.get(keyword, "")}})
     for type_keyword in _TYPE_KEYWORDS:
         add({"label": type_keyword, "kind": _KIND["type"], "detail": "type"})
     for builtin in _BUILTINS:
@@ -948,6 +951,41 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
             if isinstance(name, str) and name and name not in ("self", "_") and node_kind in (
                     "LetStmt", "ForExpr", "Param", "BindingPat", "WithBinding"):
                 add({"label": name, "kind": _KIND["variable"], "detail": "local"})
+    return _dedupe_by_label(items)
+
+
+def _turbofish_completion_items(source: str, path: Path | None,
+                                prefix: str) -> list[dict[str, Any]]:
+    """Completion inside ``name::<T, U>`` (explicit generic function values).
+
+    ``::<`` is not a token of its own: the lexer emits ``::`` and ``<``.  A
+    turbofish is therefore recognised from the line prefix, and offers the
+    built-in type keywords plus every type declared in the current buffer.
+    """
+    if not re.search(r"::<\s*[A-Za-z_0-9:,\s]*$", prefix):
+        return []
+    items: list[dict[str, Any]] = []
+    for name in _TYPE_KEYWORDS:
+        items.append({
+            "label": name, "kind": _KIND["type"], "detail": "type",
+            "documentation": {"kind": "markdown",
+                              "value": _TYPE_HELP.get(name, "")},
+        })
+    module, _context, _bag = _parse_buffer(source, path)
+    if module is not None:
+        type_decls = (
+            "StructDecl", "EnumDecl", "ClassDecl", "TraitDecl",
+            "TypeAliasDecl", "NewtypeDecl", "TeamDecl",
+        )
+        for decl in getattr(module, "decls", []) or []:
+            if type(decl).__name__ not in type_decls:
+                continue
+            name = _decl_name(decl)
+            if name:
+                items.append({
+                    "label": name, "kind": _decl_kind(decl),
+                    "detail": _decl_detail(decl),
+                })
     return _dedupe_by_label(items)
 
 
@@ -1091,6 +1129,9 @@ def completion_items(source: str, path: Path | None = None,
     except Exception:  # pragma: no cover - defensive
         offset = 0
     prefix = source[source.rfind("\n", 0, offset) + 1:offset]
+    turbofish = _turbofish_completion_items(source, path, prefix)
+    if turbofish:
+        return turbofish
     if re.search(r"(?:\.|::)\s*[A-Za-z_0-9]*$", prefix):
         return _member_completion_items(source, path, prefix, workspace_root)
     return _symbol_completion_items(source, path)
@@ -1822,7 +1863,7 @@ def folding_ranges(source: str, path: Path | None) -> list[dict[str, Any]]:
 def _server_capabilities() -> dict[str, Any]:
     return {
         "textDocumentSync": {"openClose": True, "change": 2, "save": {"includeText": True}},
-        "completionProvider": {"triggerCharacters": [".", ":"], "resolveProvider": False},
+        "completionProvider": {"triggerCharacters": [".", ":", "<"], "resolveProvider": False},
         "hoverProvider": True,
         "definitionProvider": True,
         "documentSymbolProvider": True,

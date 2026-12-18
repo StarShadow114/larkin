@@ -717,3 +717,30 @@ batches A/B/C.
   Verification: 932 unit + 194 integration tests, `ci/check-messages.py`
   (149 codes), `tools/check-docs.py` (54 files, symmetric), and
   `fmt --check examples benchmarks`.
+
+## Phase 13 — v0.2.4-fix1: editor completion and highlighting
+
+Post-release editor maintenance; the version string stays `0.2.4` (no cache
+invalidation, no new diagnostic code, no compiler/VM change).
+
+* `larkin/lsp.py`: `move` keyword + `_KEYWORD_HELP` entries (`move`, updated
+  `fn` and `mut`); keyword completion items now carry `documentation`;
+  `_turbofish_completion_items` offers `_TYPE_KEYWORDS` and buffer-declared
+  types inside `::<...>`; `<` added to `completionProvider.triggerCharacters`.
+* `editors/lazyvim/syntax/larkin.vim`: `larkinLambda`, `larkinTurbofish`,
+  `larkinBorrow` groups and the missing `hi def link larkinMove Statement`;
+  header comment now covers the 0.2.4 formal-release syntax.
+* `editors/lazyvim/autoload/larkin/omni.vim`: `move` in the fallback list.
+* `editors/lazyvim/queries/larkin/highlights.scm`: `team`/`together`/`share`/
+  `move` keywords and expected lambda/move/borrow/turbofish/type-arguments
+  nodes (inert without a community grammar).
+* `editors/lazyvim/lua/plugins/larkin.lua` header updated to 0.2.4.
+* `editors/lazyvim/README.md`: new §5.3 support table, updated §5
+  completion/hover/fallback rows, §7 troubleshooting and §8 pattern-based
+  highlighting limits.
+* Bilingual release notes: `docs/{en,zh}/version/v0.2.4.md` §8.9
+  "0.2.4-fix1 editor maintenance". `tools/check-docs.py` still passes
+  (54 files, symmetric headings).
+* Tests: `tests/unit/test_editor_024_fix1.py` (13): completion/documentation,
+  hover, turbofish context (including buffer types), trigger characters,
+  Vim highlight links and patterns, omnifunc and Tree-sitter queries.
