@@ -299,7 +299,7 @@ Defaults (also documented in docs/{en,zh}/project-config.md):
 
 ```yaml
 name: my-project            # default: directory name
-version: 0.2.4-PreRelease1
+version: 0.2.4-PreRelease2
 authors: []                 # default []
 description: ""             # default ""
 lang: en                    # en|zh, default en

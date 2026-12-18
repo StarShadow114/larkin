@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.4-PreRelease1**（`develop` 上的当前预发布候选版本；`main` 仍停留在
+本页描述 Larkin **0.2.4-PreRelease2**（`develop` 上的当前预发布候选版本；`main` 仍停留在
 上一个正式版本 0.2.3）。各版本的变更见 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
 [v0.2.2 新特性](version/v0.2.2.md)、[v0.2.1 新特性](version/v0.2.1.md) 与 [v0.2 新特性](version/v0.2.md)。
@@ -92,7 +92,7 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   `.larkin-venv` 环境（构建前与 LSP 中自动安装）、包命名空间导入，以及跨模块的类（导出、
   导入、构造、类型、继承、继承字段、`super`、虚派发）。新增六个诊断码 `E1201`–`E1206`，
   错误码目录达到 139 个。hover/definition 仍是文件内；版本要求只支持精确版本或 `*`/`latest`。
-* **v0.2.4-PreRelease1**（当前预发布候选版本）—— 静态类调用（不使用 `self`/`super` 且不是
+* **v0.2.4-PreRelease1**（预发布候选版本）—— 静态类调用（不使用 `self`/`super` 且不是
   `init` 的方法可用 `Class::fn(...)` 调用；支持跨模块与通过子类继承；通过类调用实例方法或
   `init` 报 `E2021`）、`team Name { fn ... }` 静态函数命名空间（`Team::fn(...)`，像类一样
   导入；把 team 用作值/类型报 `E2024`，team 函数中使用 `self` 报 `E2021`）、
@@ -101,6 +101,11 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   底层控制的嵌入式虚拟汇编引擎，提供 `vas::` API 与 `demo/` FakeOS 引导示例（公开的 `vas`
   模块、README 与 ASM 入门手册来自官方扩展包，`larkin lmm add vas@1.0.0`；`larkin.vas` 引擎
   随编译器提供）。`team`、`together` 与 `share` 是保留关键字；新增四个诊断码使目录达到 143 个。
+* **v0.2.4-PreRelease2**（当前预发布候选版本）—— 维护性更新：CLI、`sys::version()`、
+  `project.yml` 默认值与打包配置所报告的版本号统一提升；
+  `editors/lazyvim/syntax/larkin.vim` 现在也能高亮 `//` 行注释与 `///` 文档注释（`#` 与
+  `/* */` 原本就已覆盖）。没有语言或诊断变更，错误码目录仍为 143 个。见
+  [v0.2.4 新特性](version/v0.2.4.md)。
 
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
 JSON、时间、随机数与线程，因此程序并不局限于计算与打印。

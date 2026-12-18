@@ -22,10 +22,15 @@ syn case match
 syn sync fromstart
 
 " ---------------------------------------------------------------------------
-" Comments (defined first so the `#` directives below take precedence)
+" Comments (defined first so the `#` directives below take precedence).
+" Covers `#` line comments, `//` line comments, `///` doc comments and
+" `/* */` block comments.  `///` is defined last so it wins over `//` at the
+" same start position (Vim uses the last matching rule).
 " ---------------------------------------------------------------------------
 syn match   larkinLineComment   /#.*$/ contains=@Spell
 syn region  larkinBlockComment  start="/\*" end="\*/" contains=@Spell
+syn match   larkinSlashComment  /\/\/.*$/ contains=@Spell
+syn match   larkinDocComment    /\/\/\/.*$/ contains=@Spell
 
 " ---------------------------------------------------------------------------
 " Shebang, compiler directives and attributes
@@ -118,6 +123,8 @@ hi def link larkinNumber       Number
 hi def link larkinFloat        Float
 hi def link larkinLineComment  Comment
 hi def link larkinBlockComment Comment
+hi def link larkinSlashComment Comment
+hi def link larkinDocComment   SpecialComment
 hi def link larkinShebang      Comment
 hi def link larkinDirective    PreProc
 hi def link larkinAttribute    PreProc

@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4-PreRelease1** (the current pre-release
+This page describes Larkin **0.2.4-PreRelease2** (the current pre-release
 candidate on `develop`; `main` is still the previous formal release 0.2.3). For
 release-by-release changes
 see [What's new in v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
@@ -117,7 +117,7 @@ The following are **implemented** and must not be listed as limitations:
   fields, `super`, virtual dispatch). Six new diagnostics `E1201`–`E1206` bring
   the catalog to 139 codes. Hover/definition remain file-local; package
   requirements are exact versions or `*`/`latest` only.
-* **v0.2.4-PreRelease1** (current pre-release candidate) — static class calls
+* **v0.2.4-PreRelease1** (pre-release candidate) — static class calls
   (`Class::fn(...)` for methods that do not use `self`/`super` and are not
   `init`; cross-module and inherited through subclasses; `E2021` when an
   instance method or `init` is called through the class), `team Name { fn ... }`
@@ -131,6 +131,12 @@ The following are **implemented** and must not be listed as limitations:
   extension package, `larkin lmm add vas@1.0.0`; the `larkin.vas` engine ships
   with the compiler). `team`, `together` and `share` are reserved keywords;
   four new diagnostics bring the catalog to 143 codes.
+* **v0.2.4-PreRelease2** (current pre-release candidate) — a maintenance
+  update: the version reported by the CLI, `sys::version()`, `project.yml`
+  defaults and packaging is bumped, and `editors/lazyvim/syntax/larkin.vim`
+  now highlights `//` line comments and `///` documentation comments (`#` and
+  `/* */` were already covered). No language or diagnostic changes; the catalog
+  stays at 143 codes. See [v0.2.4](version/v0.2.4.md).
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
