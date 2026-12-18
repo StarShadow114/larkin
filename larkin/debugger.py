@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import bytecode
+from .diag import ColorMode, _Palette, _color_enabled
 from .vm import format_value
 
 __all__ = ["Breakpoint", "Debugger", "DebuggerQuit", "DebuggerRestart"]
@@ -68,11 +69,14 @@ class Debugger:
         *,
         stdin: Any = None,
         stderr: Any = None,
+        color: str = ColorMode.AUTO,
     ) -> None:
         self.bundle = bundle
         self.argv = list(argv or [])
         self.stdin = stdin if stdin is not None else sys.stdin
         self.stderr = stderr if stderr is not None else sys.stderr
+        self.color_mode = color
+        self._color = _color_enabled(color, self.stderr)
         entry = bundle.get("entry", "")
         entry_function = bundle.get("entry_function", "main")
         self.entry_name = f"{entry}::{entry_function}"
@@ -190,9 +194,11 @@ class Debugger:
     def _show_source_line(self, file: str, line: int) -> None:
         text = self._source_line(file, line)
         if text is None:
-            self._write(f"{line:5d}\t[source unavailable: {file}]")
+            self._write(self._style(f"{line:5d}\t[source unavailable: {file}]",
+                                   _Palette.DIM))
             return
-        self._write(f"{line:5d}\t{text}")
+        self._write(self._style(f"{line:5d}", _Palette.LINE_NO)
+                    + "\t" + self._style(text, _Palette.BOLD))
 
     def _location(self, frame: Any, ip: int) -> tuple[str, int, str]:
         span = frame.function.span_at(ip)
@@ -212,12 +218,14 @@ class Debugger:
         if reason.startswith("breakpoint") and bp is not None:
             header = f"Breakpoint {bp.number}, {function} ({file}:{line})"
             self._breakpoint_skip = (function, file, line)
+            head_style = (_Palette.ERROR, _Palette.BOLD)
         else:
             header = f"{function} ({file}:{line})"
-        self._write(header)
+            head_style = (_Palette.LOCATION, _Palette.BOLD)
+        self._write(self._style(header, *head_style))
         self._show_source_line(file, line)
         while True:
-            self._write("(larkin) ", end="")
+            self._write(self._style("(larkin) ", _Palette.NOTE), end="")
             raw = self.stdin.readline()
             if raw == "":
                 raise DebuggerQuit()
@@ -250,7 +258,7 @@ class Debugger:
         name = name.lower()
         if name in ("c", "cont", "continue", "fc"):
             self.mode = "continue"
-            self._write("Continuing.")
+            self._write(self._style("Continuing.", _Palette.DIM))
             return True
         if name in ("r", "run"):
             raise DebuggerRestart()
@@ -273,7 +281,8 @@ class Debugger:
         if name in ("finish", "fin"):
             self.mode = "finish"
             self.finish_depth = len(call_stack)
-            self._write("Run till exit from #0  " + function)
+            self._write(self._style("Run till exit from #0  " + function,
+                                   _Palette.DIM))
             return True
         if name in ("b", "break", "tbreak"):
             new_bp = self._add_breakpoint(
@@ -322,7 +331,8 @@ class Debugger:
             return False
         if name in ("q", "quit", "exit"):
             raise DebuggerQuit()
-        self._write(f"Undefined command: \"{command}\".  Try \"help\".")
+        self._write(self._style(f"Undefined command: \"{command}\".  Try \"help\".",
+                                _Palette.WARNING))
         return False
 
     def _add_breakpoint(
@@ -360,16 +370,16 @@ class Debugger:
         self.next_breakpoint += 1
         self.breakpoints.append(breakpoint)
         if breakpoint.kind == "line":
-            self._write(
-                f"Breakpoint {breakpoint.number} at {breakpoint.file}:{breakpoint.line}"
-            )
+            self._write(self._style(
+                f"Breakpoint {breakpoint.number} at {breakpoint.file}:{breakpoint.line}",
+                _Palette.ERROR))
             text = self._source_line(breakpoint.file, breakpoint.line)
             if text is not None:
                 self._write(f"{breakpoint.line:5d}\t{text}")
         else:
-            self._write(
-                f"Breakpoint {breakpoint.number} at function {breakpoint.function}"
-            )
+            self._write(self._style(
+                f"Breakpoint {breakpoint.number} at function {breakpoint.function}",
+                _Palette.ERROR))
         return breakpoint
 
     def _delete_breakpoint(self, argument: str, file: str, line: int) -> None:
@@ -586,7 +596,13 @@ class Debugger:
         end = min(len(lines), line + 5)
         for number in range(start, end + 1):
             marker = ">" if number == line else " "
-            self._write(f"{marker} {number:5d}\t{lines[number - 1].rstrip()}")
+            prefix = f"{marker} {number:5d}"
+            body = lines[number - 1].rstrip()
+            if marker == ">":
+                self._write(self._style(prefix, _Palette.BOLD, _Palette.LOCATION)
+                            + "\t" + self._style(body, _Palette.BOLD))
+            else:
+                self._write(self._style(prefix, _Palette.LINE_NO) + "\t" + body)
         if end < len(lines):
             self._write("(type `list <line>` to see more)")
 
@@ -599,7 +615,9 @@ class Debugger:
             operands = " ".join(str(value) for value in instruction[1:])
             marker = "=>" if index == ip else "  "
             suffix = f"    # {operands}" if operands else ""
-            self._write(f" {marker} {index:4d}: {name}{suffix}")
+            line_text = f" {marker} {index:4d}: {name}{suffix}"
+            self._write(self._style(line_text, _Palette.BOLD, _Palette.LOCATION)
+                        if index == ip else line_text)
         self._write("End of assembler dump.")
 
     def _help(self) -> None:
@@ -624,20 +642,29 @@ class Debugger:
         self.stderr.write(text + end)
         self.stderr.flush()
 
+    def _style(self, text: str, *styles: str) -> str:
+        """Wrap ``text`` in ANSI styles when colour is enabled for this UI."""
+        if not self._color or not styles:
+            return text
+        return "".join(styles) + text + _Palette.RESET
+
     # -- public API ----------------------------------------------------
     def run(self) -> int:
         from .vm import VM
 
-        self._write("Starting program (Larkin bytecode VM).")
+        self._write(self._style("Starting program (Larkin bytecode VM).",
+                                _Palette.NOTE))
         while True:
             self.started = False
             self.mode = "continue"
             try:
                 code = VM(self.bundle, argv=self.argv, debugger=self).run()
             except DebuggerRestart:
-                self._write("Restarting program from the entry point.")
+                self._write(self._style("Restarting program from the entry point.",
+                                        _Palette.NOTE))
                 continue
             except DebuggerQuit:
                 return 0
-            self._write("[Inferior 1 (process) exited normally]")
+            self._write(self._style("[Inferior 1 (process) exited normally]",
+                                    _Palette.NOTE))
             return code

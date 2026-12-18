@@ -53,6 +53,7 @@ __all__ = [
     "PackageSpec",
     "LmmOptions",
     "ProjectConfig",
+    "Task",
     "find_project",
     "locate_config",
     "default_config",
@@ -179,6 +180,20 @@ class LmmOptions:
 
 
 @dataclass
+class Task:
+    """One named command from the ``task:`` section of ``project.yml``.
+
+    ``command`` is a shell command executed from the project root by
+    ``larkin task <name>``; ``description`` is optional human-readable text
+    shown by ``larkin task --list``.
+    """
+
+    name: str
+    command: str
+    description: str = ""
+
+
+@dataclass
 class ProjectConfig:
     """A fully loaded, validated project configuration."""
 
@@ -199,6 +214,7 @@ class ProjectConfig:
     nestle: NestleOptions = field(default_factory=NestleOptions)
     packages: dict[str, PackageSpec] = field(default_factory=dict)
     lmm: LmmOptions = field(default_factory=LmmOptions)
+    tasks: dict[str, Task] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
     #: Additional module search roots (used by ``larkin test`` so test files
     #: can import the project's own modules).
@@ -345,6 +361,7 @@ def default_config(root: Path) -> ProjectConfig:
         nestle=NestleOptions(),
         packages={},
         lmm=LmmOptions(),
+        tasks={},
         raw={},
     )
 
@@ -370,6 +387,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "nestle",
         "packages",
         "lmm",
+        "task",
     }
 )
 _COMPILER_KEYS = frozenset(
@@ -384,7 +402,9 @@ _NESTLE_KEYS = frozenset(
 _DEPENDENCY_KEYS = frozenset({"git", "tag", "path"})
 _PACKAGE_KEYS = frozenset({"version", "registry"})
 _LMM_KEYS = frozenset({"registry", "venv", "timeout"})
+_TASK_KEYS = frozenset({"command", "description"})
 _PACKAGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_TASK_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 class _ConfigValidator:
@@ -811,6 +831,41 @@ class _ConfigValidator:
                 timeout = float(raw_timeout)
         return LmmOptions(registry=registry, venv=venv, timeout=timeout)
 
+    def _tasks(self) -> dict[str, Task]:
+        """Validate ``task:`` and return its named commands."""
+        node = self._mapping(self.raw, "task", "task")
+        tasks: dict[str, Task] = {}
+        for name, spec in node.items():
+            name = str(name)
+            path = f"task.{name}"
+            if not _TASK_NAME_RE.match(name):
+                self._add("E0603", path, path=path, value=name,
+                          expected="a task name of letters, digits, '_' or '-'")
+                continue
+            if isinstance(spec, str):
+                if not spec.strip():
+                    self._add("E0603", path, path=path, value=spec,
+                              expected="a non-empty command string")
+                    continue
+                tasks[name] = Task(name=name, command=spec)
+                continue
+            if not isinstance(spec, dict):
+                self._type_error(path, "a command string or a mapping", spec)
+                continue
+            self._unknown(spec, path, _TASK_KEYS)
+            command = self._string(spec, "command", f"{path}.command", None,
+                                   allow_empty=False)
+            if command is None:
+                self._add("E0603", f"{path}.command", path=f"{path}.command",
+                          value="", expected="a non-empty command string")
+                continue
+            description = self._string(
+                spec, "description", f"{path}.description", ""
+            ) or ""
+            tasks[name] = Task(name=name, command=command,
+                               description=description)
+        return tasks
+
     def _dependencies(self, root: Path) -> dict[str, Dependency]:
         node = self._mapping(self.raw, "dependencies", "dependencies")
         dependencies: dict[str, Dependency] = {}
@@ -977,6 +1032,7 @@ class _ConfigValidator:
             nestle=self._nestle(),
             packages=self._packages(),
             lmm=self._lmm(),
+            tasks=self._tasks(),
             raw=self.raw,
         )
 

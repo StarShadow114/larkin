@@ -47,6 +47,7 @@ format:
 test:
   dir: tests
   pattern: "*_test.lk"
+task: {}
 ```
 
 上面的示例就是省略字段时 Larkin 采用的全部默认值。`output` 的默认值是 `build/<name>`，
@@ -72,6 +73,7 @@ test:
 | `format` | 映射 | 见表格 | 格式化器选项。 |
 | `test` | 映射 | 见表格 | 测试发现。 |
 | `nestle` | 映射 | 见表格 | `larkin nestle` 使用的混淆规则。 |
+| `task` | 映射 | `{}` | 由 `larkin task <name>` 执行的命名命令；见第 9 节。 |
 
 字段的 YAML 类型错误（例如布尔位置写了带引号的字符串）是 **E0602**，其参数为点分 YAML
 路径、期望类型与实际类型。消息中的类型词是 `string`、`integer`、`boolean`、`float`、
@@ -233,7 +235,21 @@ packages:
 `--venv`，以及环境变量 `LMM_REGISTRY`、`LMM_VENV` 与 `LMM_TIMEOUT` 覆盖（命令行优先，
 其次环境变量，其次 `project.yml`，最后默认值）；见 [lmm.md](lmm.md) 第 3.3 节。
 
-## 9. YAML 子集规则
+## 9. 命名任务（`task`）
+
+`task:` 映射为 `larkin task <name>` 声明命名 shell 命令，可省略，默认 `{}`。每个键是任务名，
+须匹配 `[A-Za-z_][A-Za-z0-9_-]*`，非法名称报 **E0603**。每个值可以是：
+
+* **命令字符串** —— 最简写法，如 `hello: ./bin/larkin run src/main.lk`；
+* **映射** —— 含必填的 `command`（非空字符串）与可选的 `description`（字符串，由
+  `larkin task --list` 显示）。未知键报 **W0601**，缺少 `command` 报 **E0603**，值既不是
+  字符串也不是映射时报 **E0602**。
+
+命令通过 shell 执行，工作目录为项目根目录；额外的 CLI 参数会被 shell 转义后追加，命令的退出
+状态即 `larkin task` 的退出状态。任务仅是配置：不触碰编译器、增量缓存，也不影响
+`build`/`run`/`check`。命令行行为见 [cli.md](cli.md) 第 16 节。
+
+## 10. YAML 子集规则
 
 配置解析器支持：
 
@@ -262,7 +278,7 @@ packages:
 `version: 1.0` 会被读成浮点，`entry: 123` 会被读成整数，因此需要文本时应写
 `version: "1.0"`、`entry: "123"`。
 
-## 10. 最小可用文件
+## 11. 最小可用文件
 
 ```yaml
 name: hello
@@ -271,7 +287,7 @@ entry: src/main.lk
 
 其他字段都使用默认值。这是 `larkin build` 能接受的最小配置。
 
-## 11. 诊断小结
+## 12. 诊断小结
 
 | 错误码 | 严重级别 | 触发条件 |
 |---|---|---|
@@ -287,7 +303,7 @@ entry: src/main.lk
 它们与其他诊断的渲染方式相同，见 [diagnostics.md](diagnostics.md)。
 
 
-## 12. 头定义（`#let`）
+## 13. 头定义（`#let`）
 
 头定义是给编译器看的输入，不是运行时数据。它可以出现在任意 `.lk` 文件开头（第一个
 声明之前；注释、属性以及其他 `#let` 行可以出现在它前面），也可以放在模块同名的

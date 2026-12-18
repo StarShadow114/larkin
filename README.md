@@ -35,6 +35,7 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin nestle examples/hello -o hello.nestle.lko
 ./bin/larkin decompile hello.lko                # FlowerLarkin decompiler
 ./bin/larkin lmm list                           # installed third-party packages
+./bin/larkin task hello                       # run a named task from project.yml
 ./bin/lmm search mathx                          # standalone package manager
 ./bin/larkin lmm add vas@1.0.0                  # VirtualASM extension package (`vas`)
 ```
@@ -138,7 +139,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 * **Incremental compilation**: per-module content/interface-hash cache keys,
   inter-process lock with stale-lock recovery, corruption tolerance, and
   `--verbose` hit/miss reporting.
-* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `new`, `debug`, `lko`,
+* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `task`, `new`, `debug`, `lko`,
   `nestle`, `decompile` (FlowerLarkin), `dump-tokens`, `dump-ast`, plus the LSP
   server and the LazyVim/Neovim extension.
 * **v0.2.2 interoperability**: `input()` for stdin, a bidirectional

@@ -15,6 +15,7 @@ commands:
   check [PATH] [--verbose]
   fmt   [PATH] [--check] [--write]
   test  [PATH]
+  task  [NAME] [--list] [ARGS...]
   new   NAME
   dump-tokens FILE
   dump-ast    FILE
@@ -40,7 +41,7 @@ commands:
 | Option | Values | Meaning |
 |---|---|---|
 | `--lang` | `en`, `zh` | Diagnostic language. Overrides `project.yml`, `LARKIN_LANG` and the locale. |
-| `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics. `auto` is the default and colourises only on a TTY. |
+| `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics and the `debug` UI. `auto` is the default and colourises only on a TTY; `NO_COLOR` and `TERM=dumb` disable it. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
 | `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4-PreRelease2`). |
@@ -326,3 +327,39 @@ declared packages installed in `.larkin-venv`, and publishes `E…`/`W…`
 diagnostics per file on open/save; it is a long-running server that exits when
 stdin closes. See [v0.2.4.md](version/v0.2.4.md) and
 [editors/lazyvim/README.md](../../editors/lazyvim/README.md).
+
+## 16. `larkin task` and debugger colours
+
+`larkin task <name>` runs a named command from the `task:` block of the nearest
+`project.yml` (found by walking upwards from the current directory). The command
+is a shell string executed with the project root as its working directory, so
+relative paths inside the command resolve against the project:
+
+```yaml
+task:
+  hello: ./bin/larkin run examples/hello/src/main.lk
+  check:
+    command: ./bin/larkin check .
+    description: type-check the whole project
+```
+
+* `larkin task` or `larkin task --list` lists available tasks (with their
+  optional `description`) and exits `0`.
+* `larkin task hello` runs that task; extra arguments are appended to the
+  command and shell-quoted, so `larkin task check -- --verbose` works.
+* The task's exit status is returned as `larkin task`'s exit status. An unknown
+  task name, a missing `project.yml` or a configuration error is reported on
+  stderr with exit status `1`.
+* Tasks are configuration, not language syntax: they are not compiled or cached,
+  and they do not affect `build`/`run`/`check`. See
+  [project-config.md](project-config.md) section 9 for the block's validation
+  rules.
+
+The `debug` subcommand now honours the same `--color` policy as diagnostics.
+With `--color always` (or `auto` on a TTY), the debugger colours its banners,
+stop headers, the current source line, the `(larkin)` prompt, breakpoint
+messages, the `list` current-line marker and the `=>` instruction in
+`disassemble`. `--color never`, `NO_COLOR`, `TERM=dumb` and piped (non-TTY)
+`auto` sessions stay plain text, so scripted sessions such as
+`printf 'quit\n' | larkin debug app.lk` keep their exact output.
+

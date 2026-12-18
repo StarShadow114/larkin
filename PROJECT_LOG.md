@@ -600,3 +600,27 @@ semantics or diagnostics change; the compiler catalog stays at 143 codes.
   `test_runvasfile_assembles_and_runs_a_vas_file` (writes `boot.vas`, compares
   `runvasfile` with `exec(io::read_file(...))`), an `export fn runvasfile(`
   marker, an `import std::io` check and a packed-README assertion.
+
+## Phase 9 — 0.2.4 (formal release path): debugger colours and named tasks
+
+Batch A of the 0.2.4 extension plan (toolchain warm-up); no language syntax,
+checker, codegen, VM, bytecode ISA or diagnostic-code changes.
+
+* `larkin/debugger.py`: `Debugger` takes a `color` mode, reuses
+  `diag._color_enabled`/`_Palette`, and colours banners, stop headers, source
+  lines, the prompt, breakpoint messages, `list` markers and `disassemble`
+  positions. `auto` keeps non-TTY scripted sessions plain. `cli.py` passes the
+  common `--color` flag through both debug paths (source and `.lko`).
+* `project.yml` gains an optional `task:` block: a name → command string or
+  `{command, description}` mapping. `larkin/project.py` adds `Task`,
+  `ProjectConfig.tasks`, `_tasks()` validation (E0602/E0603/W0601) and the
+  `task` top-level key; `larkin/cli.py` adds the `task` subcommand with
+  `--list`, `REMAINDER` arguments (shell-quoted), upward `find_project` lookup
+  and exit-status propagation. The repository's own `project.yml` ships
+  `hello`, `check` and `fmt` examples.
+* Bilingual docs: `cli.md` §16, `project-config.md` §9 (sections 9–12
+  renumbered to 10–13), `version/v0.2.4.md` §8.5, README quick start and
+  toolchain overview; `tools/check-docs.py` still passes.
+* Tests: `tests/unit/test_project.py` `TaskSectionTests`,
+  `tests/integration/test_cli_commands.py` `TaskCommandTests`, and
+  `tests/integration/test_debugger.py::test_debug_color_always_and_never`.

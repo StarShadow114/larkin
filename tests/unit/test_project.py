@@ -14,6 +14,7 @@ from larkin.project import (
     LmmOptions,
     PackageSpec,
     TestOptions,
+    Task,
     default_config,
     find_project,
     load_project,
@@ -612,6 +613,78 @@ class ProjectConfigTests(unittest.TestCase):
         direct_bag = DiagnosticBag()
         load_project(self.root, direct_bag)
         self.assertEqual(len(self._by_code(direct_bag, "E0604")), 1)
+
+
+class TaskSectionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "demo"
+        self.root.mkdir()
+
+    def _config(self, text: str) -> Path:
+        return _write(self.root / "project.yml", text)
+
+    def _entry(self) -> Path:
+        return _write(self.root / "src/main.lk", "fn main() -> Void {\n}\n")
+
+    def _load(self) -> tuple[object, DiagnosticBag]:
+        bag = DiagnosticBag()
+        return load_project(self.root, bag), bag
+
+    @staticmethod
+    def _by_code(bag: DiagnosticBag, code: str) -> list:
+        return [diag for diag in bag.diagnostics if diag.code == code]
+
+    """``task:`` parsing, validation and defaults."""
+
+    def test_default_has_no_tasks(self) -> None:
+        config = default_config(self.root)
+        self.assertEqual(config.tasks, {})
+
+    def test_string_and_mapping_forms(self) -> None:
+        self._config(
+            "name: demo\n"
+            "task:\n"
+            "  hello: echo hi\n"
+            "  check-all:\n"
+            "    command: echo check\n"
+            "    description: type check\n"
+        )
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(bag.diagnostics, [])
+        self.assertEqual(
+            config.tasks,
+            {
+                "hello": Task(name="hello", command="echo hi"),
+                "check-all": Task(name="check-all", command="echo check",
+                                  description="type check"),
+            },
+        )
+
+    def test_invalid_task_name_is_reported(self) -> None:
+        self._config("name: demo\ntask:\n  'bad name': echo hi\n")
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(config.tasks, {})
+        self.assertTrue(self._by_code(bag, "E0603"))
+
+    def test_non_string_command_is_reported(self) -> None:
+        self._config("name: demo\ntask:\n  broken: 42\n")
+        self._entry()
+        config, bag = self._load()
+        self.assertEqual(config.tasks, {})
+        self.assertTrue(self._by_code(bag, "E0602"))
+
+    def test_unknown_task_key_is_reported(self) -> None:
+        self._config(
+            "name: demo\ntask:\n  hello:\n    command: echo hi\n    oops: 1\n"
+        )
+        self._entry()
+        config, bag = self._load()
+        self.assertIn("hello", config.tasks)
+        self.assertTrue(self._by_code(bag, "W0601"))
 
 
 if __name__ == "__main__":  # pragma: no cover - convenience

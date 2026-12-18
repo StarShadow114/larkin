@@ -13,14 +13,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class DebuggerTests(unittest.TestCase):
-    def run_debugger(self, source: str, commands: str) -> subprocess.CompletedProcess[str]:
+    def run_debugger(self, source: str, commands: str,
+                     *cli_args: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "main.lk"
             path.write_text(source, encoding="utf-8")
             environment = dict(os.environ)
             environment["PYTHONPATH"] = str(REPO_ROOT)
             return subprocess.run(
-                [sys.executable, "-m", "larkin", "debug", str(path)],
+                [sys.executable, "-m", "larkin", "debug", *cli_args, str(path)],
                 input=commands,
                 capture_output=True,
                 text=True,
@@ -114,6 +115,19 @@ fn main() -> Void {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Restarting program", result.stderr)
         self.assertEqual(result.stdout, "again\n")
+
+
+    def test_debug_color_always_and_never(self) -> None:
+        source = 'fn main() -> Void {\n    println("ok")\n}\n'
+        coloured = self.run_debugger(source, "quit\n", "--color", "always")
+        self.assertEqual(coloured.returncode, 0, coloured.stderr)
+        self.assertIn("\x1b[", coloured.stderr)
+        self.assertIn("Starting program", coloured.stderr)
+        plain = self.run_debugger(source, "quit\n", "--color", "never")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertNotIn("\x1b[", plain.stderr)
+        automatic = self.run_debugger(source, "quit\n")
+        self.assertNotIn("\x1b[", automatic.stderr)
 
 
 if __name__ == "__main__":

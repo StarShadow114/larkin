@@ -13,7 +13,9 @@ import argparse
 import faulthandler
 import os
 import platform
+import shlex
 import signal
+import subprocess
 import sys
 import time
 import traceback
@@ -112,6 +114,16 @@ def build_parser() -> argparse.ArgumentParser:
         "path", nargs="?",
         help="project root, .lk test file or directory (default: project test dir)",
     )
+
+    task = subparsers.add_parser(
+        "task", parents=[common],
+        help="run a named task declared in the project.yml task block"
+    )
+    task.add_argument("name", nargs="?", help="task name (omit to list tasks)")
+    task.add_argument("--list", action="store_true",
+                      help="list available tasks instead of running one")
+    task.add_argument("args", nargs=argparse.REMAINDER,
+                      help="extra arguments appended to the task command")
 
     new = subparsers.add_parser("new", help="create a new Larkin project")
     new.add_argument("name", help="project directory name")
@@ -426,7 +438,8 @@ def _cmd_debug(args: argparse.Namespace) -> int:
     if program_args and program_args[0] == "--":
         program_args = program_args[1:]
     try:
-        return Debugger(result.bundle, program_args).run()
+        return Debugger(result.bundle, program_args,
+                        color=_arg(args, "color", ColorMode.AUTO)).run()
     except DebuggerQuit:
         return 0
     except LarkinThrown as error:
@@ -488,7 +501,8 @@ def _debug_lko(target: Path, args: argparse.Namespace) -> int:
         return 1
     i18n = _make_i18n(_arg(args, "lang"))
     try:
-        return Debugger(bundle, _program_args(args)).run()
+        return Debugger(bundle, _program_args(args),
+                        color=_arg(args, "color", ColorMode.AUTO)).run()
     except DebuggerQuit:
         return 0
     except LarkinThrown as error:
@@ -799,6 +813,51 @@ def _cmd_fmt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_task(args: argparse.Namespace) -> int:
+    """Run (or list) a named command from the ``task:`` section of project.yml."""
+    from . import project
+
+    bag = DiagnosticBag()
+    root = project.find_project(Path.cwd())
+    if root is None:
+        print("error: no project.yml found in this directory or its parents",
+              file=sys.stderr)
+        return 1
+    config = project.load_project(root, bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang"), config),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    name = _arg(args, "name")
+    tasks = config.tasks
+    if _arg(args, "list") or not name:
+        if not tasks:
+            print("no tasks declared in project.yml")
+            return 0
+        print("Available tasks:")
+        for task_name in sorted(tasks):
+            description = tasks[task_name].description
+            suffix = f"  # {description}" if description else ""
+            print(f"  {task_name}{suffix}")
+        return 0
+    task = tasks.get(name)
+    if task is None:
+        available = ", ".join(sorted(tasks)) if tasks else "none"
+        print(f"error: unknown task '{name}' (available: {available})",
+              file=sys.stderr)
+        return 1
+    extra = list(getattr(args, "args", []) or [])
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    command = task.command
+    if extra:
+        command += " " + " ".join(shlex.quote(part) for part in extra)
+    completed = subprocess.run(command, shell=True, cwd=str(config.root),
+                               check=False)
+    return int(completed.returncode)
+
+
 def _cmd_new(args: argparse.Namespace) -> int:
     from . import project as project_mod
 
@@ -885,6 +944,7 @@ _COMMANDS = {
     "new": _cmd_new,
     "dump-tokens": _cmd_dump_tokens,
     "dump-ast": _cmd_dump_ast,
+    "task": _cmd_task,
 }
 
 

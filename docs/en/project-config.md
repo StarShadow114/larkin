@@ -50,6 +50,7 @@ format:
 test:
   dir: tests
   pattern: "*_test.lk"
+task: {}
 ```
 
 The example above is exactly the set of defaults Larkin applies when a field is
@@ -76,6 +77,7 @@ the empty-collection defaults.
 | `format` | mapping | see table | Formatter options. |
 | `test` | mapping | see table | Test discovery. |
 | `nestle` | mapping | see table | Obfuscation rules used by `larkin nestle`. |
+| `task` | mapping | `{}` | Named commands run by `larkin task <name>`; see section 9. |
 
 A field with the wrong YAML type (for example a quoted string where a boolean is
 expected) is **E0602**, whose arguments are the dotted YAML path, the expected
@@ -253,7 +255,24 @@ variables `LMM_REGISTRY`, `LMM_VENV` and `LMM_TIMEOUT` (CLI first, then
 environment, then `project.yml`, then defaults); see
 [lmm.md](lmm.md#33-precedence-of-registry-and-environment-settings).
 
-## 9. YAML subset rules
+## 9. Named tasks (`task`)
+
+The `task:` mapping declares named shell commands for `larkin task <name>`. It
+is optional and defaults to `{}`. Each key is a task name matching
+`[A-Za-z_][A-Za-z0-9_-]*`; an invalid name is **E0603**. Each value is either:
+
+* a **command string** — the shortest form, `hello: ./bin/larkin run src/main.lk`;
+* a **mapping** with `command` (required, non-empty string) and `description`
+  (optional string shown by `larkin task --list`). Unknown keys are **W0601**,
+  a missing `command` is **E0603**, and a non-string/mapping value is **E0602**.
+
+Commands run through the shell with the project root as the working directory;
+extra CLI arguments are shell-quoted and appended. The command's exit status is
+returned by `larkin task`. Tasks are configuration only: they never touch the
+compiler, the incremental cache or `build`/`run`/`check`. See
+[cli.md](cli.md) section 16 for the command-line behaviour.
+
+## 10. YAML subset rules
 
 The configuration parser supports:
 
@@ -283,7 +302,7 @@ are null, and anything else is a string. Quote a value to force it to stay a
 string: `version: 1.0` would be read as a float and `entry: 123` as an integer,
 so write `version: "1.0"` and `entry: "123"` when text is required.
 
-## 10. Minimal valid file
+## 11. Minimal valid file
 
 ```yaml
 name: hello
@@ -293,7 +312,7 @@ entry: src/main.lk
 Everything else falls back to a default. This is the smallest configuration
 `larkin build` accepts.
 
-## 11. Diagnostics summary
+## 12. Diagnostics summary
 
 | Code | Severity | Trigger |
 |---|---|---|
@@ -310,7 +329,7 @@ All of them are rendered like any other diagnostic; see
 [diagnostics.md](diagnostics.md).
 
 
-## 12. Header definitions (`#let`)
+## 13. Header definitions (`#let`)
 
 Header definitions are compiler input, not runtime data. They may appear at the
 top of any `.lk` file (before the first declaration; comments, attributes and
