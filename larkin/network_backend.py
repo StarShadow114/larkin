@@ -1,15 +1,18 @@
-"""Python backend for the v0.2.2 ``std::network`` module.
+"""Python backend for the ``std::network`` module.
 
 The Larkin standard library is a thin wrapper over this module.  It provides
-the existing HTTP/HTTPS client plus raw TCP servers/connections for custom
-payloads.  Sockets are synchronous (the VM is single-threaded); a Larkin server
-calls ``accept`` in a loop and handles each connection inline.
+an HTTP/HTTPS client, raw TCP servers/connections for custom payloads, UDP
+datagrams, DNS resolution, non-blocking polls and URL escaping (0.2.5).
+Sockets are synchronous (the VM is single-threaded); a Larkin server calls
+``accept`` in a loop and handles each connection inline.
 """
 
 from __future__ import annotations
 
 import base64
+import select
 import socket
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -83,6 +86,79 @@ class NetworkBackend:
         sock = self._handles.pop(handle, None)
         if sock is not None:
             sock.close()
+
+    def peer(self, handle: int) -> str:
+        host, port = self._get(handle).getpeername()[:2]
+        return f"{host}:{port}"
+
+    def local(self, handle: int) -> str:
+        host, port = self._get(handle).getsockname()[:2]
+        return f"{host}:{port}"
+
+    def available(self, handle: int) -> int:
+        readable, _, _ = select.select([self._get(handle)], [], [], 0)
+        return 1 if readable else 0
+
+    def try_accept(self, handle: int) -> int:
+        """Non-blocking accept; returns -1 when no client is waiting."""
+        server = self._get(handle)
+        server.setblocking(False)
+        try:
+            connection, _address = server.accept()
+        except (BlockingIOError, OSError):
+            return -1
+        finally:
+            server.setblocking(True)
+        connection.setblocking(True)
+        return self._store(connection)
+
+    @staticmethod
+    def resolve(host: str) -> list[str]:
+        seen: list[str] = []
+        for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP):
+            address = str(info[4][0])
+            if address not in seen:
+                seen.append(address)
+        return seen
+
+    # -- UDP datagrams -------------------------------------------------
+    def udp_listen(self, host: str, port: int) -> int:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        return self._store(sock)
+
+    def _udp_payload(self, data: str, binary: bool) -> bytes:
+        if binary:
+            try:
+                return base64.b64decode(data)
+            except Exception as error:  # noqa: BLE001
+                raise OSError(f"invalid Base64 payload: {error}") from None
+        return data.encode("utf-8")
+
+    def udp_send(self, handle: int, host: str, port: int,
+                 data: str, binary: bool = False) -> None:
+        self._get(handle).sendto(self._udp_payload(data, binary), (host, port))
+
+    def udp_recv(self, handle: int, limit: int,
+                 binary: bool = False) -> list[str]:
+        data, address = self._get(handle).recvfrom(limit)
+        source = f"{address[0]}:{address[1]}"
+        payload = (
+            base64.b64encode(data).decode("ascii")
+            if binary
+            else data.decode("utf-8", errors="replace")
+        )
+        return [source, payload]
+
+    # -- URL helpers ---------------------------------------------------
+    @staticmethod
+    def url_encode(text: str) -> str:
+        return urllib.parse.quote(text, safe="")
+
+    @staticmethod
+    def url_decode(text: str) -> str:
+        return urllib.parse.unquote(text)
 
     def settimeout(self, handle: int, milliseconds: int) -> None:
         if milliseconds < 0:

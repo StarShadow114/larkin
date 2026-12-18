@@ -239,6 +239,8 @@ class ProjectIndex:
     root_files: dict[Path, dict[str, Path]] = field(default_factory=dict)
     #: installed third-party package name -> its ``src`` root
     package_roots: dict[str, Path] = field(default_factory=dict)
+    #: ``dependencies:`` name -> its source root (path / cached git clone)
+    dependency_roots: dict[str, Path] = field(default_factory=dict)
     #: canonical module for every scanned file (project and standard library)
     modules_by_path: dict[Path, IndexedModule] = field(default_factory=dict)
     #: canonical project modules by module name
@@ -280,7 +282,9 @@ class ProjectIndex:
                 best_depth = len(relative.parts)
         if best is not None:
             return best
-        for package_name, root in self.package_roots.items():
+        for root in list(self.package_roots.values()) + list(
+            self.dependency_roots.values()
+        ):
             try:
                 resolved.relative_to(root)
             except ValueError:
@@ -342,6 +346,7 @@ class ProjectIndex:
             candidates.append(normalize_path(importer_root))
         candidates.extend(self.project_roots)
         candidates.extend(self.package_roots.values())
+        candidates.extend(self.dependency_roots.values())
         if self.stdlib_root is not None:
             candidates.append(self.stdlib_root)
         for root in candidates:
@@ -550,6 +555,59 @@ def build_index(
                 project_modules[canonical] = info
             root_files[package_root] = mapped
 
+    # ``dependencies:`` are source dependencies (path or already-cached git
+    # clones).  The compiler materialises them in modules._prepare_dependencies;
+    # the LSP never clones a repository and never writes the working tree, so
+    # only existing roots are indexed.  Module names keep the dependency name
+    # as their first segment, exactly like the compiler (``import http::client``).
+    dependency_roots: dict[str, Path] = {}
+    if config is not None and scan_project and not skip_project_scan:
+        from .modules import _dependency_source_root
+
+        deps = getattr(config, "dependencies", None) or {}
+        for name, dep in deps.items():
+            dep_path = getattr(dep, "path", None)
+            if dep_path is None:
+                tag = getattr(dep, "tag", None)
+                cache_dir = getattr(
+                    getattr(config, "incremental", None), "cache_dir",
+                    ".larkin-cache",
+                )
+                base = Path(cache_dir)
+                if not base.is_absolute():
+                    base = Path(getattr(config, "root", ".")) / base
+                candidate = base / "deps" / f"{name}-{tag or 'default'}"
+                if candidate.is_dir():
+                    dep_path = candidate
+            if dep_path is None:
+                continue
+            root_path = Path(dep_path)
+            if not root_path.is_absolute():
+                root_path = Path(getattr(config, "root", ".")) / root_path
+            if not root_path.is_dir():
+                continue
+            dependency_roots[name] = normalize_path(
+                _dependency_source_root(root_path)
+            )
+        for dep_name, dep_root in dependency_roots.items():
+            files = _scan_root(dep_root, budget)
+            mapped: dict[str, Path] = {}
+            for relative_name, module_path in files.items():
+                canonical = (
+                    dep_name
+                    if relative_name == "mod"
+                    else f"{dep_name}::{relative_name}"
+                )
+                mapped[canonical] = module_path
+                info = IndexedModule(
+                    name=canonical,
+                    path=module_path,
+                    root=dep_root,
+                )
+                modules_by_path[module_path] = info
+                project_modules.setdefault(canonical, info)
+            root_files.setdefault(dep_root, {}).update(mapped)
+
     if stdlib_abs is not None:
         stdlib_root = stdlib_abs
         stdlib_files = _scan_root(stdlib_root, None)
@@ -570,6 +628,7 @@ def build_index(
         stdlib_root=stdlib_root,
         root_files=root_files,
         package_roots=package_roots,
+        dependency_roots=dependency_roots,
         modules_by_path=modules_by_path,
         project_modules=project_modules,
         stdlib_modules=stdlib_modules,

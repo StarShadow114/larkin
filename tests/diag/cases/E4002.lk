@@ -1,0 +1,6 @@
+// E4002: shared borrow of a mutably borrowed binding.
+fn main() -> Void {
+    mut x = 1
+    let _a = &mut x
+    let _b = &x
+}

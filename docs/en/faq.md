@@ -1,9 +1,10 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4** (the current formal release on `develop`;
-`main` is still the previous formal release 0.2.3). For
-release-by-release changes
-see [What's new in v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
+This page describes Larkin **0.2.5-Snapshot1** (the current snapshot on
+`develop`; `main` is still the last formal release 0.2.4). For
+release-by-release
+changes see [What's new in v0.2.5](version/v0.2.5.md),
+[v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
 [v0.2.2](version/v0.2.2.md), [v0.2.1](version/v0.2.1.md) and [v0.2](version/v0.2.md).
 
 ## 1. Why is Larkin implemented in Python?
@@ -136,13 +137,21 @@ The following are **implemented** and must not be listed as limitations:
   now highlights `//` line comments and `///` documentation comments (`#` and
   `/* */` were already covered). No language or diagnostic changes; the catalog
   stays at 143 codes. See [v0.2.4](version/v0.2.4.md).
-* **v0.2.4** (current formal release) — three language/toolchain
+* **v0.2.4** (last formal release) — three language/toolchain
   batches: debugger colours and `project.yml` tasks (§8.5), anonymous
   functions with by-value captures and `::<T>` generic function values
   (§8.6), and the borrow/ownership checker with `&x` / `&mut x`,
   scope-inferred lifetimes and `move` (§8.7). Six new diagnostics
   (`E4001`–`E4006`) bring the catalog to 149 codes; the version string
   is `0.2.4` (§8.8). See [v0.2.4](version/v0.2.4.md).
+* **v0.2.5-Snapshot1** (current) — cross-module LSP hover/definition,
+  `workspace/symbol`, import-name completion, `dependencies:` root scanning,
+  the `std::yml` module, and a large `std::network` extension (HTTP verbs,
+  URL helpers, DNS, TCP peer/address/poll helpers and UDP). The three 0.2.4
+  formal-release batches get an editor wrap-up, and `.lkc` / `.lkconfig` /
+  `.config.lks` add the Larkin config DSL with `larkin config`. The 0.2.4
+  leftovers (`sys::version()` and the R0014 wording) are fixed. The catalog
+  stays at 149 codes. See [v0.2.5](version/v0.2.5.md).
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -322,7 +331,9 @@ consistent.
   file, and completes exports after `module::`. Hover and definition are still
   file-local; cross-module navigation (jump into an imported module) is not
   implemented. See [v0.2.4](version/v0.2.4.md) for the details and the remaining limits
-  (dependencies are not scanned; `.lks` scripts are analysed standalone).
+  (dependencies are not scanned; `.lks` scripts are analysed standalone). Both
+  cross-module navigation and dependency scanning were added later in
+  [v0.2.5-Snapshot1](version/v0.2.5.md).
 * **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
   packs/installs/publishes `.lm` packages, declared packages live in
   `.larkin-venv` and are ensured automatically, package modules are imported

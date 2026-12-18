@@ -27,7 +27,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["YamlError", "parse_yaml", "dump_scalar"]
+__all__ = ["YamlError", "parse_yaml", "dump_scalar", "dump_yaml"]
 
 _INT_RE = re.compile(r"^[+-]?(0|[1-9][0-9_]*)$")
 _FLOAT_RE = re.compile(
@@ -521,3 +521,52 @@ def dump_scalar(value: Any) -> str:
     escaped = (text.replace("\\", "\\\\").replace('"', '\\"')
                .replace("\n", "\\n").replace("\t", "\\t"))
     return f'"{escaped}"'
+
+
+def dump_yaml(value: Any, indent: int = 2) -> str:
+    """Serialise Python data as the YAML subset understood by :func:`parse_yaml`.
+
+    Mappings and sequences use block style with ``indent`` spaces per level;
+    scalars go through :func:`dump_scalar`.  Keys are stringified.  Empty
+    collections use the ``{}`` / ``[]`` flow forms.  The result is always a
+    single document ending in a newline (empty input yields ``"null\n"``).
+    """
+    lines: list[str] = []
+
+    def emit(node: Any, level: int) -> None:
+        pad = " " * level
+        if isinstance(node, dict):
+            if not node:
+                lines.append(pad + "{}")
+                return
+            for key, item in node.items():
+                name = dump_scalar(str(key))
+                if isinstance(item, (dict, list)) and item:
+                    lines.append(f"{pad}{name}:")
+                    emit(item, level + indent)
+                elif isinstance(item, dict):
+                    lines.append(f"{pad}{name}: {{}}")
+                elif isinstance(item, list):
+                    lines.append(f"{pad}{name}: []")
+                else:
+                    lines.append(f"{pad}{name}: {dump_scalar(item)}")
+            return
+        if isinstance(node, list):
+            if not node:
+                lines.append(pad + "[]")
+                return
+            for item in node:
+                if isinstance(item, (dict, list)) and item:
+                    lines.append(pad + "-")
+                    emit(item, level + indent)
+                elif isinstance(item, dict):
+                    lines.append(pad + "- {}")
+                elif isinstance(item, list):
+                    lines.append(pad + "- []")
+                else:
+                    lines.append(f"{pad}- {dump_scalar(item)}")
+            return
+        lines.append(pad + dump_scalar(node))
+
+    emit(value, 0)
+    return "\n".join(lines) + "\n"

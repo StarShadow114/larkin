@@ -116,7 +116,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.4"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.5-Snapshot1"` in this release). |
 
 ### Example
 
@@ -226,7 +226,8 @@ still requires a project context (`larkin check`).
 
 The runtime implementation lives in Python (`larkin/network_backend.py`). The
 module keeps the v0.2 HTTP client API and adds raw TCP servers/connections for
-custom text or binary payloads.
+custom text or binary payloads. 0.2.5-Snapshot1 adds HTTP verb wrappers, URL
+escaping, DNS resolution, non-blocking TCP polls and UDP datagrams.
 
 ### API
 
@@ -251,6 +252,15 @@ custom text or binary payloads.
 | `Connection.settimeout` / `close` | `fn settimeout(self, ms) -> Void` / `fn close(self) -> Void` | Socket options / close. |
 | `listen` | `fn listen(host: Str, port: Int) -> Server` | Bind and listen on TCP. |
 | `connect` | `fn connect(host: Str, port: Int) -> Connection` | Open a TCP connection. |
+| `put` / `patch` / `delete` / `head` | `fn ...(url, body?) -> Response` | HTTP verb wrappers. |
+| `get_timeout` / `post_timeout` | timed wrappers | GET/POST with `timeout_ms`. |
+| `resolve` | `fn resolve(host: Str) -> [Str]` | DNS addresses for a host. |
+| `url_encode` / `url_decode` | `fn ...(text: Str) -> Str` | Percent escaping. |
+| `query` | `fn query(parts: [Str]) -> Str` | Join escaped query parts with `&`. |
+| `Connection.peer` / `local` / `available` | `fn ...(self) -> Str`/`Int` | Addresses and readiness poll. |
+| `Server.try_accept` / `local` | `fn try_accept(self) -> Connection?` / `fn local(self) -> Str` | Non-blocking accept (`nil` when idle) and bound address. |
+| `UdpSocket` / `listen_udp` | `class UdpSocket { handle: Int }` / `fn listen_udp(host, port) -> UdpSocket` | UDP socket. |
+| `UdpSocket.send` / `recv` / `*_base64` | text or `[source, payload]` | Datagrams; `recv` returns `[source, payload]`. |
 
 Headers use newline-separated `Name: value`. Network failures raise `R0013`.
 The VM is single-threaded: `accept`/`recv` block until data or the configured
@@ -362,7 +372,7 @@ fn main() -> Void {
 |---|---|---|
 | `R0012` | `std::io`, `std::os` | File-system operation failed. |
 | `R0013` | `std::network`, `std::crawler` | HTTP/HTTPS request failed. |
-| `R0014` | `std::json` | JSON parse/serialise failed. |
+| `R0014` | `std::json`, `std::yml` | JSON/YAML parse/serialise failed. |
 | `R0015` | `std::base64` | Base64 decoding failed. |
 | `R0016` | `std::py` | Python bridge call, conversion or import failed. |
 
@@ -517,3 +527,39 @@ fn main() -> Void {
 Always `join` threads before the program exits to observe failures and avoid
 losing output. The debugger only steps the main thread; worker threads run
 without debugger stops.
+
+## 19. `std::yml` — YAML subset values
+
+Added in 0.2.5-Snapshot1. The module uses the same dependency-free YAML subset
+as `project.yml` and `messages/*.yml`; parsed values are opaque `Any` values.
+
+### API
+
+| Item | Signature | Description |
+|---|---|---|
+| `parse` | `fn parse(text: Str) -> Any` | Parse a YAML document. |
+| `parse_file` | `fn parse_file(path: Str) -> Any` | Read and parse a file. |
+| `stringify` | `fn stringify(value: Any) -> Str` | Render block-style YAML. |
+| `get` | `fn get(value: Any, key: Str) -> Any` | Mapping lookup (`nil` on miss). |
+| `array_get` / `array_len` | `fn ...(value: Any, ...)` | Sequence access and length. |
+| `keys` | `fn keys(value: Any) -> [Str]` | Mapping keys. |
+| `kind_of` | `fn kind_of(value: Any) -> Str` | `map`, `seq`, `str`, `int`, `float`, `bool`, `null`. |
+| `as_str` / `as_int` | conversions | Scalar conversion helpers. |
+
+Parse errors reuse `R0014` with the line, column and YAML path from
+`YamlError`. Anchors, aliases, tags, multiple documents and multi-line flow
+collections are unsupported; the root must be a mapping or sequence for
+`parse`, so a scalar produced by `stringify` cannot be read back.
+
+### Example
+
+```larkin
+import std::yml
+
+fn main() -> Void {
+    let doc = yml::parse("name: demo\nports:\n  - 80\n  - 443\n")
+    println(str(yml::get(doc, "name")))
+    println(str(yml::array_get(yml::get(doc, "ports"), 1)))
+    println(yml::stringify(doc))
+}
+```

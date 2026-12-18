@@ -112,7 +112,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         self.assertIn("VirtualASM", manifest["description"])
         self.assertIn("FakeOS", manifest["description"])
         self.assertEqual(manifest["authors"], ["Larkin Contributors"])
-        self.assertTrue(manifest["larkin"].startswith("0.2.4"))
+        self.assertTrue(manifest["larkin"].startswith("0.2.5"))
         self.assertEqual(manifest["dependencies"], {})
         self.assertEqual(manifest["files"], ARCHIVE_FILES)
 

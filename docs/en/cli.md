@@ -44,7 +44,7 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics and the `debug` UI. `auto` is the default and colourises only on a TTY; `NO_COLOR` and `TERM=dumb` disable it. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.4`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-Snapshot1`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
@@ -363,3 +363,19 @@ messages, the `list` current-line marker and the `=>` instruction in
 `auto` sessions stay plain text, so scripted sessions such as
 `printf 'quit\n' | larkin debug app.lk` keep their exact output.
 
+## 17. `larkin config`
+
+Inspect, validate or convert the effective project config. It accepts
+`project.yml` and the 0.2.5 config DSL (`.lkc`, `.lkconfig`, `.config.lks`):
+
+```sh
+larkin config                  # print the effective config as YAML
+larkin config --check          # validate only
+larkin config --json           # print as JSON
+larkin config --emit out.yml   # also write project.yml-style YAML
+larkin config path/to/project  # a different project root
+```
+
+`--check` prints `config ok: <name> (<config file>)`, `--emit` reports the
+written file on stderr. Config diagnostics use the normal renderer; a DSL
+syntax error is E0603. See [project-config.md](project-config.md#14-larkin-config-dsl-lkc--configlks).

@@ -20,13 +20,13 @@ error[E3027]: Unsupported feature
   |
   = explanation:
     The construct is not part of the implemented Larkin subset. Examples include
-    trait bounds (`[T: Show]`), lambdas, closures, dynamic trait objects, and
-    using a generic function as a value. The E4xxx code range is reserved for a
-    future borrow checker, which Larkin does not have today; the language
-    specification deliberately leaves these out of scope for route A.
+    trait bounds (`[T: Show]`), `where` clauses, dynamic trait objects, and an
+    uninstantiated generic function value (`let g = f`). Lambdas, closures,
+    `f::<Int>` values and the E4xxx borrow/ownership rules are implemented in
+    0.2.4; those features are deliberately not listed here.
   = help:
     Restructure with the supported features: plain generic parameters, static
-    trait dispatch through `impl`, named functions, and non-generic function
-    values.
+    trait dispatch through `impl`, named functions, anonymous functions and
+    explicitly instantiated generic function values.
 
 aborting due to 1 error(s)  1 warning(s)

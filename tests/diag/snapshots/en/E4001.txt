@@ -1,0 +1,19 @@
+error[E4001]: Cannot borrow `x` as mutable because it is also borrowed
+  --> <file>:5:14
+  |
+5 |     let _b = &mut x
+  |              ^~~~~~
+  |
+  = explanation:
+    A mutable borrow (`&mut x`) gives exclusive access to a local binding. While
+    any shared (`&x`) or mutable borrow of the same binding is active in the
+    enclosing scope, creating another mutable borrow would alias the value.
+  = help:
+    Finish using the earlier pointer before taking the mutable borrow, or put
+    the borrows in separate scopes:
+      {
+        let a = &x
+      }
+      let b = &mut x
+
+aborting due to 1 error(s)

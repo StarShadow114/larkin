@@ -1,6 +1,7 @@
 """Regression tests for the 0.2.4-fix1 editor completion/highlight update.
 
-The version string stays ``0.2.4``.  Covered here:
+At the time of the fix the version string stayed ``0.2.4``; the snapshot series
+that follows bumps it, so this test asserts the current version instead.  Covered here:
 
 * LSP keyword completion and hover help for ``move`` (ownership transfer),
   ``fn`` (declarations, lambda expressions and function types) and ``mut``;
@@ -39,7 +40,7 @@ def _text(relative: str) -> str:
 
 class CompletionTests(unittest.TestCase):
     def test_version_is_still_024(self) -> None:
-        self.assertEqual(__version__, "0.2.4")
+        self.assertEqual(__version__, "0.2.5-Snapshot1")
 
     def test_move_is_completed_with_documentation(self) -> None:
         items = completion_items("", None, {"line": 0, "character": 0})

@@ -42,7 +42,7 @@ commands:
 | `--color` | `auto`、`always`、`never` | 诊断信息与 `debug` 界面的 ANSI 上色策略，默认 `auto`，仅在 TTY 下上色；`NO_COLOR` 与 `TERM=dumb` 会禁用。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.4`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot1`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -318,3 +318,19 @@ task:
 `TERM=dumb` 与管道（非 TTY）下的 `auto` 保持纯文本，因此
 `printf 'quit\n' | larkin debug app.lk` 这类脚本化会话的输出完全不变。
 
+## 17. `larkin config`
+
+查看、校验或转换生效的项目配置。支持 `project.yml` 与 0.2.5 配置 DSL
+（`.lkc`、`.lkconfig`、`.config.lks`）：
+
+```sh
+larkin config                  # 以 YAML 打印生效配置
+larkin config --check          # 只校验
+larkin config --json           # 输出 JSON
+larkin config --emit out.yml   # 同时写出 project.yml 风格的 YAML
+larkin config path/to/project  # 指定其他项目根
+```
+
+`--check` 输出 `config ok: <name> (<config file>)`，`--emit` 在 stderr 报告写出文件。
+配置诊断使用常规渲染器；DSL 语法错误为 E0603。见
+[project-config.md](project-config.md#14-larkin-配置-dsllkc--configlks)。

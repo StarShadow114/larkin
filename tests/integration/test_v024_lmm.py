@@ -184,7 +184,7 @@ class LmmIntegrationTests(unittest.TestCase):
 
         version = run_lmm("--version")
         self.assertEqual(version.returncode, 0, version.stderr)
-        self.assertTrue(version.stdout.strip().startswith("lmm 0.2.4"))
+        self.assertTrue(version.stdout.strip().startswith("lmm 0.2.5"))
 
         self._publish(package)
         consumer = _consumer_project(

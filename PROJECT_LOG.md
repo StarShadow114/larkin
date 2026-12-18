@@ -744,3 +744,67 @@ invalidation, no new diagnostic code, no compiler/VM change).
 * Tests: `tests/unit/test_editor_024_fix1.py` (13): completion/documentation,
   hover, turbofish context (including buffer types), trigger characters,
   Vim highlight links and patterns, omnifunc and Tree-sitter queries.
+
+## Phase 14 — v0.2.5-Snapshot1: closing 0.2.4 gaps, LSP power-up, network and `std::yml`
+
+First snapshot of the 0.2.5 cycle (theme: close 0.2.4 gaps, super-charge
+LSP/completion, make `std::network` unstoppable; `std::yml` added to the plan).
+
+* Version: `0.2.5-Snapshot1` (`larkin/__init__.py`, `larkin/project.py`,
+  `stdlib/std/sys.lk`, docs); PEP 440 `0.2.5.dev1` in `pyproject.toml`.
+  Cache key changes invalidate the incremental cache once as designed.
+* 0.2.4 leftovers: `std::sys::version()` still said `0.2.4-PreRelease2`;
+  `R0014` English/Chinese title/explain/help now say JSON/YAML (reused by
+  `std::yml`), catalog stays at 149 codes.
+* `larkin/lsp_project.py`: `ProjectIndex.dependency_roots`, `build_index`
+  scans `dependencies:` path roots and already-cached git clones, mapping
+  module names with the dependency-name prefix (`http::client`); `resolve` and
+  `root_for_path` consider dependency roots; read-only (no cloning).
+* `larkin/lsp.py`: `_imported_names`, `_lsp_index`, `_module_source`,
+  `_find_exported_decl`, `_cross_module_lookup` (hover/definition on
+  qualified names, imported names, import aliases, unsaved-buffer overlay),
+  `workspace_symbols`, `_import_completion_items`, `_turbofish` context from
+  fix1, `workspaceSymbolProvider` capability and `workspace/symbol` dispatch;
+  `_STDLIB_HELP`/`_DEFAULT_STDLIB_MODULES` gain `std::yml`. Duplicate
+  `std::ast` help key removed.
+* `larkin/yamlparse.py`: `dump_yaml` (block-style round-trip writer);
+  `larkin/network_backend.py`: DNS `resolve`, `peer`/`local`/`available`,
+  `try_accept`, UDP listen/send/recv (text + Base64), `url_encode`/`url_decode`.
+  19 internal builtins registered in `larkin/checker.py`,
+  `larkin/bytecode.py` and `larkin/vm.py`; no new opcode or diagnostic code.
+* `stdlib/std/yml.lk` (new) and `stdlib/std/network.lk`: HTTP verb wrappers,
+  timeout wrappers, URL/query helpers, `resolve`, `Connection`/`Server`
+  extensions and `UdpSocket`.
+* Bilingual docs: new `docs/{en,zh}/version/v0.2.5.md`, `tools/check-docs.py`
+  REQUIRED entry, content/FAQ/CLI/project-config/stdlib/ARCHITECTURE/VASM_SPEC/
+  README and LazyVim README + plugin header version strings; stdlib.md gains
+  §19 `std::yml` and the extended network API table.
+* Editor: `autoload/larkin/omni.vim` module list gains `std::yml`.
+* Snapshot harness: `tests/diag/cases/E4001.lk`–`E4006.lk`, 12 bilingual
+  snapshots, `snapshots/index.json` entries, E3027/R0014 snapshot wording
+  synced with the 0.2.4/0.2.5 message tables.
+* 0.2.4 three-batch editor wrap-up: `_SYNTAX_SNIPPETS` (lambda, function
+  type, `&mut`, `move`, `together` + config `task` templates) gated on client
+  `snippetSupport` (recorded at initialize), `_syntax_help_at` hover for `&mut`
+  and `::<`, Tree-sitter `function_type`/`capture_list` queries, and
+  `larkin task`'s config-agnostic messages.
+* Larkin config DSL: `larkin/config_dsl.py` parses `.lkc` / `.lkconfig` /
+  `.config.lks` into a project.yml-shaped dict (literal-only, no execution);
+  `project.py` `find_project`/`locate_config`/`_load_project` accept it with
+  `project.yml` priority and `config_path` pointing at the real file; DSL
+  syntax errors use E0603 (message wording + E0603 snapshots updated).
+  `larkin config` CLI (`--check`, `--json`, `--emit`). LSP `_CONFIG_SOURCE`
+  diagnostics (`LKC1`), config completion/hover/document symbols and dispatch
+  that never feeds config buffers to the Larkin parser. Editor assets:
+  `ftdetect/larkinconfig.vim`, `syntax/larkinconfig.vim`,
+  `ftplugin/larkinconfig.vim`, `autoload/larkin/config_omni.vim`,
+  `lua/plugins/larkin.lua` filetype + `filetypes` additions.
+* Docs: bilingual v0.2.5.md §6–§7 (editor wrap-up and config DSL),
+  `project-config.md` §14, `cli.md` §17, LazyVim README §5.4 + install tree,
+  content/FAQ/README entries; `tools/check-docs.py` passes (56 files).
+* Tests: `tests/unit/test_config_dsl.py` (20),
+  `tests/integration/test_config_dsl.py` (4),
+  `tests/unit/test_lsp_025_snapshot1.py` (12),
+  `tests/integration/test_v025.py` (1 real `larkin lsp` subprocess),
+  `tests/integration/test_std_025.py` (6); version assertions updated in
+  `test_cli_commands.py`, `test_project.py`, `test_editor_024_fix1.py`.

@@ -2875,6 +2875,147 @@ class VM:
         except OSError as error:
             raise self._network_error("recv_base64", error) from None
 
+    # -- std::yml (0.2.5-Snapshot1) ------------------------------------
+    def _builtin__yml_parse(self, args: list[Any]) -> Any:
+        from .yamlparse import YamlError, parse_yaml
+
+        text = args[0]
+        if type(text) is not str:
+            raise _data_type_error("_yml_parse", text)
+        try:
+            return parse_yaml(text)
+        except YamlError as error:
+            raise LarkinRuntimeError("R0014", {"msg": str(error)}) from None
+
+    def _builtin__yml_stringify(self, args: list[Any]) -> Any:
+        from .yamlparse import dump_yaml
+
+        try:
+            return dump_yaml(args[0])
+        except (TypeError, ValueError) as error:
+            raise LarkinRuntimeError("R0014", {"msg": str(error)}) from None
+
+    def _builtin__yml_get(self, args: list[Any]) -> Any:
+        value, key = args
+        if isinstance(value, dict) and type(key) is str:
+            return value.get(key, NIL)
+        return NIL
+
+    def _builtin__yml_array_get(self, args: list[Any]) -> Any:
+        value, index = args
+        if isinstance(value, list) and type(index) is int and 0 <= index < len(value):
+            return value[index]
+        return NIL
+
+    def _builtin__yml_array_len(self, args: list[Any]) -> Any:
+        value = args[0]
+        return len(value) if isinstance(value, (list, dict, str)) else 0
+
+    def _builtin__yml_keys(self, args: list[Any]) -> Any:
+        value = args[0]
+        return [str(key) for key in value] if isinstance(value, dict) else []
+
+    def _builtin__yml_type(self, args: list[Any]) -> Any:
+        value = args[0]
+        if value is NIL or value is None:
+            return "null"
+        if isinstance(value, bool):
+            return "bool"
+        if type(value) is int:
+            return "int"
+        if type(value) is float:
+            return "float"
+        if isinstance(value, str):
+            return "str"
+        if isinstance(value, dict):
+            return "map"
+        if isinstance(value, list):
+            return "seq"
+        return "any"
+
+    # -- network / URL extensions (0.2.5-Snapshot1) --------------------
+    def _net_call(self, operation: str, method: str, *args: Any) -> Any:
+        try:
+            return getattr(self._network(), method)(*args)
+        except OSError as error:
+            raise self._network_error(operation, error) from None
+
+    def _builtin__net_resolve(self, args: list[Any]) -> Any:
+        host = args[0]
+        if type(host) is not str:
+            raise _data_type_error("_net_resolve", host)
+        return self._net_call("resolve", "resolve", host)
+
+    def _builtin__net_peer(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_peer", handle)
+        return self._net_call("peer", "peer", handle)
+
+    def _builtin__net_local(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_local", handle)
+        return self._net_call("local", "local", handle)
+
+    def _builtin__net_available(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_available", handle)
+        return self._net_call("available", "available", handle)
+
+    def _builtin__net_try_accept(self, args: list[Any]) -> Any:
+        handle = args[0]
+        if type(handle) is not int:
+            raise _data_type_error("_net_try_accept", handle)
+        return self._net_call("try_accept", "try_accept", handle)
+
+    def _builtin__net_udp_listen(self, args: list[Any]) -> Any:
+        host, port = args
+        if type(host) is not str or type(port) is not int:
+            raise _data_type_error("_net_udp_listen", host, port)
+        return self._net_call("udp_listen", "udp_listen", host, port)
+
+    def _builtin__net_udp_send(self, args: list[Any]) -> Any:
+        handle, host, port, text = args
+        if type(handle) is not int or type(host) is not str or \
+                type(port) is not int or type(text) is not str:
+            raise _data_type_error("_net_udp_send", handle, host, port, text)
+        self._net_call("udp_send", "udp_send", handle, host, port, text)
+        return NIL
+
+    def _builtin__net_udp_send_b64(self, args: list[Any]) -> Any:
+        handle, host, port, data = args
+        if type(handle) is not int or type(host) is not str or \
+                type(port) is not int or type(data) is not str:
+            raise _data_type_error("_net_udp_send_b64", handle, host, port, data)
+        self._net_call("udp_send", "udp_send", handle, host, port, data, True)
+        return NIL
+
+    def _builtin__net_udp_recv(self, args: list[Any]) -> Any:
+        handle, limit = args
+        if type(handle) is not int or type(limit) is not int:
+            raise _data_type_error("_net_udp_recv", handle, limit)
+        return self._net_call("udp_recv", "udp_recv", handle, limit)
+
+    def _builtin__net_udp_recv_b64(self, args: list[Any]) -> Any:
+        handle, limit = args
+        if type(handle) is not int or type(limit) is not int:
+            raise _data_type_error("_net_udp_recv_b64", handle, limit)
+        return self._net_call("udp_recv", "udp_recv", handle, limit, True)
+
+    def _builtin__url_encode(self, args: list[Any]) -> Any:
+        text = args[0]
+        if type(text) is not str:
+            raise _data_type_error("_url_encode", text)
+        return self._network().url_encode(text)
+
+    def _builtin__url_decode(self, args: list[Any]) -> Any:
+        text = args[0]
+        if type(text) is not str:
+            raise _data_type_error("_url_decode", text)
+        return self._network().url_decode(text)
+
     def _builtin__net_close(self, args: list[Any]) -> Any:
         handle = args[0]
         if type(handle) is not int:

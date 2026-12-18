@@ -49,6 +49,7 @@ __all__ = [
     "encode_message", "error_response", "run", "main", "position_to_offset",
     "offset_to_position", "span_to_range", "analyze_document",
     "analyze_documents", "completion_items", "hover_at", "definition_at",
+    "workspace_symbols",
     "document_symbols", "analyze_vas_source", "vas_completion_items",
     "vas_hover_at", "vas_definition_at", "vas_document_symbols",
 ]
@@ -68,6 +69,9 @@ _SOURCE_SUFFIXES = (".lk", ".lks", ".lki")
 #: VirtualASM assembly sources (v0.2.4); never sent to the Larkin parser.
 _VAS_SOURCE = "larkin-vas"
 _VAS_LANGUAGE_IDS = frozenset({"vas", "vasm", "virtualasm"})
+#: Larkin config DSL files (0.2.5-Snapshot1); never sent to the Larkin parser.
+_CONFIG_SOURCE = "larkin-config"
+_CONFIG_LANGUAGE_IDS = frozenset({"larkinconfig", "larkin-config", "lkc"})
 
 
 # --------------------------------------------------------------------------
@@ -331,7 +335,7 @@ _BUILTINS = (
 _DEFAULT_STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
     "std::network", "std::crawler", "std::py", "std::time", "std::random",
-    "std::path", "std::hash", "std::isyu", "std::thread",
+    "std::path", "std::hash", "std::isyu", "std::thread", "std::yml",
 )
 _STDLIB_SCAN_CACHE: tuple[str, ...] | None = None
 
@@ -442,17 +446,17 @@ _STDLIB_HELP: dict[str, str] = {
     "std::sys": "Runtime information: `argv`, `exit`, `platform`, `version`, `stdout`, `stderr`.",
     "std::json": "JSON support: `parse`, `stringify`, `get` and `as_*` accessors.",
     "std::base64": "Base64 encoding/decoding: `encode`, `decode`.",
-    "std::ast": "Compiler introspection: `dump(source)`, `json(source)`.",
     "std::network": "HTTP client plus TCP `Server`/`Connection` for servers and custom payloads.",
     "std::crawler": "HTML link scanning and crawling: `links(html)`, `crawl(url, depth)` (future).",
     "std::py": "Embedded Python bridge: `import_module`, `call`, `call_value`, `getattr`, `eval`, `to_str`, ... (trusted code only).",
-    "std::ast": "Parser access: `dump`, `json`, `tokens`, `validate`, `format`, `symbols`, `diagnostics`.",
+    "std::ast": "Parser/compiler introspection: `dump`, `json`, `tokens`, `validate`, `format`, `symbols`, `diagnostics` (`dump(source)`, `json(source)`).",
     "std::time": "Clock helpers: `now`, `unix_ms`, `sleep_ms`, `format`, `iso8601`.",
     "std::random": "Pseudo-random numbers: `seed`, `int`, `float`, `choice`, `shuffle`.",
     "std::path": "Path helpers: `join`, `basename`, `dirname`, `extname`, `abspath`, `normpath`, `exists`.",
     "std::hash": "Digests: `sha256`, `sha1`, `md5` and `crc32`.",
     "std::isyu": "ISYU (I'm Starting You Up): run another Larkin/.lks script with `run`, `run_code`, `capture`.",
     "std::thread": "OS threads on the shared VM: `spawn(fn, args)`, `Thread.join`, `count`.",
+    "std::yml": "YAML subset values: `parse`, `parse_file`, `stringify`, `get`, `array_get`, `array_len`, `keys`, `kind_of`, `as_str`, `as_int` (0.2.5-Snapshot1).",
 }
 _KIND_HELP: dict[str, str] = {
     "E": "Error kind `E`: a user-defined error raised via `CustomError(E, code, message)`.",
@@ -463,6 +467,25 @@ _COMMON_METHODS = (
     "read", "write", "close", "flush", "enter", "exit", "get", "post",
     "as_int", "as_str", "stringify", "headers", "body", "status", "json",
 )
+#: Snippet templates for the three 0.2.4 formal-release batches, offered by
+#: completion only when the client advertises ``snippetSupport``.  Each item
+#: keeps ``filterText`` equal to the trigger word so editors that filter by
+#: prefix still show the template while typing.
+_SYNTAX_SNIPPETS: tuple[tuple[str, str, str, str], ...] = (
+    ("fn(...) { ... }", "fn", "fn(${1:x: Int}) -> ${2:Int} { $0 }",
+     "Anonymous function (lambda) with by-value captures (0.2.4 §8.6)."),
+    ("fn(Int) -> Int", "fn", "fn(${1:Int}) -> ${2:Int}",
+     "Function type; lambdas are accepted where a `fn(...)` type is expected."),
+    ("&mut x", "&mut", "&mut ${1:x}",
+     "Exclusive mutable borrow; conflicts report E4001/E4002/E4003/E4005 (0.2.4 §8.7)."),
+    ("move x", "move", "move ${1:x}",
+     "Transfer ownership of a local binding; later uses report E4006 (0.2.4 §8.7)."),
+    ("together { share ... }", "together",
+     "together { share ${1:a}; share ${2:b} }",
+     "Evaluate two or more share expressions into a tuple (0.2.4-PreRelease1)."),
+)
+
+
 _KIND = {"keyword": 14, "type": 22, "function": 3, "method": 2, "variable": 6,
          "field": 5, "class": 7, "struct": 22, "enum": 13, "enum_member": 20,
          "interface": 11, "module": 9}
@@ -902,6 +925,56 @@ def analyze_document(
     return diagnostics.get(key, [])
 
 
+def workspace_symbols(
+    query: str = "",
+    path: Path | None = None,
+    workspace_root: Path | None = None,
+    open_sources: dict[Path, str] | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    """LSP ``workspace/symbol`` over every indexed module.
+
+    Project, package, dependency and standard-library modules are all searched;
+    unsaved buffers overlay their on-disk text.  Standard-library hits are
+    restricted to exported declarations to keep the result list useful.
+    """
+    index = _lsp_index(path, workspace_root)
+    if index is None:
+        return []
+    needle = (query or "").strip().lower()
+    results: list[dict[str, Any]] = []
+    for info in sorted(index.modules_by_path.values(), key=lambda item: item.name):
+        source = _module_source(info.path, index, open_sources)
+        if source is None:
+            continue
+        module, _context, _bag = _parse_buffer(source, info.path)
+        if module is None:
+            continue
+        for decl in getattr(module, "decls", []) or []:
+            name = _decl_name(decl)
+            if not name or isinstance(decl, ast.ImportDecl):
+                continue
+            if info.is_stdlib and not getattr(decl, "exported", False):
+                continue
+            if needle and needle not in name.lower():
+                continue
+            span = getattr(decl, "span", None)
+            if not isinstance(span, Span):
+                continue
+            results.append({
+                "name": name,
+                "kind": _decl_kind(decl),
+                "containerName": info.name,
+                "location": {
+                    "uri": path_to_uri(info.path),
+                    "range": _name_range(source, span, name),
+                },
+            })
+            if len(results) >= limit:
+                return results
+    return results
+
+
 # --------------------------------------------------------------------------
 # Completion
 # --------------------------------------------------------------------------
@@ -918,7 +991,8 @@ def _dedupe_by_label(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
-def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, Any]]:
+def _symbol_completion_items(source: str, path: Path | None,
+                             snippets: bool = False) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     add = items.append
     for keyword in _KEYWORDS:
@@ -951,6 +1025,17 @@ def _symbol_completion_items(source: str, path: Path | None) -> list[dict[str, A
             if isinstance(name, str) and name and name not in ("self", "_") and node_kind in (
                     "LetStmt", "ForExpr", "Param", "BindingPat", "WithBinding"):
                 add({"label": name, "kind": _KIND["variable"], "detail": "local"})
+    if snippets:
+        for label, trigger, insert, help_text in _SYNTAX_SNIPPETS:
+            items.append({
+                "label": label,
+                "kind": 15,  # CompletionItemKind.Snippet
+                "detail": "Larkin syntax template",
+                "filterText": trigger,
+                "insertText": insert,
+                "insertTextFormat": 2,  # InsertTextFormat.Snippet
+                "documentation": {"kind": "markdown", "value": help_text},
+            })
     return _dedupe_by_label(items)
 
 
@@ -1081,6 +1166,58 @@ def _module_member_items(
     return _dedupe_by_label(items)
 
 
+def _import_completion_items(
+    prefix: str,
+    path: Path | None,
+    workspace_root: Path | None,
+) -> list[dict[str, Any]]:
+    """Module-name completion after ``import`` / ``from``."""
+    match = re.search(r"\b(?:import|from)\s+([A-Za-z_0-9:]*)$", prefix)
+    if match is None:
+        return []
+    typed = match.group(1)
+    index = _lsp_index(path, workspace_root)
+    if index is None:
+        return []
+    kinds: dict[str, str] = {}
+    for name, info in index.project_modules.items():
+        if info.root in index.dependency_roots.values():
+            kinds[name] = "dependency module"
+        elif info.is_package:
+            kinds[name] = "package module"
+        else:
+            kinds[name] = "project module"
+    for name, info in index.stdlib_modules.items():
+        kinds.setdefault(name, "stdlib module")
+    for name in index.package_roots:
+        kinds.setdefault(name, "package")
+    for name in index.dependency_roots:
+        kinds.setdefault(name, "dependency")
+    items: list[dict[str, Any]] = []
+    base = typed.rsplit("::", 1)[0] if "::" in typed else ""
+    child_prefix = base + "::" if base else ""
+    seen: set[str] = set()
+    for name in sorted(kinds):
+        if child_prefix:
+            if not name.startswith(typed):
+                continue
+            label = name[len(child_prefix):].split("::", 1)[0]
+        else:
+            label = name.split("::", 1)[0]  # first segment of a module path
+        if not label.startswith(typed.rsplit("::", 1)[-1]) or label in seen:
+            continue
+        seen.add(label)
+        kind = kinds[name]
+        documentation = _STDLIB_HELP.get(name, f"`{name}` — {kind}.")
+        items.append({
+            "label": label,
+            "kind": _KIND["module"],
+            "detail": (base + "::" + label) if child_prefix else kind,
+            "documentation": {"kind": "markdown", "value": documentation},
+        })
+    return items
+
+
 def _member_completion_items(
     source: str,
     path: Path | None,
@@ -1119,7 +1256,8 @@ def _member_completion_items(
 
 def completion_items(source: str, path: Path | None = None,
                      position: dict[str, Any] | None = None,
-                     workspace_root: Path | None = None) -> list[dict[str, Any]]:
+                     workspace_root: Path | None = None,
+                     snippets: bool = False) -> list[dict[str, Any]]:
     """LSP ``CompletionItem`` list for ``position`` in ``source``."""
     if _is_vas_path(path):
         return vas_completion_items(source, path, position, workspace_root)
@@ -1129,12 +1267,178 @@ def completion_items(source: str, path: Path | None = None,
     except Exception:  # pragma: no cover - defensive
         offset = 0
     prefix = source[source.rfind("\n", 0, offset) + 1:offset]
+    imported = _import_completion_items(prefix, path, workspace_root)
+    if imported:
+        return imported
     turbofish = _turbofish_completion_items(source, path, prefix)
     if turbofish:
         return turbofish
     if re.search(r"(?:\.|::)\s*[A-Za-z_0-9]*$", prefix):
         return _member_completion_items(source, path, prefix, workspace_root)
-    return _symbol_completion_items(source, path)
+    return _symbol_completion_items(source, path, snippets=snippets)
+
+
+# --------------------------------------------------------------------------
+# Cross-module navigation (0.2.5-Snapshot1)
+# --------------------------------------------------------------------------
+
+
+def _lsp_index(path: Path | None, workspace_root: Path | None = None):
+    """Build the directory-scanned module index (never raises)."""
+    try:
+        return lsp_project.build_index(
+            path, workspace_root, max_files=2000, max_bytes=32 * 1024 * 1024
+        )
+    except Exception:  # pragma: no cover - defensive
+        return None
+
+
+def _imported_names(module: Any) -> dict[str, tuple[str, str]]:
+    """Names introduced by ``import { a, b as c } from a::b`` declarations.
+
+    Maps the local name to ``(canonical module path, original name)``.
+    """
+    result: dict[str, tuple[str, str]] = {}
+    for decl in getattr(module, "decls", []) or []:
+        if not isinstance(decl, ast.ImportDecl) or decl.kind != "names":
+            continue
+        target = "::".join(str(part) for part in (decl.path or []))
+        for name in getattr(decl, "names", None) or []:
+            original = getattr(name, "name", None)
+            alias = getattr(name, "alias", None) or original
+            if isinstance(alias, str) and isinstance(original, str):
+                result[alias] = (target, original)
+    return result
+
+
+def _module_source(
+    target: Path,
+    index: Any,
+    open_sources: dict[Path, str] | None,
+) -> str | None:
+    """Read a module's source, preferring an unsaved editor buffer."""
+    key = lsp_project.normalize_path(target)
+    if open_sources is not None:
+        for candidate, text in open_sources.items():
+            if lsp_project.normalize_path(candidate) == key:
+                return text
+    try:
+        return target.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def _find_exported_decl(target_source: str, target: Path, symbol: str):
+    """Locate ``symbol`` among a module's exported declarations and members."""
+    target_ast, _context, _bag = _parse_buffer(target_source, target)
+    if target_ast is None:
+        return None
+    for decl in getattr(target_ast, "decls", []) or []:
+        if not getattr(decl, "exported", False):
+            continue
+        if _decl_name(decl) == symbol:
+            return decl
+        for attribute in ("methods", "fields", "variants"):
+            members = getattr(decl, attribute, None)
+            for member in (members if isinstance(members, list) else []):
+                if getattr(member, "name", None) == symbol:
+                    return member
+    return None
+
+
+def _cross_module_lookup(
+    source: str,
+    path: Path | None,
+    word: str,
+    offset: int,
+    workspace_root: Path | None = None,
+    open_sources: dict[Path, str] | None = None,
+) -> dict[str, Any] | None:
+    """Resolve a qualified or imported symbol to its defining module.
+
+    Returns ``{"uri", "range", "detail", "module"}`` or ``None``.  The lookup
+    is read-only: it never writes the working tree, clones a repository or
+    touches the build cache.  ``open_sources`` overlays unsaved buffers so
+    ``<gd>`` lands on the text currently visible in the editor.
+    """
+    if not word:
+        return None
+    module, _context, _bag = _parse_buffer(source, path)
+    if module is None:
+        return None
+    aliases = _import_aliases(module)
+    imports = _imported_names(module)
+
+    symbol: str | None = None
+    if "::" in word:
+        parts = word.split("::")
+        symbol = parts[-1]
+        qualifier = parts[:-1]
+        if qualifier and qualifier[0] in aliases:
+            resolved = aliases[qualifier[0]].split("::")
+            qualifier = resolved + qualifier[1:]
+        module_path = qualifier
+    else:
+        # An ``import a::b`` alias names a whole module; check it before
+        # interpreting the same word as a member of a ``::`` path.
+        if word in aliases:
+            module_path = aliases[word].split("::")
+            symbol = None
+        elif word in imports:
+            module_path = imports[word][0].split("::")
+            symbol = imports[word][1]
+        else:
+            # Word right after ``::``: recover the qualifier from the line prefix.
+            line_start = source.rfind("\n", 0, offset) + 1
+            prefix = source[line_start:offset]
+            match = re.search(
+                r"([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)::\s*[A-Za-z_0-9]*$", prefix
+            )
+            if match is None:
+                return None
+            qualifier = match.group(1).split("::")
+            symbol = word
+            if qualifier and qualifier[0] in aliases:
+                resolved = aliases[qualifier[0]].split("::")
+                qualifier = resolved + qualifier[1:]
+            module_path = qualifier
+    if not module_path:
+        return None
+
+    index = _lsp_index(path, workspace_root)
+    if index is None:
+        return None
+    # First the exact module (``math::abs`` -> module ``math``, symbol ``abs``).
+    resolved = index.resolve(module_path, importer_root=(
+        index.root_for_path(path) if path is not None else None
+    ))
+    if resolved is None:
+        return None
+    canonical, target = resolved
+    target_source = _module_source(target, index, open_sources)
+    if target_source is None:
+        return None
+    if symbol is None:
+        # The cursor is on an import alias: jump to the module itself.
+        return {
+            "uri": path_to_uri(target),
+            "range": {"start": {"line": 0, "character": 0},
+                      "end": {"line": 0, "character": 0}},
+            "detail": f"module {canonical}",
+            "module": canonical,
+        }
+    decl = _find_exported_decl(target_source, target, symbol)
+    if decl is None:
+        return None
+    span = getattr(decl, "span", None)
+    if not isinstance(span, Span):
+        return None
+    return {
+        "uri": path_to_uri(target),
+        "range": _name_range(target_source, span, _decl_name(decl) or symbol),
+        "detail": _decl_detail(decl),
+        "module": canonical,
+    }
 
 
 # --------------------------------------------------------------------------
@@ -1179,8 +1483,39 @@ def _find_decl_detail(source: str, path: Path | None, word: str) -> str | None:
     return None
 
 
+def _syntax_help_at(source: str, offset: int, word: str,
+                    start: int, end: int) -> tuple[str, int, int] | None:
+    """Hover help for multi-token 0.2.4 syntax (``&mut``, ``::<T>``)."""
+    if word == "mut" and start > 0 and source[start - 1] == "&":
+        return (
+            "**mutable borrow** `&mut x`\n\nExclusive mutable borrow of a local "
+            "binding; conflicts with other borrows report E4001/E4002/E4003/E4005, "
+            "and escaping the owning scope reports E4004 (0.2.4 borrow checker).",
+            start - 1, end,
+        )
+    # `::<` is two tokens (`::` and `<`); hovering either part shows the
+    # explicit generic function value help.  A word inside the type argument
+    # list keeps its usual type hover.
+    if end >= 2 and source[end - 2:end] == "::" and end < len(source) \
+            and source[end] == "<":
+        colon = end - 2
+    elif not word and source[max(0, offset - 3):offset] == "::<":
+        colon = offset - 3
+    else:
+        colon = -1
+    if colon >= 0:
+        return (
+            "**turbofish** `name::<T>`\n\nExplicitly instantiate a generic "
+            "function as a first-class value; an uninstantiated generic "
+            "function value is E3027. `::<` is not a token of its own (0.2.4 §8.6).",
+            colon, colon + 3,
+        )
+    return None
+
+
 def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | None = None,
-             uri: str | None = None) -> dict[str, Any] | None:
+             uri: str | None = None, workspace_root: Path | None = None,
+             open_sources: dict[Path, str] | None = None) -> dict[str, Any] | None:
     """Return an LSP ``Hover`` for ``position`` or ``None``."""
     if _is_vas_path(path) or _is_vas_uri(uri):
         return vas_hover_at(source, position, uri)
@@ -1206,7 +1541,21 @@ def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | N
                 "no numeric conversion, and the target type may not be an optional."
             )
     if value is None:
+        syntax_help = _syntax_help_at(source, offset, word, start, end)
+        if syntax_help is not None:
+            value, start, end = syntax_help
+    if value is None:
         value = _hover_markdown(word)
+    if value is None:
+        target = _cross_module_lookup(
+            source, path, word, start, workspace_root=workspace_root,
+            open_sources=open_sources,
+        )
+        if target is not None:
+            value = (
+                f"```larkin\n{target['detail']}\n```\n\n"
+                f"*module* `{target['module']}`"
+            )
     if value is None:
         detail = _find_decl_detail(source, path, word)
         if detail is None:
@@ -1218,7 +1567,8 @@ def hover_at(source: str, path: Path | None = None, position: dict[str, Any] | N
 
 
 def definition_at(source: str, path: Path | None = None, position: dict[str, Any] | None = None,
-                  uri: str | None = None) -> dict[str, Any] | None:
+                  uri: str | None = None, workspace_root: Path | None = None,
+                  open_sources: dict[Path, str] | None = None) -> dict[str, Any] | None:
     """Best-effort ``textDocument/definition`` for the symbol at ``position``."""
     if _is_vas_path(path) or _is_vas_uri(uri):
         return vas_definition_at(source, path, position, uri)
@@ -1227,9 +1577,15 @@ def definition_at(source: str, path: Path | None = None, position: dict[str, Any
         offset = position_to_offset(source, position)
     except Exception:  # pragma: no cover - defensive
         return None
-    word, _start, _end = _word_at(source, offset)
+    word, start, _end = _word_at(source, offset)
     if not word:
         return None
+    target = _cross_module_lookup(
+        source, path, word, start, workspace_root=workspace_root,
+        open_sources=open_sources,
+    )
+    if target is not None:
+        return {"uri": target["uri"], "range": target["range"]}
     module, _context, _bag = _parse_buffer(source, path)
     if module is None:
         return None
@@ -1269,6 +1625,221 @@ def definition_at(source: str, path: Path | None = None, position: dict[str, Any
     preceding = [entry for entry in candidates if entry[0] <= offset]
     chosen = max(preceding, key=lambda entry: entry[0]) if preceding else min(candidates, key=lambda e: e[0])
     return {"uri": uri, "range": _name_range(source, chosen[1], chosen[2])}
+
+
+# --------------------------------------------------------------------------
+# Larkin config DSL support (0.2.5-Snapshot1)
+# --------------------------------------------------------------------------
+
+
+def _is_config_path(path: Path | None) -> bool:
+    """True for ``.lkc`` / ``.lkconfig`` / ``.config.lks`` files."""
+    from . import config_dsl
+
+    return config_dsl.is_lkc_path(path)
+
+
+def _is_config_uri(uri: str | None) -> bool:
+    from . import config_dsl
+
+    if not isinstance(uri, str) or not uri:
+        return False
+    try:
+        path = uri_to_path(uri)
+    except Exception:  # pragma: no cover - defensive
+        path = None
+    if path is not None and _is_config_path(path):
+        return True
+    cleaned = uri.split("?", 1)[0].split("#", 1)[0].lower()
+    return cleaned.endswith(config_dsl.LKC_SUFFIXES) or cleaned.endswith(
+        config_dsl.CONFIG_SCRIPT_NAME
+    )
+
+
+def _is_config_document(document: "Document") -> bool:
+    return (
+        _is_config_path(getattr(document, "path", None))
+        or _is_config_uri(getattr(document, "uri", None))
+        or (isinstance(getattr(document, "language_id", None), str)
+            and document.language_id.strip().lower() in _CONFIG_LANGUAGE_IDS)
+    )
+
+
+def config_diagnostics(text: str) -> list[dict[str, Any]]:
+    """LSP diagnostics for a config DSL buffer (syntax problems only)."""
+    from . import config_dsl
+
+    _data, issues = config_dsl.parse_lkc(text)
+    result: list[dict[str, Any]] = []
+    for issue in issues:
+        line = max(0, issue.line - 1)
+        col = max(0, issue.col - 1)
+        result.append({
+            "range": {
+                "start": {"line": line, "character": col},
+                "end": {"line": line, "character": col + 1},
+            },
+            "severity": 1,
+            "code": "LKC1",
+            "source": _CONFIG_SOURCE,
+            "message": issue.message,
+        })
+    return result
+
+
+def _config_section_at(text: str, offset: int) -> str:
+    """Innermost config section name containing ``offset`` ("" at top level)."""
+    from . import config_dsl
+
+    try:
+        tokens = config_dsl._tokenize(text[:offset])
+    except Exception:  # pragma: no cover - incomplete buffer
+        return ""
+    stack: list[str] = []
+    for index, token in enumerate(tokens):
+        if token.value == "{":
+            name = ""
+            if index > 0 and tokens[index - 1].kind == "word":
+                name = tokens[index - 1].value
+            stack.append("" if name == "config" else name)
+        elif token.value == "}" and stack:
+            stack.pop()
+    for name in reversed(stack):
+        if name:
+            return name
+    return ""
+
+
+def config_completion_items(text: str, position: dict[str, Any],
+                            snippets: bool = False) -> list[dict[str, Any]]:
+    """Completion items for config keys, sections and task names."""
+    from . import config_dsl
+
+    try:
+        offset = position_to_offset(text, position)
+    except Exception:  # pragma: no cover - defensive
+        offset = 0
+    word, start, _end = _word_at(text, offset)
+    prefix = text[text.rfind("\n", 0, offset) + 1:offset]
+    data, _issues = config_dsl.parse_lkc(text)
+    section = _config_section_at(text, start)
+    if section == "task":
+        keys = ["command", "description"]
+    elif section:
+        keys = list(config_dsl.config_keys_for_path(section, data))
+    else:
+        keys = list(config_dsl.config_keys_for_path("", data))
+        keys += ["config", "task"]
+    items: list[dict[str, Any]] = []
+    for key in keys:
+        if word and not key.startswith(word):
+            continue
+        help_text = config_dsl.section_help(
+            f"{section}.{key}" if section else key
+        ) or config_dsl.section_help(key)
+        items.append({
+            "label": key,
+            "kind": 15 if key in ("config", "task", "compiler", "incremental",
+                                  "format", "test", "nestle", "lmm", "packages",
+                                  "dependencies") else 10,
+            "detail": "Larkin config key" if section else "Larkin config section",
+            "documentation": {"kind": "markdown", "value": help_text or f"`{key}`"},
+        })
+    if snippets and not section and (not word or "task".startswith(word)):
+        items.append({
+            "label": "task ${1:name} = \"${2:command}\"",
+            "kind": 15, "detail": "Larkin config task template",
+            "filterText": "task",
+            "insertText": "task ${1:name} = \"${2:command}\"",
+            "insertTextFormat": 2,
+            "documentation": {"kind": "markdown",
+                              "value": "Named shell tasks declared with `task <name> = \"command\"` and run by `larkin task <name>` (0.2.4 §8.5)."},
+        })
+    if section or "=" in prefix or ":" in prefix:
+        for literal in ("true", "false", "nil"):
+            if not word or literal.startswith(word):
+                items.append({
+                    "label": literal, "kind": 20, "detail": "literal",
+                    "documentation": {"kind": "markdown", "value": f"`{literal}`"},
+                })
+    return items
+
+
+def config_hover_at(text: str, position: dict[str, Any]) -> dict[str, Any] | None:
+    """Markdown help for the config key under ``position``."""
+    from . import config_dsl
+
+    try:
+        offset = position_to_offset(text, position)
+    except Exception:  # pragma: no cover - defensive
+        return None
+    word, start, end = _word_at(text, offset)
+    if not word:
+        return None
+    section = _config_section_at(text, start)
+    help_text = config_dsl.section_help(
+        f"{section}.{word}" if section else word
+    ) or config_dsl.section_help(word)
+    if not help_text:
+        return None
+    return {
+        "contents": {"kind": "markdown", "value": f"**config** `{word}`\n\n{help_text}"},
+        "range": {"start": offset_to_position(text, start),
+                  "end": offset_to_position(text, end)},
+    }
+
+
+def config_document_symbols(text: str) -> list[dict[str, Any]]:
+    """Outline of top-level keys, sections and named tasks in a config file."""
+    from . import config_dsl
+
+    data, _issues = config_dsl.parse_lkc(text)
+    lines = text.splitlines()
+
+    def line_of(key: str, after: int = 0) -> int:
+        pattern = re.compile(r"\b" + re.escape(key) + r"\b")
+        for number in range(after, len(lines)):
+            if pattern.search(lines[number]):
+                return number
+        return 0
+
+    def span_for(key: str, after: int = 0) -> dict[str, Any]:
+        index = line_of(key, after)
+        line = lines[index] if lines else ""
+        column = line.find(key) if key in line else 0
+        return {
+            "start": {"line": index, "character": max(0, column)},
+            "end": {"line": index, "character": max(0, column) + len(key)},
+        }
+
+    symbols: list[dict[str, Any]] = []
+    for key, value in data.items():
+        if key == "task" and isinstance(value, dict):
+            children = []
+            for name in value:
+                children.append({
+                    "name": name, "kind": 6,
+                    "range": span_for(name), "selectionRange": span_for(name),
+                })
+            symbols.append({
+                "name": "task", "kind": 9,
+                "range": span_for("task"), "selectionRange": span_for("task"),
+                "children": children,
+            })
+            continue
+        children = []
+        if isinstance(value, dict):
+            for name in value:
+                children.append({
+                    "name": name, "kind": 10,
+                    "range": span_for(name), "selectionRange": span_for(name),
+                })
+        symbols.append({
+            "name": key, "kind": 9 if isinstance(value, dict) else 10,
+            "range": span_for(key), "selectionRange": span_for(key),
+            "children": children,
+        })
+    return symbols
 
 
 # --------------------------------------------------------------------------
@@ -1867,6 +2438,7 @@ def _server_capabilities() -> dict[str, Any]:
         "hoverProvider": True,
         "definitionProvider": True,
         "documentSymbolProvider": True,
+        "workspaceSymbolProvider": True,
         "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
         "foldingRangeProvider": True,
         "workspace": {"workspaceFolders": {"supported": True, "changeNotifications": False}},
@@ -1913,6 +2485,7 @@ class Server:
             "textDocument/completion": self._on_completion,
             "textDocument/hover": self._on_hover,
             "textDocument/definition": self._on_definition,
+            "workspace/symbol": self._on_workspace_symbol,
             "textDocument/documentSymbol": self._on_document_symbol,
             "textDocument/signatureHelp": self._on_signature_help,
             "textDocument/foldingRange": self._on_folding_range,
@@ -2007,6 +2580,13 @@ class Server:
             options = params.get("init_options")
         if isinstance(options, dict):
             self._apply_settings(options)
+        capabilities = params.get("capabilities")
+        completion = capabilities.get("textDocument", {}).get("completion", {}) \
+            if isinstance(capabilities, dict) else {}
+        item = completion.get("completionItem", {}) if isinstance(completion, dict) else {}
+        self.overrides["snippets"] = bool(
+            isinstance(item, dict) and item.get("snippetSupport") is True
+        )
         self.initialized = True
         return {"capabilities": _server_capabilities(),
                 "serverInfo": {"name": "larkin-lsp", "version": __version__}}
@@ -2165,7 +2745,17 @@ class Server:
         groups: dict[Path, list[Document]] = {}
         pathless: list[Document] = []
         standalone_vas: list[Document] = []
+        config_results: dict[str, list[dict[str, Any]]] = {}
         for document in self.documents.values():
+            if _is_config_document(document):
+                # Config DSL buffers have their own diagnostics path; never
+                # feed the DSL text to the Larkin compiler pipeline.
+                try:
+                    config_results[document.uri] = config_diagnostics(document.text)
+                except Exception:
+                    _log_exception(self.stderr, "config diagnostics failed")
+                    config_results[document.uri] = []
+                continue
             if _is_vas_document(document) and not _is_vas_path(document.path):
                 # VirtualASM buffer without a `.vas` path (untitled buffer or a
                 # languageId-only document): assemble it standalone and never
@@ -2238,6 +2828,7 @@ class Server:
                 _log_exception(self.stderr, "VirtualASM diagnostics failed")
                 diagnostics = []
             results[document.uri] = diagnostics
+        results.update(config_results)
         return results
 
     def _publish_analysis(self, suppress: set[str] | None = None) -> None:
@@ -2287,6 +2878,15 @@ class Server:
         self._publish_analysis()
 
     # -- language features --------------------------------------------
+    def _open_sources(self) -> dict[Path, str]:
+        """Unsaved Larkin buffers, keyed by path, for cross-file lookups."""
+        return {
+            document.path: document.text
+            for document in self.documents.values()
+            if (document.path is not None and not _is_vas_document(document)
+                    and not _is_config_document(document))
+        }
+
     def _on_completion(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
         position = self._require_position(params)
@@ -2297,8 +2897,12 @@ class Server:
                 document.text, document.path, position,
                 workspace_root=self.workspace_root,
             )
+        snippets = bool(self.overrides.get("snippets"))
+        if _is_config_document(document):
+            return config_completion_items(document.text, position, snippets=snippets)
         return completion_items(
-            document.text, document.path, position, workspace_root=self.workspace_root
+            document.text, document.path, position,
+            workspace_root=self.workspace_root, snippets=snippets,
         )
 
     def _on_hover(self, params: dict[str, Any]) -> dict[str, Any] | None:
@@ -2308,7 +2912,12 @@ class Server:
             return None
         if _is_vas_document(document):
             return vas_hover_at(document.text, position, document.uri)
-        return hover_at(document.text, document.path, position, document.uri)
+        if _is_config_document(document):
+            return config_hover_at(document.text, position)
+        return hover_at(
+            document.text, document.path, position, document.uri,
+            workspace_root=self.workspace_root, open_sources=self._open_sources(),
+        )
 
     def _on_definition(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)
@@ -2317,7 +2926,12 @@ class Server:
             return None
         if _is_vas_document(document):
             return vas_definition_at(document.text, document.path, position, document.uri)
-        return definition_at(document.text, document.path, position, document.uri)
+        if _is_config_document(document):
+            return None
+        return definition_at(
+            document.text, document.path, position, document.uri,
+            workspace_root=self.workspace_root, open_sources=self._open_sources(),
+        )
 
     def _on_document_symbol(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
@@ -2325,18 +2939,37 @@ class Server:
             return []
         if _is_vas_document(document):
             return vas_document_symbols(document.text)
+        if _is_config_document(document):
+            return config_document_symbols(document.text)
         return document_symbols(document.text, document.path)
+
+    def _on_workspace_symbol(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        query = params.get("query") if isinstance(params, dict) else None
+        if not isinstance(query, str):
+            query = ""
+        path: Path | None = None
+        for document in self.documents.values():
+            if (document.path is not None and not _is_vas_document(document)
+                    and not _is_config_document(document)):
+                path = document.path
+                break
+        return workspace_symbols(
+            query, path, workspace_root=self.workspace_root,
+            open_sources=self._open_sources(),
+        )
 
     def _on_signature_help(self, params: dict[str, Any]) -> dict[str, Any] | None:
         document = self._document_for(params)
         position = self._require_position(params)
-        if document is None or _is_vas_document(document):
+        if (document is None or _is_vas_document(document)
+                or _is_config_document(document)):
             return None
         return signature_help(document.text, document.path, position)
 
     def _on_folding_range(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         document = self._document_for(params)
-        if document is None or _is_vas_document(document):
+        if (document is None or _is_vas_document(document)
+                or _is_config_document(document)):
             return []
         return folding_ranges(document.text, document.path)
 

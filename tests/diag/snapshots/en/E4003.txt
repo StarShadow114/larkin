@@ -1,0 +1,17 @@
+error[E4003]: Cannot use `x` while it is borrowed
+  --> <file>:5:17
+  |
+5 |     println(str(x))
+  |                 ^
+  |
+  = explanation:
+    An active mutable borrow has exclusive access to a binding; reading or
+    writing the original name is not allowed. Likewise, writing through the
+    original name while a shared borrow exists would invalidate that pointer.
+    Lifetimes are inferred from checker scopes, so borrows end at the closing
+    brace of the block in which they were created.
+  = help:
+    Use the pointer (`*p`) while the borrow is active, or end the borrow's scope
+    before touching the original binding.
+
+aborting due to 1 error(s)

@@ -35,12 +35,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import config_dsl
 from .diag import DiagnosticBag
 from .span import Span, synthetic_span
 from .yamlparse import YamlError, dump_scalar, parse_yaml
 
 __all__ = [
     "CONFIG_FILENAME",
+    "CONFIG_SCRIPT_NAME",
+    "LKC_SUFFIXES",
     "DEFAULT_ENTRY",
     "DEFAULT_VERSION",
     "SUPPORTED_LANGS",
@@ -63,8 +66,10 @@ __all__ = [
 ]
 
 CONFIG_FILENAME = "project.yml"
+CONFIG_SCRIPT_NAME = config_dsl.CONFIG_SCRIPT_NAME
+LKC_SUFFIXES = config_dsl.LKC_SUFFIXES
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.2.4"
+DEFAULT_VERSION = "0.2.5-Snapshot1"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"
@@ -298,10 +303,11 @@ def _span_at(source: str, file: str, line: int, col: int) -> Span:
 
 
 def find_project(start: Path) -> Path | None:
-    """Walk upwards from ``start`` and return the directory with ``project.yml``.
+    """Walk upwards from ``start`` and return the directory with a config file.
 
-    ``start`` may be a directory or a file (its parent directory is used).
-    Returns ``None`` when no ``project.yml`` is found up to the filesystem root.
+    ``project.yml`` has priority; otherwise ``.config.lks``, ``*.lkc`` or
+    ``*.lkconfig`` (the 0.2.5 config DSL) marks the root.  ``start`` may be a
+    directory or a file (its parent directory is used).
     """
     path = _abs(Path(start))
     try:
@@ -311,7 +317,7 @@ def find_project(start: Path) -> Path | None:
         return None
     while True:
         try:
-            if (path / CONFIG_FILENAME).is_file():
+            if config_dsl.find_config_file(path) is not None:
                 return path
         except OSError:  # pragma: no cover - defensive
             return None
@@ -322,7 +328,7 @@ def find_project(start: Path) -> Path | None:
 
 
 def locate_config(target: Path) -> Path | None:
-    """Return the ``project.yml`` path that governs ``target``, if any."""
+    """Return the config file that governs ``target``, if any."""
     path = _abs(Path(target))
     try:
         is_file = path.is_file()
@@ -331,7 +337,7 @@ def locate_config(target: Path) -> Path | None:
     root = find_project(path.parent if is_file else path)
     if root is None:
         return None
-    return root / CONFIG_FILENAME
+    return config_dsl.find_config_file(root)
 
 
 # ---------------------------------------------------------------------------
@@ -944,7 +950,8 @@ class _ConfigValidator:
         return dependencies
 
     # -- whole document ------------------------------------------------
-    def load(self, root: Path, entry_override: Path | None = None) -> ProjectConfig:
+    def load(self, root: Path, entry_override: Path | None = None,
+             config_file: Path | None = None) -> ProjectConfig:
         self._unknown(self.raw, "", _TOP_LEVEL_KEYS)
         name = self._string(
             self.raw, "name", "name", root.name or "project", allow_empty=False
@@ -1016,7 +1023,7 @@ class _ConfigValidator:
 
         return ProjectConfig(
             root=root,
-            config_path=root / CONFIG_FILENAME,
+            config_path=config_file or (root / CONFIG_FILENAME),
             name=name,
             version=version,
             authors=authors,
@@ -1046,8 +1053,9 @@ def _load_project(
     root: Path, bag: DiagnosticBag, entry_override: Path | None = None
 ) -> ProjectConfig:
     absolute_root = _abs(Path(root))
-    config_path = absolute_root / CONFIG_FILENAME
-    if not config_path.is_file():
+    config_path = config_dsl.find_config_file(absolute_root)
+    if config_path is None:
+        config_path = absolute_root / CONFIG_FILENAME
         bag.add("E0601", synthetic_span(str(config_path)), path=str(config_path))
         return default_config(absolute_root)
     try:
@@ -1055,19 +1063,34 @@ def _load_project(
     except OSError:  # pragma: no cover - unreadable configuration
         bag.add("E0601", synthetic_span(str(config_path)), path=str(config_path))
         return default_config(absolute_root)
-    try:
-        parsed = parse_yaml(source)
-    except YamlError as exc:
-        span = _span_at(source, str(config_path), exc.line, exc.col)
-        bag.add(
-            "E0611",
-            span,
-            message=exc.message,
-            line=exc.line,
-            col=exc.col,
-            path=exc.path,
-        )
-        return _partial_default(absolute_root, config_path, source)
+    if config_dsl.is_lkc_path(config_path):
+        # Larkin config DSL: parse to a project.yml-shaped dict, then reuse the
+        # normal schema validator (defaults, types, E060x/W0601 diagnostics).
+        parsed, issues = config_dsl.parse_lkc(source, str(config_path))
+        for issue in issues:
+            bag.add(
+                "E0603",
+                _span_at(source, str(config_path), issue.line, issue.col),
+                path=f"{config_path.name}:{issue.line}:{issue.col}",
+                value=issue.message,
+                expected="valid Larkin config DSL syntax",
+            )
+        if issues:
+            return _partial_default(absolute_root, config_path, source)
+    else:
+        try:
+            parsed = parse_yaml(source)
+        except YamlError as exc:
+            span = _span_at(source, str(config_path), exc.line, exc.col)
+            bag.add(
+                "E0611",
+                span,
+                message=exc.message,
+                line=exc.line,
+                col=exc.col,
+                path=exc.path,
+            )
+            return _partial_default(absolute_root, config_path, source)
     if parsed is None:
         parsed = {}
     if not isinstance(parsed, dict):
@@ -1081,7 +1104,7 @@ def _load_project(
         )
         return _partial_default(absolute_root, config_path, source)
     validator = _ConfigValidator(parsed, source, str(config_path), bag)
-    return validator.load(absolute_root, entry_override)
+    return validator.load(absolute_root, entry_override, config_file=config_path)
 
 
 def _partial_default(root: Path, config_path: Path, source: str) -> ProjectConfig:

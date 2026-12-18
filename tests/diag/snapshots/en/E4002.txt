@@ -1,0 +1,15 @@
+error[E4002]: Cannot borrow `x` because it is mutably borrowed
+  --> <file>:5:14
+  |
+5 |     let _b = &x
+  |              ^~
+  |
+  = explanation:
+    An active mutable borrow has exclusive access to the binding, so no shared
+    borrow (`&x`) of the same value can be created until the mutable borrow's
+    scope ends.
+  = help:
+    Move the shared borrow after the mutable borrow's scope, or drop the
+    mutable pointer first.
+
+aborting due to 1 error(s)

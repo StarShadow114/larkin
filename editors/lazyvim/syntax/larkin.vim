@@ -12,7 +12,9 @@
 " lines, strings/chars with escapes, decimal, long (123L), hex and binary
 " numbers, comments, operators, functions, user types, stdlib modules, builtins,
 " error kinds (E/W/R) and CustomError, plus the 0.2.4 formal-release syntax
-" (`fn(...) { ... }` lambdas, `::<T>` turbofish and `&mut` borrows).
+" completed in the 0.2.5 editor wrap-up (`fn(...) { ... }` lambdas and
+" `fn(Int) -> Int` function types, `::<T>` turbofish, `&mut` borrows and `move`
+" ownership; the `task` config DSL has its own syntax file).
 " `repeat` is intentionally NOT a keyword
 " (it remains an ordinary function name).
 

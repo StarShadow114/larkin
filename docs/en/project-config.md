@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.2.4
+version: 0.2.5-Snapshot1
 authors: []
 description: ""
 lang: en
@@ -63,7 +63,7 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.2.4"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.5-Snapshot1"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
@@ -375,3 +375,47 @@ for a key that was never defined. Duplicate keys produce **W0701** (later wins),
 unknown `head_define::*` keys produce **W0702**, malformed syntax is **E0701**
 and a wrong value type is **E0702**. After evaluation the `#let` lines are
 removed before parsing, so they can never be referenced from program code.
+
+## 14. Larkin config DSL (`.lkc` / `.config.lks`)
+
+Since 0.2.5-Snapshot1 a project may use Larkin's own config DSL instead of
+`project.yml`. The same declarative language is used by `*.lkc` / `*.lkconfig`
+files and the project-root `.config.lks` script; `find_project` looks for
+`project.yml` first, then `.config.lks`, then `*.lkc`/`*.lkconfig` in name
+order. All fields, defaults and diagnostics are shared — the DSL is a front-end
+that produces the same dictionary as the YAML parser.
+
+```larkin
+// demo.lkc
+config {
+    name = "demo"
+    version = "0.2.5-Snapshot1"
+    entry = "src/main.lk"
+    lang = "en"
+
+    compiler {
+        optimization = 3
+        debug_info = true
+    }
+
+    task check = "./bin/larkin check ."
+    task greet {
+        command = "echo hello"
+        description = "Say hello"
+    }
+}
+```
+
+Syntax: `key = value` or `key: value`, `section { ... }`, `task <name> = "command"`,
+`task <name> { ... }`, `task { ... }` or an optional `config { ... }` wrapper.
+Values are quoted strings (with `\n`/`\t` escapes), decimal/hex/binary integers,
+floats, `true`/`false`/`nil` and arrays. `#`, `//` and `/* */` comments and `;` /
+`,` separators are accepted. Only literals are allowed: config files never
+execute Larkin code or shell commands (commands run only via `larkin task`).
+
+`larkin config [path]` prints the effective config as YAML; `--check` validates,
+`--json` prints JSON and `--emit FILE` writes `project.yml`-style YAML. A DSL
+syntax error is reported as **E0603** with the file, line and column; unknown
+keys, wrong types and invalid values keep their usual E060x/W0601 codes. See
+[What's new in v0.2.5](version/v0.2.5.md) for the version notes and
+[CLI](cli.md) for `larkin config`.

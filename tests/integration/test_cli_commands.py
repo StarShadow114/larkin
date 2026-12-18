@@ -35,7 +35,7 @@ class CommandBasicsTests(unittest.TestCase):
     def test_version(self) -> None:
         result = run_cli("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("larkin 0.2.4", result.stdout)
+        self.assertIn("larkin 0.2.5-Snapshot1", result.stdout)
 
     def test_help(self) -> None:
         result = run_cli("--help")
@@ -521,7 +521,7 @@ class TaskCommandTests(unittest.TestCase):
         empty.mkdir()
         result = run_cli("task", "hello", cwd=empty)
         self.assertEqual(result.returncode, 1)
-        self.assertIn("no project.yml found", result.stderr)
+        self.assertIn("no project config found", result.stderr)
 
 
 if __name__ == "__main__":

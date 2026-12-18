@@ -109,7 +109,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.4"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.5-Snapshot1"`）。 |
 
 ### 示例
 
@@ -218,6 +218,7 @@ fn main() -> Void {
 
 运行期实现位于 Python 的 `larkin/network_backend.py`。模块保留 v0.2 的
 HTTP 客户端 API，并新增原始 TCP 服务器/连接，用于自定义文本或二进制 payload。
+0.2.5-Snapshot1 新增 HTTP 动词封装、URL 转义、DNS 解析、非阻塞 TCP 轮询与 UDP 数据报。
 
 ### API
 
@@ -241,6 +242,15 @@ HTTP 客户端 API，并新增原始 TCP 服务器/连接，用于自定义文�
 | `Connection.recv_base64` | `fn recv_base64(self, limit: Int) -> Str` | 接收原始字节并以 Base64 返回。 |
 | `Connection.settimeout` / `close` | `fn settimeout(self, ms) -> Void` / `fn close(self) -> Void` | socket 选项/关闭。 |
 | `listen` | `fn listen(host: Str, port: Int) -> Server` | 绑定并监听 TCP。 |
+| `put` / `patch` / `delete` / `head` | `fn ...(url, body?) -> Response` | HTTP 动词封装。 |
+| `get_timeout` / `post_timeout` | 带超时的封装 | 带 `timeout_ms` 的 GET/POST。 |
+| `resolve` | `fn resolve(host: Str) -> [Str]` | 主机的 DNS 地址。 |
+| `url_encode` / `url_decode` | `fn ...(text: Str) -> Str` | 百分号转义。 |
+| `query` | `fn query(parts: [Str]) -> Str` | 用 `&` 拼接转义后的查询项。 |
+| `Connection.peer` / `local` / `available` | `fn ...(self) -> Str`/`Int` | 地址与就绪轮询。 |
+| `Server.try_accept` / `local` | `fn try_accept(self) -> Connection?` / `fn local(self) -> Str` | 非阻塞 accept（空闲返回 `nil`）与绑定地址。 |
+| `UdpSocket` / `listen_udp` | `class UdpSocket { handle: Int }` / `fn listen_udp(host, port) -> UdpSocket` | UDP 套接字。 |
+| `UdpSocket.send` / `recv` / `*_base64` | 文本或 `[source, payload]` | 数据报；`recv` 返回 `[source, payload]`。 |
 | `connect` | `fn connect(host: Str, port: Int) -> Connection` | 打开 TCP 连接。 |
 
 headers 使用换行分隔的 `Name: value`。网络失败抛 `R0013`。VM 是单线程的：
@@ -347,7 +357,7 @@ fn main() -> Void {
 |---|---|---|
 | `R0012` | `std::io`、`std::os` | 文件系统操作失败。 |
 | `R0013` | `std::network`、`std::crawler` | HTTP/HTTPS 请求失败。 |
-| `R0014` | `std::json` | JSON 解析/序列化失败。 |
+| `R0014` | `std::json`、`std::yml` | JSON/YAML 解析/序列化失败。 |
 | `R0015` | `std::base64` | Base64 解码失败。 |
 | `R0016` | `std::py` | Python 桥接调用、转换或导入失败。 |
 
@@ -491,3 +501,38 @@ fn main() -> Void {
 
 程序退出前应 `join` 线程，以观察失败并避免丢失输出。调试器只单步主线程；
 工作线程不会触发调试器停止。
+
+## 19. `std::yml` —— YAML 子集值
+
+0.2.5-Snapshot1 新增。该模块使用与 `project.yml`、`messages/*.yml` 相同的无依赖 YAML
+子集；解析结果是不透明的 `Any` 值。
+
+### API
+
+| 项目 | 签名 | 说明 |
+|---|---|---|
+| `parse` | `fn parse(text: Str) -> Any` | 解析 YAML 文档。 |
+| `parse_file` | `fn parse_file(path: Str) -> Any` | 读取并解析文件。 |
+| `stringify` | `fn stringify(value: Any) -> Str` | 输出块式 YAML。 |
+| `get` | `fn get(value: Any, key: Str) -> Any` | 映射查找（未命中返回 `nil`）。 |
+| `array_get` / `array_len` | `fn ...(value: Any, ...)` | 序列访问与长度。 |
+| `keys` | `fn keys(value: Any) -> [Str]` | 映射的键。 |
+| `kind_of` | `fn kind_of(value: Any) -> Str` | `map`、`seq`、`str`、`int`、`float`、`bool`、`null`。 |
+| `as_str` / `as_int` | 转换函数 | 标量转换辅助。 |
+
+解析错误复用 `R0014`，并附带 `YamlError` 的行号、列号与 YAML 路径。锚点、别名、标签、
+多文档与跨多行的流式集合不受支持；`parse` 要求根是映射或序列，因此 `stringify` 产出的
+标量无法读回。
+
+### 示例
+
+```larkin
+import std::yml
+
+fn main() -> Void {
+    let doc = yml::parse("name: demo\nports:\n  - 80\n  - 443\n")
+    println(str(yml::get(doc, "name")))
+    println(str(yml::array_get(yml::get(doc, "ports"), 1)))
+    println(yml::stringify(doc))
+}
+```

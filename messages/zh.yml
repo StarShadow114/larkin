@@ -927,7 +927,7 @@ E0603:
   title: "配置项 `{path}` 的值无效"
   explain: |
     字段类型正确，但取值不在允许的集合或范围内。例如未知的目标平台、不支持的语言，
-    或非正的锁超时时间。
+    或非正的锁超时时间。Larkin 配置 DSL（`.lkc` / `.config.lks`）的语法错误也用此码报告。
   help: |
     使用文档中给出的取值：
       compiler:
@@ -1362,11 +1362,11 @@ R0013:
     检查 URL、网络连接和请求头。
 
 R0014:
-  title: "JSON 转换失败：{msg}"
+  title: "JSON/YAML 转换失败：{msg}"
   explain: |
-    JSON 值无法解析或序列化，输入可能不是合法 JSON，或值包含无法表示的类型。
+    JSON 或 YAML 值无法解析或序列化，输入可能不是合法 JSON/YAML，或值包含无法表示的类型。
   help: |
-    确认输入是合法 JSON，且值可被 JSON 表示。
+    确认输入是合法 JSON/YAML，且值可被表示。
 
 R0015:
   title: "Base64 解码失败：{msg}"

@@ -1011,7 +1011,8 @@ E0603:
   explain: |
     The field's type is correct but the value is outside the allowed set or
     range. Examples are an unknown target, an unsupported language, or a
-    non-positive lock timeout.
+    non-positive lock timeout. Syntax errors in the Larkin config DSL
+    (`.lkc` / `.config.lks`) are reported with this code too.
   help: |
     Use one of the documented values:
       compiler:
@@ -1493,12 +1494,12 @@ R0013:
     Check the URL, the network connection and the request headers.
 
 R0014:
-  title: "JSON conversion failed: {msg}"
+  title: "JSON/YAML conversion failed: {msg}"
   explain: |
-    A JSON value could not be parsed or serialised: the input may not be valid
-    JSON, or the value contains a type that has no JSON representation.
+    A JSON or YAML value could not be parsed or serialised: the input may not be
+    valid JSON/YAML, or the value contains a type that has no representation.
   help: |
-    Check that the input is valid JSON and that the value is JSON-compatible.
+    Check that the input is valid JSON/YAML and that the value is compatible.
 
 R0015:
   title: "Base64 decoding failed: {msg}"

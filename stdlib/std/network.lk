@@ -1,8 +1,10 @@
-/// HTTP/HTTPS client and raw TCP client/server helpers.
+/// HTTP/HTTPS client, raw TCP client/server, UDP datagrams and URL helpers.
 ///
 /// The runtime implementation lives in `larkin/network_backend.py` (Python),
 /// so the same module can start a server, accept connections and exchange
-/// custom text or Base64 (binary-safe) payloads.
+/// custom text or Base64 (binary-safe) payloads. 0.2.5-Snapshot1 adds DNS
+/// resolution, peer/local addresses, non-blocking accept/availability polls,
+/// UDP sockets and URL escaping.
 export class Response {
     let status: Str
     let headers: Str
@@ -41,6 +43,9 @@ export class Connection {
         _net_settimeout(self.handle, milliseconds)
     }
     fn close(self) -> Void { _net_close(self.handle) }
+    fn peer(self) -> Str { return _net_peer(self.handle) }
+    fn local(self) -> Str { return _net_local(self.handle) }
+    fn available(self) -> Int { return _net_available(self.handle) }
 }
 
 export class Server {
@@ -49,6 +54,36 @@ export class Server {
     fn init(handle: Int) -> Void { self.handle = handle }
     fn port(self) -> Int { return _net_port(self.handle) }
     fn accept(self) -> Connection { return Connection(_net_accept(self.handle)) }
+    fn settimeout(self, milliseconds: Int) -> Void {
+        _net_settimeout(self.handle, milliseconds)
+    }
+    fn close(self) -> Void { _net_close(self.handle) }
+    fn try_accept(self) -> Connection? {
+        let h = _net_try_accept(self.handle)
+        if h < 0 { return nil }
+        return Connection(h)
+    }
+    fn local(self) -> Str { return _net_local(self.handle) }
+}
+
+export class UdpSocket {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn port(self) -> Int { return _net_port(self.handle) }
+    fn send(self, host: Str, port: Int, text: Str) -> Void {
+        _net_udp_send(self.handle, host, port, text)
+    }
+    fn send_base64(self, host: Str, port: Int, data: Str) -> Void {
+        _net_udp_send_b64(self.handle, host, port, data)
+    }
+    /// Returns `[source, payload]` where `source` is `"host:port"`.
+    fn recv(self, limit: Int) -> [Str] {
+        return _net_udp_recv(self.handle, limit)
+    }
+    fn recv_base64(self, limit: Int) -> [Str] {
+        return _net_udp_recv_b64(self.handle, limit)
+    }
     fn settimeout(self, milliseconds: Int) -> Void {
         _net_settimeout(self.handle, milliseconds)
     }
@@ -117,4 +152,50 @@ export fn listen(host: Str, port: Int) -> Server {
 
 export fn connect(host: Str, port: Int) -> Connection {
     return Connection(_net_connect(host, port))
+}
+
+// -- 0.2.5-Snapshot1: HTTP verbs, DNS, URL helpers and UDP ---------------
+export fn put(url: Str, body: Str) -> Response {
+    return request("PUT", url, "", body)
+}
+
+export fn patch(url: Str, body: Str) -> Response {
+    return request("PATCH", url, "", body)
+}
+
+export fn delete(url: Str) -> Response {
+    return request("DELETE", url, "", "")
+}
+
+export fn head(url: Str) -> Response {
+    return request("HEAD", url, "", "")
+}
+
+export fn get_timeout(url: Str, timeout_ms: Int) -> Response {
+    return request_timeout("GET", url, "", "", timeout_ms)
+}
+
+export fn post_timeout(url: Str, body: Str, timeout_ms: Int) -> Response {
+    return request_timeout("POST", url, "", body, timeout_ms)
+}
+
+export fn resolve(host: Str) -> [Str] { return _net_resolve(host) }
+
+export fn url_encode(text: Str) -> Str { return _url_encode(text) }
+
+export fn url_decode(text: Str) -> Str { return _url_decode(text) }
+
+export fn query(parts: [Str]) -> Str {
+    mut result = ""
+    mut index = 0
+    while index < len(parts) {
+        if index > 0 { result = result + "&" }
+        result = result + url_encode(parts[index])
+        index = index + 1
+    }
+    return result
+}
+
+export fn listen_udp(host: Str, port: Int) -> UdpSocket {
+    return UdpSocket(_net_udp_listen(host, port))
 }

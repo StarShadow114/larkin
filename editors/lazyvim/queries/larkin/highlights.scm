@@ -60,6 +60,9 @@
 ; a matching `larkin` grammar is installed.
 (lambda_expression "fn" @keyword)
 (closure_expression "fn" @keyword)
+(function_type "fn" @keyword)
+(capture_list (identifier) @variable)
+(lambda_parameters (identifier) @variable.parameter)
 (move_expression "move" @keyword)
 (borrow_expression operator: _ @operator)
 (turbofish "::" @operator "<" @punctuation.bracket ">" @punctuation.bracket)

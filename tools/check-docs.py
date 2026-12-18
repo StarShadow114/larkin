@@ -50,6 +50,7 @@ REQUIRED = [
     "version/v0.2.2.md",
     "version/v0.2.3.md",
     "version/v0.2.4.md",
+    "version/v0.2.5.md",
     "vas/index.md",
     "vas/instructions.md",
     "vas/api.md",
