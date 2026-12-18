@@ -1,7 +1,7 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4-PreRelease2** (the current pre-release
-candidate on `develop`; `main` is still the previous formal release 0.2.3). For
+This page describes Larkin **0.2.4** (the current formal release on `develop`;
+`main` is still the previous formal release 0.2.3). For
 release-by-release changes
 see [What's new in v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
 [v0.2.2](version/v0.2.2.md), [v0.2.1](version/v0.2.1.md) and [v0.2](version/v0.2.md).
@@ -130,12 +130,19 @@ The following are **implemented** and must not be listed as limitations:
   extension package, `larkin lmm add vas@1.0.0`; the `larkin.vas` engine ships
   with the compiler). `team`, `together` and `share` are reserved keywords;
   four new diagnostics bring the catalog to 143 codes.
-* **v0.2.4-PreRelease2** (current pre-release candidate) — a maintenance
+* **v0.2.4-PreRelease2** (pre-release candidate) — a maintenance
   update: the version reported by the CLI, `sys::version()`, `project.yml`
   defaults and packaging is bumped, and `editors/lazyvim/syntax/larkin.vim`
   now highlights `//` line comments and `///` documentation comments (`#` and
   `/* */` were already covered). No language or diagnostic changes; the catalog
   stays at 143 codes. See [v0.2.4](version/v0.2.4.md).
+* **v0.2.4** (current formal release) — three language/toolchain
+  batches: debugger colours and `project.yml` tasks (§8.5), anonymous
+  functions with by-value captures and `::<T>` generic function values
+  (§8.6), and the borrow/ownership checker with `&x` / `&mut x`,
+  scope-inferred lifetimes and `move` (§8.7). Six new diagnostics
+  (`E4001`–`E4006`) bring the catalog to 149 codes; the version string
+  is `0.2.4` (§8.8). See [v0.2.4](version/v0.2.4.md).
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,

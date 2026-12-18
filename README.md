@@ -11,11 +11,10 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.4-PreRelease2**
-> (the pre-release candidate on `develop`; `main` is still the previous formal
-> release **v0.2.3**). See [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
-> current pre-release additions and [What's new in v0.2.3](docs/en/version/v0.2.3.md)
-> for the last formal release. Features that are intentionally not implemented
+> are the reference implementation. The current version is **v0.2.4** (the formal
+> release on `develop`; `main` is still the previous formal release **v0.2.3**).
+> See [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the release additions
+> and [What's new in v0.2.3](docs/en/version/v0.2.3.md) for the previous one. Features that are intentionally not implemented
 > are listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
 > [docs/zh/faq.md](docs/zh/faq.md).
 
@@ -193,7 +192,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   inherited fields, `super` and virtual dispatch. Six package-manager
   diagnostics (`E1201`–`E1206`) bring the catalog to 139 codes. See
   [docs/en/lmm.md](docs/en/lmm.md).
-* **v0.2.4-PreRelease1 language extensions** (current pre-release candidate):
+* **v0.2.4-PreRelease1 language extensions** (pre-release candidate):
   static class calls — `Class::fn(...)` for methods that do not use
   `self`/`super` and are not `init`, across modules and inherited through
   subclasses (`E2021` when an instance method or `init` is called through the
@@ -216,7 +215,11 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   PreRelease 2 maintenance update (version bump and LazyVim comment
   highlighting) is documented in
   [§8 of What's new in v0.2.4](docs/en/version/v0.2.4.md#8-prerelease-2-maintenance-update-024-prerelease2)
-  and [v0.2.4 新特性](docs/zh/version/v0.2.4.md).
+  and [v0.2.4 新特性](docs/zh/version/v0.2.4.md). The formal 0.2.4 release adds
+  debugger colours and named tasks, anonymous functions and closures,
+  `::<T>` generic function values, and the borrow/ownership checker
+  (`E4001`–`E4006`, 149 diagnostic codes); see
+  [§8.5–§8.8](docs/en/version/v0.2.4.md#85-toolchain-debugger-colours-and-projectyml-tasks).
 
 ## Documentation
 
@@ -310,7 +313,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.4-PreRelease2.zip | head`.
+`unzip -l larkin-0.2.4.zip | head`.
 
 ## Engineering conventions
 

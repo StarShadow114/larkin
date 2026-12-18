@@ -4,7 +4,7 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin
-v0.2.4-PreRelease2**: the language server scans the project directories and the
+v0.2.4**: the language server scans the project directories and the
 bundled standard library to derive its module table (there is no temporary
 project copy any more), resolves declared packages installed in
 `.larkin-venv`, publishes cross-file diagnostics per file and offers
@@ -44,12 +44,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.4-PreRelease2** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.4** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.4-PreRelease2
+  larkin --version              # should print larkin 0.2.4
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import bytecode
+from . import __version__, bytecode
 from .bytecode import Function
 
 __all__ = ["decompile_bundle"]
@@ -315,7 +315,7 @@ def decompile_bundle(
         for mangled, original in (symbols or {}).items()
     }
     out: list[str] = [
-        "// Decompiled by FlowerLarkin (Larkin v0.2.4-PreRelease2)",
+        f"// Decompiled by FlowerLarkin (Larkin v{__version__})",
         "// Best-effort structural reconstruction; labels/gotos preserve control flow.",
     ]
     if source_name:

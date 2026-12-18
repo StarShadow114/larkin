@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.2.4-PreRelease2
+version: 0.2.4
 authors: []
 description: ""
 lang: en
@@ -63,7 +63,7 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.2.4-PreRelease2"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.4"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |

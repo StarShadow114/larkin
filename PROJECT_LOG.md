@@ -692,3 +692,28 @@ Batch C of the 0.2.4 extension plan; E4xxx is no longer reserved.
   coexistence, lambda capture borrow rules and formatter idempotence.
   Full suite: 932 unit + 194 integration, `ci/check-messages.py`,
   `fmt --check examples benchmarks`, `tools/check-docs.py`.
+
+## Phase 12 — v0.2.4 formal release
+
+Final batch of the 0.2.4 extension plan: drop the pre-release qualifier after
+batches A/B/C.
+
+* `larkin/__init__.py`: `__version__ = "0.2.4"`; `larkin/project.py`:
+  `DEFAULT_VERSION = "0.2.4"`; `pyproject.toml`: PEP 440 `0.2.4` (was
+  `0.2.4rc2`). The compiler version is part of every incremental cache key,
+  so upgrading invalidates the cache once as designed.
+* Current-version strings updated in README, `VASM_SPEC.md`,
+  `docs/ARCHITECTURE.md`, `docs/{en,zh}/{cli,project-config,stdlib}.md`;
+  historical snapshot/pre-release strings in PROJECT_LOG and the version notes
+  are kept as history.
+* `docs/{en,zh}/version/v0.2.4.md`: head now lists snapshots, two
+  pre-releases and the formal release; `0.2.4` marked current; catalog 133 →
+  149 with `E4001`–`E4006`; new §8.8 "Formal release 0.2.4" documenting the
+  bump, cache invalidation and the three batches (§8.5–§8.7).
+* `docs/{en,zh}/faq.md`: headline version and a new **v0.2.4** implemented
+  entry; README gains a formal-release paragraph.
+* Tests updated: `tests/integration/test_cli_commands.py` version assertion and
+  `tests/unit/test_project.py` default-version assertions (2).
+  Verification: 932 unit + 194 integration tests, `ci/check-messages.py`
+  (149 codes), `tools/check-docs.py` (54 files, symmetric), and
+  `fmt --check examples benchmarks`.
