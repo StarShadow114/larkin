@@ -1,0 +1,466 @@
+# Larkin 语言规范
+**编号**：LK-SPEC-0.2.5-S2。**版本**：0.2.5-Snapshot2。
+**状态**：语言、工具链与运行时的规范性规范。
+
+本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
+程序的要求：**应**表示要求，**宜**表示推荐，**可**表示允许，**能**表示可能性。
+`docs/zh/` 下的指南仍为资料性配套材料；指南与本文档不一致时，以本文档为准。
+
+## 前言
+Larkin 是一门静态类型、面向系统编程的语言，具备可选类型标注、表达式化语法、
+一等公民式增量编译、双语诊断与自托管字节码虚拟机。
+
+参考实现使用 Python 3.12 编写，仅依赖标准库。它选择实现路线 A（确定性字节码 VM），
+不依赖 LLVM、C 工具链或 JIT。`native` 构建目标产出的是内嵌 VM、字节码与消息表的
+自包含 Python zipapp，并非机器码。
+
+本版以规范性引用方式纳入 v0.2.4 之前的全部语言批次以及 v0.2.5 的两个快照：
+跨模块语言服务器导航、配置 DSL、标准库 YAML 与网络扩展、多线程增强、基于任务的
+异步执行、确定性调度器，以及两个一致性示例项目。
+
+## 引言
+本规范由编号条款与附录组成。第 1 至 4 章规定范围、引用文件、术语与符合性；
+第 5 至 13 章定义语言本体；第 14 至 18 章定义并发、配置、诊断、VirtualASM
+接口与规范性标准库模块集合。附录 A 为规范性语法摘要，附录 B 为规范性诊断码
+区间表，附录 C 与 D 为资料性附录。
+
+对**实现**的要求表述为"实现应"；对**程序**的要求表述为"程序应"，或将某构造
+定义为非良构。括号中引用的诊断码是对 `messages/en.yml` 与 `messages/zh.yml`
+消息表的规范性引用。
+
+## 1 范围
+本规范规定：
+
+* Larkin 语言的词法、类型系统、表达式、语句、声明、模式、泛型、错误处理、
+  内存模型与所有权规则；
+* 线程、互斥锁、通道、原子量、基于任务的异步执行与确定性调度器的语义；
+* Larkin 配置 DSL 与 `larkin config` 命令；
+* 诊断模型、增量编译模型、VirtualASM 接口以及标准库模块的规范性集合。
+
+本规范不规定机器码原生编译、动态 trait 对象、trait 约束与 `where` 子句、
+字符串插值、方法或函数重载、默认或具名参数、隐式数值转换。上述内容不在本版
+范围内，并在 `faq.md` 中列为有意保留的限制。
+
+## 2 规范性引用文件
+下列文件对于本规范的应用必不可少。注日期的引用仅适用所注版本。
+
+* `docs/ARCHITECTURE.md` —— 编译器流水线、AST 标注、字节码 ISA、模块图与错误码目录。
+* `VASM_SPEC.md` —— VirtualASM 指令集、寄存器、中断与 VASM2xx 错误码。
+* `messages/en.yml`、`messages/zh.yml` —— 全部 149 个码的规范性诊断文本。
+* `docs/zh/language-reference.md`、`docs/zh/type-system.md`、
+  `docs/zh/generics.md`、`docs/zh/brackets.md`、`docs/zh/modules.md` ——
+  描述本规范所定义构造的资料性指南。
+* `docs/zh/version/v0.2.4.md`、`docs/zh/version/v0.2.5.md` —— 版本沿革。
+
+规范性引用与资料性指南不一致时，应以规范性引用为准。
+
+## 3 术语、定义与记法
+
+### 3.1 术语和定义
+本规范适用下列术语。
+
+**单元（unit）** —— 编译为一个可序列化字节码单元的单个源码模块。
+**束（bundle）** —— 由 VM 执行的一组已链接单元。
+**接口哈希（interface hash）** —— 缓存键中使用的单元导出面摘要。
+**托管指针（managed pointer）** —— 由 `&x` 或 `&mut x` 创建的 VM 托管 `&T` 值。
+**借用（borrow）** —— 静态追踪的局部绑定别名，在其检查器作用域的右花括号处释放。
+**任务（task）** —— 以 `Int` 句柄表示的一项已受理异步工作。
+**future** —— 单个任务的结果单元。
+**拍（tick）** —— 确定性调度器的一个不可分割步。
+**诊断（diagnostic）** —— 由码标识的错误、警告或运行时消息。
+
+### 3.2 记法
+附录 A 采用类 BNF 记法描述语法：终结符以源码拼写表示，非终结符用小写，
+`|` 分隔备选，`[ ]` 表示可选，`{ }` 表示重复，`( )` 用于分组。代码示例使用
+`larkin` 代码围栏，仅作说明，不作穷尽列举。
+
+源码位置为从 1 开始的行列对。诊断码采用 `E1234`（编译期错误）、`W1234`（警告）
+与 `R1234`（运行时错误）形式，`VASM2xx` 保留给 VirtualASM 机器。
+
+### 3.3 符合性用语
+**应**、**不应**、**宜**、**不宜**、**可**、**能**应按 ISO/IEC  directives 解释为
+要求、禁止、推荐、不推荐做法、允许与可能性；对应英文为 shall、shall not、should、
+should not、may、can。以语义定义方式表述的条款即使未重复"应"字，仍构成要求。
+
+## 4 符合性
+
+### 4.1 实现符合性
+符合本规范的实现应：
+
+* 接受第 5 至 15 章下良构的每个程序，并产生其中定义的可观察行为；
+* 对每个非良构程序按 `lang`、`--lang` 或 `LARKIN_LANG` 所选语言发出带规范性码的诊断；
+* 实现 `docs/ARCHITECTURE.md` 的字节码 ISA，包含 `MAKE_CLOSURE`（操作码 81，共 82 个操作码）；
+* 提供 `build`、`run`、`check`、`fmt`、`test`、`task`、`config`、`lsp`、`lmm`、
+  `debug`、`lko`、`nestle`、`decompile`、`dump-tokens`、`dump-ast` 与 `new` 子命令；
+* 将编译器版本纳入增量缓存键，使版本提升使缓存单元失效一次。
+
+实现可额外提供标准库模块、编辑器支持或优化，但不得改变良构程序的语义。
+
+### 4.2 程序符合性
+符合本规范的程序不应依赖未规定的求值顺序，不应将保留字用作标识符（E1015），
+不应要求隐式数值转换（E3002）。严格符合的程序还应只使用第 5 至 15 章的构造与
+第 18 章的规范性模块，且不应依赖 `native` 目标产出机器码。
+
+触发诊断的程序对错误级码而言是非良构的。警告不使程序非良构，除非设置了
+`warnings_as_errors`。
+
+## 5 词法元素
+源文件应为 UTF-8 编码。词法分析器应在 `(` 与 `[` 内抑制 `NEWLINE` 记号，并在
+`{` 内保留，使块依赖行结构而调用参数与数组字面量可跨行。
+
+### 5.1 关键字
+保留字应为：`fn`、`let`、`mut`、`if`、`else`、`while`、`for`、`in`、`return`、
+`break`、`continue`、`loop`、`struct`、`enum`、`impl`、`trait`、`match`、`import`、
+`export`、`as`、`from`、`true`、`false`、`nil`、`lazy`、`try`、`except`、`finally`、
+`raise`、`with`、`class`、`newtype`、`type`、`super`、`believe`、`and`、`or`、
+`not`、`do`、`until`、`guard`、`defer`、`is`、`team`、`together`、`share`、`move`、
+`async`、`await`。类型关键字应大写且区分大小写：`Int`、`Float`、`Bool`、`Char`、
+`Str`、`Void`、`Any`、`Long`、`Error`。
+
+`repeat` 应为普通标识符而非关键字。`::<` 不应是独立记号：词法分析器依次产生
+`::` 与 `<`。
+
+### 5.2 字面量
+实现应接受带 `_` 分隔符的十进制、十六进制（`0x`）与二进制（`0b`）整数、
+`LONG` 字面量、带指数的浮点数、字符字面量、转义字符串、原始字符串（`r"..."`）、
+多行字符串、`\u{...}` 转义、`true`、`false` 与 `nil`。`Int` 算术应在 64 位
+回绕；`Int` 除法应向零截断，并在除以零时报告 R0003。
+
+```larkin
+let a = 0xF + 0b10 + 1_000
+let text = "escape: \n end"
+let raw = r"raw\n"
+```
+
+### 5.3 注释与空白
+应接受 `#`、`//` 与 `/* */` 注释；块注释应可嵌套。`///` 引出文档注释。除换行
+结束语句（5.6）外，空白不具语义。在配置 DSL 中，`#`、`//` 与 `/* */` 同样为注释。
+
+### 5.4 运算符与标点
+多字符标点应按最长匹配优先识别：`...`、`**`、`==`、`!=`、`<=`、`>=`、`&&`、
+`||`、`->`、`=>`、`::`、`..`、`+=`、`-=`、`*=`、`/=`、`%=`、`<<`、`>>`，
+随后是单字符运算符与分隔符。两个相邻前缀 `*` 记号化为一个 `**`，解析器应将其
+脱糖为两层嵌套的一元 `*`。
+
+### 5.5 属性、宏与指令
+实现应支持 `@...` 属性（`@inline`、`@test`、`@deprecated(...)`）、由
+`#![macro name(params) { ... }]` 声明并以 `name!(...)` 调用的声明式记号宏，
+以及 `#cfg(target: "...")` 形式的编译器指令。文件级宏指令应出现在其所控制的
+声明之前。头定义（`.lk` 头中的 `#let` 与配套 `.lki` 文件）应提供编译期键，
+保留键为 `test`、`entry`、`no_std` 与 `lang`。
+
+### 5.6 可选分号
+换行应结束语句；行尾 `;` 应可选。同一行上的两条语句应以 `;` 分隔（E1009）。
+格式化器应保留输入的每个换行，并应满足幂等性。
+
+## 6 类型
+类型系统应为静态并允许可选标注，且应拒绝隐式数值转换（E3002）。泛型函数应单态化；
+`impl` 块与方法可声明各自的类型参数。
+
+### 6.1 基本类型与复合类型
+基本类型应为 `Int`、`Float`、`Bool`、`Char`、`Str`、`Void`、`Any`、`Long` 与
+`Error`。复合类型应包含数组 `[T]`、元组、函数类型 `fn(T) -> U`、结构体、枚举、
+类、trait、可选类型 `T?` 与托管指针类型 `&T`。`&T` 实例应由 `&x` 或 `&mut x`
+创建，并以 `*p` 解引用。
+
+### 6.2 类型别名与 newtype
+`type Name = T` 应引入别名；`newtype Name = T` 应引入独立类型，其单值构造为
+`call_kind` 为 `newtype` 的调用。回到基类型应要求显式转换。
+
+### 6.3 类型子类别
+类型子类别应包含 `Int::Signed`、`Int::Unsigned`、`Float::Finite`、
+`Float::Infinite`、`Str::Utf8`、`Str::Raw`、嵌套子类别，以及由 `impl Foo::Bar`
+引入的自定义子类别。应允许从子类别到其基类型的隐式上转；下转应要求 `as`（E0711）。
+
+### 6.4 可选类型与转换
+`T?` 表示可为 `nil` 的值；后缀 `!` 应解包。`as` 应执行显式转换，`as?` 执行安全
+转换。运行时类型测试应使用 `is`、`is not`、`not is`。
+
+### 6.5 trait 与实现
+trait 应使用静态分派。`impl Trait for Type` 提供 trait 实现；`impl Type` 提供
+固有方法。动态 trait 对象与 trait 约束不在本版范围内（E3020、E3027）。
+
+### 6.6 表达式化
+块、`if`、`match` 与循环应为表达式：无 `return` 时函数的最后一个表达式即其结果。
+`match` 应穷尽（E3012）。
+
+## 7 表达式
+
+### 7.1 运算符优先级
+应实现完整运算符优先级。`**` 应右结合且比一元运算符结合更紧。`and`、`or`、`not`
+等词运算符应与其符号对应物等价。
+
+### 7.2 调用与 turbofish 值
+直接调用、方法调用、值调用与枚举变体构造应由检查器的 `call_kind` 标注区分。
+`name::<T>` 应将泛型函数显式实例化为一等值；未实例化的泛型函数值应为 E3027。
+`id::<Int>(x)` 应被接受为调用。
+
+### 7.3 lambda 与闭包
+lambda 应写作 `fn(params) -> T { body }`。自由局部变量应在闭包创建时按值捕获，
+形成有序捕获列表；检查器应记录合成的提升名 `module::__lambdaN`，代码生成应发出
+以捕获为前置参数的提升函数并配合 `MAKE_CLOSURE`。`return`、`break` 与
+`continue` 应保持限于 lambda 内部。
+
+### 7.4 数组、切片与元组表达式
+`[ ]` 应具有三种含义——数组字面量、后缀索引或半开切片、泛型类型实参——并按
+`brackets.md` 中规定的推测解析算法消歧。切片应为半开（`a[1..3]` 保留下标
+1 与 2），而 `match` 区间模式应为闭区间。元组字段应可写作 `pair.0`、`pair.1`。
+
+### 7.5 控制流表达式
+`if`/`else if`/`else`、`while`、`for ... in`、`loop`、`do ... while`、
+`do ... until` 与 `match` 应为表达式。`break` 与 `continue` 应限于最近的循环；
+`return` 应退出所在函数或 lambda。
+
+### 7.6 `together` 与 `share`
+`together { share a; share b }` 应求值其各 share 表达式并产生由这些值组成的元组。
+`share` 应仅出现在 `together` 块内。
+
+### 7.7 `async` 与 `await`
+`async f(args)` 应将具名函数调用受理为任务，并立即求值为 `Int` 任务句柄。
+`async` 的操作数应为对具名函数的调用（否则为 E1002）。`await expr` 应等待任务
+句柄并产生不透明的 `Any` 值；等待非 `Int` 值应为 E3007。
+
+实现应为任务/future 模型而非栈式协程：同步栈 VM 不能挂起并随后恢复字节码帧。
+等待期间运行时应继续驱动调度器，使其他就绪任务保持推进。
+
+### 7.8 `believe` 与编译期重写
+`believe` 块应重写编译期表达式。`cfg("key")` 应由代码生成折叠为编译期常量。
+这些重写不应改变其余表达式的语义。
+
+## 8 语句与控制流
+
+### 8.1 绑定与赋值
+`let` 应引入不可变绑定，`let mut` 引入可变绑定。赋值运算符应包含 `=`、`+=`、
+`-=`、`*=`、`/=`、`%=`。元组与结构体的解构 `let`/`for` 绑定应被支持；`_` 在
+模式中为通配符，不是可用绑定。
+
+### 8.2 `guard`、`defer` 与提前退出
+`guard cond else { ... }` 应为语句，其 `else` 块应退出所在作用域。`defer` 应登记
+LIFO 清理，在其块的每次退出时运行，包含 `return`、`break` 与 `continue`。
+`finally` 应在 `return`、`break`、`continue` 及正常完成时均运行。
+
+### 8.3 循环
+应支持 `while`、`for ... in`、`loop`、`do ... while` 与 `do ... until`。
+`break` 与 `continue` 应可用于每种循环形式。循环用作表达式时应产生其体或
+`break` 给出的值。
+
+### 8.4 语句终止
+见 5.6。`{` 内的换行应为真实 `NEWLINE` 记号，解析器应将其作为语句终止符处理。
+
+### 8.5 声明上的属性
+`@test` 应将函数标记为供 `larkin test` 使用；检查器应识别 `@inline` 与
+`@deprecated(...)`。未知属性应被诊断。
+
+## 9 声明与模块结构
+
+### 9.1 函数与方法
+`fn name(params) -> T { ... }` 应声明函数。方法声明可使用 `self` 与 `super`。
+类方法体不引用 `self` 或 `super` 且不是 `init` 时，应为静态方法并可按
+`Class::fn(args)` 调用；通过类调用实例方法应为 E2021。
+
+### 9.2 结构体、枚举、类与 team
+应支持 `struct`、`enum`、`class` 与 `team` 声明。类继承应使用
+`class Derived(Base)`。枚举变体可携带载荷。`team` 应将其成员函数的同级调用
+解析优先于模块函数。
+
+### 9.3 导入与导出
+应支持五种导入形式，且 `::` 与 `.` 路径等价。`export` 应将声明标记为模块接口的
+一部分。目录模块应为 `mod.lk` 文件。导入环应带完整链条报告（E0501）；模块缺失
+应为 E0502；导出被移除应为 E0503。
+
+### 9.4 模块级绑定与 `lazy`
+模块级 `let` 与 `mut` 全局量应在线程间共享。`lazy fn`、`lazy let`、`lazy mut`
+与 `lazy import` 应使用 VM 一次性状态机，具备线程安全的首次访问语义；环应为
+E0801。
+
+### 9.5 脚本与入口
+`.lks` 脚本应在合成的 `__script` 函数内自顶向下执行，且不要求 `fn main` 或项目
+文件。项目入口默认应为 `src/main.lk`；`fn main(argv: [Str])` 应接收程序参数。
+
+### 9.6 头定义
+`#let` 键与配套 `.lki` 文件应合并进项目模型。保留键应为 `test`、`entry`、
+`no_std`、`lang`；自定义键应可由 `cfg("config::key")` 查询。违规应使用
+E07xx/W07xx 码。
+
+## 10 模式与匹配
+模式应包含字面量、闭区间、绑定、卫式、通配符、元组、枚举变体与 `nil`。
+应检查穷尽性（E3012）。卫式（`if expr`）应在模式绑定之后检查且应为 `Bool` 类型。
+匹配臂应按源码顺序求值，首个匹配的臂决定结果值。
+
+## 11 泛型与单态化
+泛型函数、结构体、枚举、trait 与 `impl` 块应单态化。泛型函数应只编译一次为
+名为 `module::fn` 的模板；链接器应为任一单元请求的每个具体实例
+`module::fn$Int` 克隆模板。`fn` 常量应计入模板实例化的调用点。显式
+（`identity[Int](7)`）与推导（`identity(8)`）类型实参均应支持。泛型函数调用另一
+泛型函数时，若类型实参本身是类型形参，应分派到被调方的模板。
+
+## 12 错误、异常与清理
+应支持 `try`/`except`/`finally`/`raise`。`CustomError(E|W|R, code, message)`
+应构造错误值；未捕获的 `W` 错误应打印警告并继续，`E` 错误应可捕获，`R` 错误
+应为运行时失败。`with expr as name { ... }` 应脱糖为 `try`/`finally`，使 `exit`
+在异常展开时同样运行；`enter` 应提供绑定值。错误种类字面量应使用 `E`、`W`、`R`。
+
+## 13 内存模型与所有权
+内存应由 VM 托管。托管内存块应以 `mem_alloc` 分配、以 `mem_read` 读取、以
+`mem_write` 写入、以 `mem_len` 测量、以 `mem_free` 释放；释放后使用应为 R0011。
+裸指针与手动内存管理不在范围内。
+
+`&x` 应为共享借用，`&mut x` 为可变借用；二者均应产生 `&T` 托管指针值且 VM 语义
+不变。可变借用应排他。有效借用应由检查器在其块的右花括号处释放，因而生存期由
+检查器作用域推导，无需标注语法。冲突应为 E4001（第二次 `&mut`）、E4002
+（对已被可变借用值取 `&`）、E4003（借用期间使用原名）、E4004（借用逃出所属函数）
+与 E4005（对不可变绑定取 `&mut`）。
+
+`move x` 应转移绑定所有权；在新的 `let` 重绑定之前，对原名的读、写、借用与
+二次 move 均应为 E4006。move/借用状态应按函数与 lambda 体隔离；lambda 捕获应
+计为对外层绑定的使用。`move` 应编译为其操作数，故 VM 值语义不变。
+
+## 14 并发模型
+VM 应为同步递归栈机。执行状态（调用栈与局部变量）应按线程隔离；全局量与 lazy
+单元应在锁下共享。工作线程应为守护线程；应使用 `join` 将失败以 R0017 呈现。
+
+### 14.1 线程与同步
+实现应提供 `spawn(function, args)`、`Thread.join`、`join_timeout`、`is_alive`、
+`detach` 与 `result`，以及 `count`、`current_id`、`sleep`、`yield`、线程私有的
+`tls_set`/`tls_get`、互斥锁（`lock`、`try_lock`、`unlock`、`with_lock`）、
+有界或无界通道（`send`、`recv`、`try_recv`、`close`、`size`）与原子整数
+（`load`、`store`、`add`）。通道关闭或无消息到达时，`recv` 与 `try_recv` 应返回
+`nil`。体抛出异常时 `with_lock` 仍应释放锁。
+
+### 14.2 基于任务的异步执行
+见 7.7。运行时应将每个任务受理为带优先级与时间片的任务控制块，并由调度器的
+grant 授权工作线程启动。`await` 与 `run` 应拨动调度器。`std::future` 模块应提供
+`wait`、`poll`、`run`、`sleep`、`all`、`race`、`cancel`、`count`、`pending` 与
+`stats`。
+
+### 14.3 确定性调度器
+`std::sched` 模块应为纯状态：无操作系统线程、无时钟、无 I/O。调度器应拥有由整数
+pid 标识的任务，每个任务具有静态优先级、以拍计的时间片以及
+`READY = 0`、`RUNNING = 1`、`BLOCKED = 2`、`DONE = 3` 之一的状态。`tick` 应消耗
+运行任务的一拍；时间片耗尽时任务应回到 `READY`，并选择最高优先级的 `READY`
+任务，同一优先级组内按轮转。`grant` 应将所选任务标记为 `RUNNING` 并返回其 pid
+（空闲时为 `-1`）。所有操作应加锁，使 FakeOS 内核与 Larkin 工作线程可并发拨动
+同一调度器。
+
+### 14.4 与显式调度器的任务隔离
+`std::future` 使用的调度器应为保留的默认调度器句柄；`std::sched::create` 应返回
+独立句柄。符合本规范的实现应保证二者不共享运行队列，使由显式拨拍驱动的 FakeOS
+内核不会使异步任务饥饿。
+
+## 15 配置 DSL
+项目可使用 `project.yml` 或 Larkin 配置 DSL。`*.lkc`、`*.lkconfig` 与
+`.config.lks` 应共用同一套声明式语言。项目发现应先查 `project.yml`，再查
+`.config.lks`，最后按名称顺序查 `*.lkc`/`*.lkconfig`。
+
+DSL 应接受 `key = value` 或 `key: value`、`section { ... }`、
+`task <name> = "command"`、`task <name> { ... }`、`task { ... }` 以及可选的
+`config { ... }` 包裹。值应为带引号字符串、整数、浮点、`true`/`false`/`nil`
+与数组；`;` 与 `,` 分隔符应可选。解析器应只接受字面量：配置文件不应执行
+Larkin 代码或 shell 命令；命令应仅通过 `larkin task` 运行。
+
+结果应为 `project.yml` 形状的字典，由既有配置校验器提供默认值、类型检查与
+E060x/W0601 诊断。DSL 语法错误应使用 E0603。`larkin config` 应提供 `--check`、
+`--json` 与 `--emit`。
+
+## 16 诊断与增量编译
+诊断应携带码、带彩色插入符的源码片段、解释、可操作的帮助文本、指向相关位置的
+跳转提示，运行时错误还应带调用栈。应遵循 `NO_COLOR`、`--color` 与 `--lang`。
+消息目录应包含 149 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
+
+增量编译应以模块、编译器版本、优化级别、调试信息、目标、目标三元组、源码哈希
+与直接依赖的接口哈希作为每个单元的键。缓存应使用带陈旧锁恢复的进程间锁，容忍
+损坏，并以 `--verbose` 报告命中/未命中。格式化器与 `project.yml` 的 `task` 块
+应仅为配置，不应触及编译器或缓存。
+
+## 17 VirtualASM 接口
+VirtualASM 应为内嵌虚拟汇编语言，具备含 `HLT` 与 `CALL_LK` 在内的 39 条指令
+助记符、16 个寄存器 `r0`..`r15`、65536 字内存、标号、位于 `0x100`–`0x1FF` 的
+中断向量表、特权模式与 `VASM2xx` 诊断。助记符与寄存器应不区分大小写；标号应
+区分大小写。
+
+`CALL_LK` 应无参同步调用已注册的 Larkin 符号；仅精确的 Python `int` 返回值应
+写入 `r0`。`vas::export` 应以符号名发布 Larkin 函数。FakeOS 内核可将 `std::sched`
+用作按拍驱动的调度器（14.3）；`CALL_LK` 回调不应交给 Larkin 解析器。
+
+## 18 标准库（规范性模块集合）
+符合本规范的实现应提供下列模块：`std::io`、`std::os`、`std::sys`、`std::json`、
+`std::yml`、`std::base64`、`std::ast`、`std::network`、`std::crawler`、`std::py`、
+`std::time`、`std::random`、`std::path`、`std::hash`、`std::isyu`、`std::thread`、
+`std::future` 与 `std::sched`。
+
+`std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
+与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
+UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
+字符串 `0.2.5-Snapshot2`。
+
+`examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
+访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
+第 5 至 15 章构造的规范性语法一致性测试。
+
+## 附录 A（规范性）语法摘要
+```text
+file        := item*
+item        := decl | import | export
+decl        := fn | let | mut | struct | enum | impl | trait | class
+             | team | type | newtype | lazy | "macro" | "cfg"
+expr        := literal | IDENT | unary | binary | call | lambda
+             | asyncExpr | awaitExpr | moveExpr | togetherExpr
+             | ifExpr | matchExpr | loopExpr | block | array | tuple | slice
+asyncExpr   := "async" call
+awaitExpr   := "await" expr
+moveExpr    := "move" expr
+togetherExpr:= "together" "{" share* "}"
+configFile  := configItem*
+configItem  := "config" "{" configItem* "}"
+             | IDENT ( "=" | ":" ) configValue
+             | IDENT "{" configItem* "}"
+             | "task" IDENT ( ( "=" | ":" ) configValue | "{" configItem* "}" )
+             | "task" "{" configItem* "}"
+configValue := STRING | NUMBER | "true" | "false" | "nil"
+             | "[" [ configValue ( "," configValue )* ] "]"
+             | "{" [ IDENT ( "=" | ":" ) configValue ( "," ... )* ] "}"
+```
+
+上述语法为摘要。解析器对 `[ ]`、`::<`、`**` 与可选分号的推测消歧按 5.4、5.6、
+7.2 与 7.4 所述为规范性内容。
+
+## 附录 B（规范性）诊断码区间
+```text
+E01xx  词法与解析错误               E02xx  控制流与错误种类错误
+E03xx  类型与调用错误               E05xx  导入与模块错误
+E06xx  项目配置错误                 E07xx  头定义错误
+E08xx  lazy 初始化错误              E10xx  语法错误（E1015 关键字）
+E20xx  v0.2.3 / v0.2.4 增补        E30xx  类型系统与泛型
+E40xx  借用检查与所有权             W0xxx  警告
+R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
+```
+
+目录应恰好包含 149 个码。本版新增语法应复用既有区间（`async` 格式错误用
+`E1002`、等待非 `Int` 用 `E3007`、DSL 语法用 `E0603`、并发失败用 `R0017`），
+且不应扩充目录。
+
+## 附录 C（资料性）版本对应
+```text
+0.2         基础语言、try/except、类、指针、宏、标准库
+0.2.1       believe 块、源码级调试器
+0.2.2       input、std::py、LKO/Nestle/FlowerLarkin、.lks、ISYU、std::thread
+0.2.3       词运算符、do/until、guard、defer、is/as?、解构
+0.2.4       LSP 项目感知、lmm、team、VirtualASM、lambda、借用检查器
+0.2.4-fix1  编辑器补全与高亮维护
+0.2.5-S1    跨模块 LSP、std::yml、网络扩展、配置 DSL
+0.2.5-S2    多线程、async/await、std::sched、一致性示例、本规范
+```
+
+版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
+文档中应为 `0.2.5-Snapshot2`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5.dev2`。
+
+## 附录 D（资料性）与指南的关系
+本规范是文档体系的标准体例重写。学习语言时仍推荐按指南顺序阅读：
+`getting-started.md`、`language-reference.md`、`type-system.md`、`generics.md`、
+`brackets.md`、`modules.md`，随后 `cli.md`、`project-config.md`、
+`incremental-build.md` 与 `stdlib.md`。`version/` 下的版本说明记录沿革；
+`docs/ARCHITECTURE.md` 记录编译器内部。
+
+本规范引用诊断码处，`error-codes.md` 给出触发条件与修复文本；规范性措辞仍以
+`messages/*.yml` 为准。一致性示例 `examples/syntax-all` 与
+`examples/network-all` 分别是第 5 至 15 章与第 18 章的可执行配套材料。

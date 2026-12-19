@@ -1,4 +1,4 @@
-/// YAML subset values (0.2.5-Snapshot1).
+/// YAML subset values (0.2.5-Snapshot2).
 ///
 /// Parsed values are opaque `Any` values queried with the helpers below; the
 /// parser is the same dependency-free subset used by `project.yml` and

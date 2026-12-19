@@ -1,6 +1,6 @@
 """The Larkin configuration DSL: ``.lkc`` / ``.lkconfig`` / ``.config.lks``.
 
-0.2.5-Snapshot1 gives Larkin its own configuration language instead of only
+0.2.5-Snapshot2 gives Larkin its own configuration language instead of only
 borrowing YAML for ``project.yml``.  The same small, declarative DSL is used by
 three spellings:
 

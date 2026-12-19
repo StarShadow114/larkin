@@ -941,6 +941,31 @@ class _FunctionCompiler:
         )
 
     # operators --------------------------------------------------------
+    def _gen_AsyncExpr(self, node: ast.AsyncExpr) -> None:
+        """Emit ``_async_spawn("<function>", [args])`` (0.2.5-Snapshot2)."""
+        name = getattr(node, "target_name", None)
+        call = node.operand
+        if not name or not isinstance(call, ast.Call):
+            raise CodegenError(f"unresolved async task at {node.span}")
+        self.push_const(str(name), "str")
+        for argument in call.args:
+            self.compile_expr(argument)
+        self.emit(
+            bytecode.OP_MAKE_ARRAY, len(call.args),
+            pops=len(call.args), pushes=1, span=node.span,
+        )
+        self.emit(
+            bytecode.OP_CALL, "builtin::_async_spawn", 2,
+            pops=2, pushes=1, span=node.span,
+        )
+
+    def _gen_AwaitExpr(self, node: ast.AwaitExpr) -> None:
+        self.compile_expr(node.operand)
+        self.emit(
+            bytecode.OP_CALL, "builtin::_async_await", 1,
+            pops=1, pushes=1, span=node.span,
+        )
+
     def _gen_MoveExpr(self, node: ast.MoveExpr) -> None:
         # Ownership transfer is a static rule; values keep the VM's value semantics.
         self.compile_expr(node.operand)

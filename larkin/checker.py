@@ -253,6 +253,57 @@ _BUILTIN_NAMES = frozenset(
         "_thread_alive",
         "_thread_count",
         "_thread_current_id",
+        "_mutex_new",
+        "_mutex_lock",
+        "_mutex_try_lock",
+        "_mutex_unlock",
+        "_channel_new",
+        "_channel_send",
+        "_channel_recv",
+        "_channel_try_recv",
+        "_channel_close",
+        "_channel_size",
+        "_atomic_new",
+        "_atomic_load",
+        "_atomic_store",
+        "_atomic_add",
+        "_thread_join_timeout",
+        "_thread_result",
+        "_thread_detach",
+        "_thread_yield",
+        "_thread_sleep",
+        "_tls_set",
+        "_tls_get",
+        "_async_spawn",
+        "_async_await",
+        "_async_await_timeout",
+        "_async_poll",
+        "_async_state",
+        "_async_run",
+        "_async_sleep",
+        "_async_all",
+        "_async_race",
+        "_async_cancel",
+        "_async_count",
+        "_async_pending",
+        "_async_stats",
+        "_sched_create",
+        "_sched_spawn",
+        "_sched_tick",
+        "_sched_run",
+        "_sched_grant",
+        "_sched_yield",
+        "_sched_block",
+        "_sched_wake",
+        "_sched_finish",
+        "_sched_state",
+        "_sched_priority",
+        "_sched_set_priority",
+        "_sched_current",
+        "_sched_stats",
+        "_sched_task_stats",
+        "_sched_quantum",
+        "_sched_close",
         "mem_alloc",
         "mem_free",
         "mem_read",
@@ -412,6 +463,57 @@ _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "_thread_alive": (1, 1),
     "_thread_count": (0, 0),
     "_thread_current_id": (0, 0),
+    "_mutex_new": (0, 0),
+    "_mutex_lock": (1, 1),
+    "_mutex_try_lock": (1, 1),
+    "_mutex_unlock": (1, 1),
+    "_channel_new": (1, 1),
+    "_channel_send": (2, 2),
+    "_channel_recv": (2, 2),
+    "_channel_try_recv": (1, 1),
+    "_channel_close": (1, 1),
+    "_channel_size": (1, 1),
+    "_atomic_new": (1, 1),
+    "_atomic_load": (1, 1),
+    "_atomic_store": (2, 2),
+    "_atomic_add": (2, 2),
+    "_thread_join_timeout": (2, 2),
+    "_thread_result": (1, 1),
+    "_thread_detach": (1, 1),
+    "_thread_yield": (0, 0),
+    "_thread_sleep": (1, 1),
+    "_tls_set": (2, 2),
+    "_tls_get": (1, 1),
+    "_async_spawn": (2, 2),
+    "_async_await": (1, 1),
+    "_async_await_timeout": (2, 2),
+    "_async_poll": (1, 1),
+    "_async_state": (1, 1),
+    "_async_run": (1, 1),
+    "_async_sleep": (1, 1),
+    "_async_all": (1, 1),
+    "_async_race": (1, 1),
+    "_async_cancel": (1, 1),
+    "_async_count": (0, 0),
+    "_async_pending": (0, 0),
+    "_async_stats": (0, 0),
+    "_sched_create": (1, 1),
+    "_sched_spawn": (4, 4),
+    "_sched_tick": (1, 1),
+    "_sched_run": (2, 2),
+    "_sched_grant": (1, 1),
+    "_sched_yield": (2, 2),
+    "_sched_block": (2, 2),
+    "_sched_wake": (2, 2),
+    "_sched_finish": (2, 2),
+    "_sched_state": (2, 2),
+    "_sched_priority": (2, 2),
+    "_sched_set_priority": (3, 3),
+    "_sched_current": (1, 1),
+    "_sched_stats": (1, 1),
+    "_sched_task_stats": (2, 2),
+    "_sched_quantum": (1, 1),
+    "_sched_close": (1, 1),
     "mem_alloc": (1, 1),
     "mem_free": (1, 1),
     "mem_read": (2, 2),
@@ -534,6 +636,57 @@ _BUILTIN_RETS: dict[str, Type] = {
     "_thread_alive": BOOL,
     "_thread_count": INT,
     "_thread_current_id": INT,
+    "_mutex_new": INT,
+    "_mutex_lock": VOID,
+    "_mutex_try_lock": BOOL,
+    "_mutex_unlock": VOID,
+    "_channel_new": INT,
+    "_channel_send": VOID,
+    "_channel_recv": ANY,
+    "_channel_try_recv": ANY,
+    "_channel_close": VOID,
+    "_channel_size": INT,
+    "_atomic_new": INT,
+    "_atomic_load": INT,
+    "_atomic_store": VOID,
+    "_atomic_add": INT,
+    "_thread_join_timeout": BOOL,
+    "_thread_result": ANY,
+    "_thread_detach": VOID,
+    "_thread_yield": VOID,
+    "_thread_sleep": VOID,
+    "_tls_set": VOID,
+    "_tls_get": ANY,
+    "_async_spawn": INT,
+    "_async_await": ANY,
+    "_async_await_timeout": ANY,
+    "_async_poll": BOOL,
+    "_async_state": INT,
+    "_async_run": INT,
+    "_async_sleep": INT,
+    "_async_all": ANY,
+    "_async_race": INT,
+    "_async_cancel": BOOL,
+    "_async_count": INT,
+    "_async_pending": INT,
+    "_async_stats": ArrayType(INT),
+    "_sched_create": INT,
+    "_sched_spawn": INT,
+    "_sched_tick": INT,
+    "_sched_run": INT,
+    "_sched_grant": INT,
+    "_sched_yield": INT,
+    "_sched_block": INT,
+    "_sched_wake": INT,
+    "_sched_finish": INT,
+    "_sched_state": INT,
+    "_sched_priority": INT,
+    "_sched_set_priority": VOID,
+    "_sched_current": INT,
+    "_sched_stats": ArrayType(INT),
+    "_sched_task_stats": ArrayType(INT),
+    "_sched_quantum": INT,
+    "_sched_close": VOID,
 
     "println": VOID,
     "eprintln": VOID,
@@ -2770,6 +2923,10 @@ class Checker:
             return self._check_lambda(node, expected)
         if isinstance(node, ast.MoveExpr):
             return self._check_move(node)
+        if isinstance(node, ast.AsyncExpr):
+            return self._check_async(node)
+        if isinstance(node, ast.AwaitExpr):
+            return self._check_await(node)
         if isinstance(node, ast.Path):
             return self._check_path_value(node, expected)
         if isinstance(node, ast.ArrayLit):
@@ -3000,6 +3157,30 @@ class Checker:
         )
         node.borrow_owner_id = id(local)
         node.borrow_kind = kind
+
+    def _check_async(self, node: ast.AsyncExpr) -> Type:
+        """``async f(args)`` admits a named function as a task (0.2.5-S2)."""
+        call = node.operand
+        if not isinstance(call, ast.Call) or not isinstance(
+            call.callee, (ast.Var, ast.Path)
+        ):
+            self.bag.add("E3007", node.span, found="`async` expression")
+            self._check_expr(call)
+            return self._annotate(node, ErrorType())
+        self._check_call(call)
+        node.target_name = (
+            getattr(call, "mono_key", None)
+            or getattr(call, "target_name", None)
+            or getattr(call.callee, "fn_name", None)
+        )
+        return self._annotate(node, INT)
+
+    def _check_await(self, node: ast.AwaitExpr) -> Type:
+        """``await task`` waits for a handle and yields an opaque ``Any``."""
+        actual = self._check_expr(node.operand)
+        if not isinstance(actual, ErrorType) and actual != INT:
+            self.bag.add("E3007", node.span, found=type_to_str(actual))
+        return self._annotate(node, ANY)
 
     def _check_move(self, node: ast.MoveExpr) -> Type:
         """`move x` transfers ownership of a local binding (static rule)."""

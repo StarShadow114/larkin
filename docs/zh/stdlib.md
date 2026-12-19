@@ -109,7 +109,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.5-Snapshot1"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.5-Snapshot2"`）。 |
 
 ### 示例
 
@@ -218,7 +218,7 @@ fn main() -> Void {
 
 运行期实现位于 Python 的 `larkin/network_backend.py`。模块保留 v0.2 的
 HTTP 客户端 API，并新增原始 TCP 服务器/连接，用于自定义文本或二进制 payload。
-0.2.5-Snapshot1 新增 HTTP 动词封装、URL 转义、DNS 解析、非阻塞 TCP 轮询与 UDP 数据报。
+0.2.5-Snapshot2 新增 HTTP 动词封装、URL 转义、DNS 解析、非阻塞 TCP 轮询与 UDP 数据报。
 
 ### API
 
@@ -504,7 +504,7 @@ fn main() -> Void {
 
 ## 19. `std::yml` —— YAML 子集值
 
-0.2.5-Snapshot1 新增。该模块使用与 `project.yml`、`messages/*.yml` 相同的无依赖 YAML
+0.2.5-Snapshot2 新增。该模块使用与 `project.yml`、`messages/*.yml` 相同的无依赖 YAML
 子集；解析结果是不透明的 `Any` 值。
 
 ### API
@@ -536,3 +536,33 @@ fn main() -> Void {
     println(yml::stringify(doc))
 }
 ```
+
+## 20. `std::future` —— `async` / `await` 的任务/future 运行时
+
+0.2.5-Snapshot2。`async f(args)` 将具名函数调用受理为任务并求值为 `Int` 句柄；
+`await task` 等待并产生不透明的 `Any`。这是任务/future 模型而非栈式协程：同步栈 VM
+不能挂起并随后恢复字节码帧，因此 `await` 等待期间持续拨动调度器。
+
+| 函数 | 含义 |
+|---|---|
+| `wait(task)` / `wait_timeout(task, ms)` | 等待任务并返回结果。 |
+| `poll(task)` | 任务完成时为 `true`。 |
+| `run(limit)` | 驱动调度器直到全部任务完成或达到 `limit` 拍。 |
+| `sleep(ms)` | 返回在 `ms` 毫秒后完成的任务。 |
+| `all(tasks)` / `race(tasks)` | 等待全部任务 / 返回首个完成的句柄。 |
+| `cancel(task)` | 请求取消待处理任务。 |
+| `count()` / `pending()` / `stats()` | 任务计数与 `[total, pending, done, cancelled, current_pid]`。 |
+
+## 21. `std::sched` —— 给 FakeOS 内核的确定性调度器
+
+0.2.5-Snapshot2。纯状态：无操作系统线程、无时钟、无 I/O，因此 VirtualASM
+`CALL_LK` 内核可在中断处理程序中按拍驱动。同一状态机也受理 `std::future` 任务。
+状态为 `READY = 0`、`RUNNING = 1`、`BLOCKED = 2`、`DONE = 3`。
+
+`create(quantum)` 返回独立的 `Scheduler`。其方法有
+`spawn(name, priority, quantum)`、`tick`、`run(limit)`、`grant`、`yield`、
+`block`、`wake`、`finish`、`state`、`priority`、`set_priority`、`current`、
+`quantum`、`close`、`stats`（`[tasks, ready, running, blocked, done, ticks, switches]`）
+与 `task_stats`（`[state, priority, quantum, ticks, switches]`）。
+高优先级优先，同优先级组内轮转；`grant` 授权所选任务，队列空闲时返回 `-1`。
+

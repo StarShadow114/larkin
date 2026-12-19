@@ -2,7 +2,7 @@
 ///
 /// The runtime implementation lives in `larkin/network_backend.py` (Python),
 /// so the same module can start a server, accept connections and exchange
-/// custom text or Base64 (binary-safe) payloads. 0.2.5-Snapshot1 adds DNS
+/// custom text or Base64 (binary-safe) payloads. 0.2.5-Snapshot2 adds DNS
 /// resolution, peer/local addresses, non-blocking accept/availability polls,
 /// UDP sockets and URL escaping.
 export class Response {
@@ -154,7 +154,7 @@ export fn connect(host: Str, port: Int) -> Connection {
     return Connection(_net_connect(host, port))
 }
 
-// -- 0.2.5-Snapshot1: HTTP verbs, DNS, URL helpers and UDP ---------------
+// -- 0.2.5-Snapshot2: HTTP verbs, DNS, URL helpers and UDP ---------------
 export fn put(url: Str, body: Str) -> Response {
     return request("PUT", url, "", body)
 }

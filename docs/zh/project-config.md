@@ -12,7 +12,7 @@
 
 ```yaml
 name: my-project
-version: 0.2.5-Snapshot1
+version: 0.2.5-Snapshot2
 authors: []
 description: ""
 lang: en
@@ -59,7 +59,7 @@ task: {}
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `name` | 字符串 | 目录名 | 项目名，供 `new` 与默认 `output` 使用。 |
-| `version` | 字符串 | `"0.2.5-Snapshot1"` | 自由格式的版本号，记录在生成的产物中。 |
+| `version` | 字符串 | `"0.2.5-Snapshot2"` | 自由格式的版本号，记录在生成的产物中。 |
 | `authors` | 字符串序列 | `[]` | 仅元数据；没有作者时可省略。 |
 | `description` | 字符串 | `""` | 仅元数据。 |
 | `lang` | `en` 或 `zh` | `en` | 诊断语言，`--lang` 可覆盖；其他值是 **E0603**。 |
@@ -348,7 +348,7 @@ fn main() -> Void {
 
 ## 14. Larkin 配置 DSL（`.lkc` / `.config.lks`）
 
-从 0.2.5-Snapshot1 起，项目可以用 Larkin 自己的配置 DSL 代替 `project.yml`。
+从 0.2.5-Snapshot2 起，项目可以用 Larkin 自己的配置 DSL 代替 `project.yml`。
 `*.lkc` / `*.lkconfig` 文件与项目根的 `.config.lks` 脚本共用同一套声明式语言；
 `find_project` 先找 `project.yml`，再找 `.config.lks`，最后按名称顺序找
 `*.lkc`/`*.lkconfig`。字段、默认值与诊断完全共用 —— DSL 只是产出与 YAML 解析器相同
@@ -358,7 +358,7 @@ fn main() -> Void {
 // demo.lkc
 config {
     name = "demo"
-    version = "0.2.5-Snapshot1"
+    version = "0.2.5-Snapshot2"
     entry = "src/main.lk"
     lang = "en"
 

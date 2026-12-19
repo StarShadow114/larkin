@@ -1,0 +1,44 @@
+/// Types half of the syntax conformance example.
+export struct Wrapper[T] {
+    value: T
+}
+
+impl Wrapper[T] {
+    fn get(self) -> T { return self.value }
+}
+
+export enum Option2 {
+    Some(Int),
+    None,
+}
+
+export class Resource {
+    let value: Str
+    fn init(value: Str) -> Void { self.value = value }
+    fn enter(self) -> Str { return self.value }
+    fn exit(self) -> Void { println("with-exit") }
+}
+
+export fn area(width: Int, height: Int) -> Int {
+    return width * height
+}
+
+export fn wrapped(value: Int) -> Int {
+    let box = Wrapper[Int] { value: value }
+    return box.get()
+}
+
+export fn variant(value: Option2) -> Int {
+    match value {
+        Option2::Some(n) => return n,
+        Option2::None => return -1,
+    }
+}
+
+export fn subcategory() -> Int {
+    let plain: Int = 3
+    let signed = plain as Int::Signed
+    return signed as Int
+}
+
+export fn module_name() -> Str { return "lang::types" }

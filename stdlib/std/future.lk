@@ -1,0 +1,38 @@
+/// Task/future runtime for `async` / `await` (0.2.5-Snapshot2).
+///
+/// `async f(args)` admits a named function as a task and evaluates to an `Int`
+/// handle immediately; `await task` waits for its result (an opaque `Any`).
+/// Tasks are scheduled by `std::sched` and run on the shared VM. This is a
+/// composable task/future model, not stackful coroutines: `await` pumps the
+/// scheduler while waiting, so other ready tasks keep making progress.
+export fn spawn_named(name: Str, args: [Any]) -> Int {
+    return _async_spawn(name, args)
+}
+
+export fn wait(task: Int) -> Any { return _async_await(task) }
+
+export fn wait_timeout(task: Int, milliseconds: Int) -> Any {
+    return _async_await_timeout(task, milliseconds)
+}
+
+export fn poll(task: Int) -> Bool { return _async_poll(task) }
+
+export fn state(task: Int) -> Int { return _async_state(task) }
+
+/// Drive the scheduler until all admitted tasks finish (or `limit` ticks).
+export fn run(limit: Int) -> Int { return _async_run(limit) }
+
+export fn sleep(milliseconds: Int) -> Int { return _async_sleep(milliseconds) }
+
+export fn all(tasks: [Int]) -> Any { return _async_all(tasks) }
+
+export fn race(tasks: [Int]) -> Int { return _async_race(tasks) }
+
+export fn cancel(task: Int) -> Bool { return _async_cancel(task) }
+
+export fn count() -> Int { return _async_count() }
+
+export fn pending() -> Int { return _async_pending() }
+
+/// `[total, pending, done, cancelled, current_pid]`.
+export fn stats() -> [Int] { return _async_stats() }

@@ -1,9 +1,9 @@
 error[R0017]: Thread failed: LarkinRuntimeError: R0006: msg='thread boom'
-  --> /root/Larkin/stdlib/std/thread.lk:9:29
-  |
-9 |     fn join(self) -> Void { _thread_join(self.handle) }
-  |                             ^
-  |
+  --> /root/Larkin/stdlib/std/thread.lk:11:29
+   |
+11 |     fn join(self) -> Void { _thread_join(self.handle) }
+   |                             ^
+   |
   = explanation:
     A function running on a spawned thread raised a Larkin error or a VM
     failure, and the error was surfaced when the thread was joined.
@@ -12,5 +12,5 @@ error[R0017]: Thread failed: LarkinRuntimeError: R0006: msg='thread boom'
     thread's failure. Only join threads that were successfully spawned.
 
 stack trace:
-  0  std::thread::Thread::join at /root/Larkin/stdlib/std/thread.lk:9:29
+  0  std::thread::Thread::join at /root/Larkin/stdlib/std/thread.lk:11:29
   1  main::main at <file>:10:5

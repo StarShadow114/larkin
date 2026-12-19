@@ -211,4 +211,4 @@ class NetworkBackend:
                 if binary
                 else raw.decode("utf-8", errors="replace")
             )
-            return f"{response.status}\n{header_text}\n{body_text}"
+            return f"{response.status}\n{header_text}\n\n{body_text}"

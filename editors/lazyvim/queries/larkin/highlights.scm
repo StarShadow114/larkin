@@ -64,6 +64,8 @@
 (capture_list (identifier) @variable)
 (lambda_parameters (identifier) @variable.parameter)
 (move_expression "move" @keyword)
+(async_expression "async" @keyword)
+(await_expression "await" @keyword)
 (borrow_expression operator: _ @operator)
 (turbofish "::" @operator "<" @punctuation.bracket ">" @punctuation.bracket)
 (type_arguments (type_identifier) @type)

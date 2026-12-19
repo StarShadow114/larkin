@@ -1,9 +1,9 @@
 error[R0013]: Network request failed: <urlopen error [Errno 111] Connection refused>
-  --> /root/Larkin/stdlib/std/network.lk:79:27
-   |
-79 |     return parse_response(_http(url, method, headers, body))
-   |                           ^
-   |
+  --> /root/Larkin/stdlib/std/network.lk:114:27
+    |
+114 |     return parse_response(_http(url, method, headers, body))
+    |                           ^
+    |
   = explanation:
     An HTTP/HTTPS request could not be completed; the URL may be invalid, DNS
     resolution may have failed, the connection may time out, or the server may
@@ -12,6 +12,6 @@ error[R0013]: Network request failed: <urlopen error [Errno 111] Connection refu
     Check the URL, the network connection and the request headers.
 
 stack trace:
-  0  std::network::request at /root/Larkin/stdlib/std/network.lk:79:27
-  1  std::network::get at /root/Larkin/stdlib/std/network.lk:103:12
+  0  std::network::request at /root/Larkin/stdlib/std/network.lk:114:27
+  1  std::network::get at /root/Larkin/stdlib/std/network.lk:138:12
   2  main::main at <file>:4:20

@@ -41,6 +41,8 @@ KEYWORDS: frozenset[str] = frozenset(
         "team", "together", "share",
         # v0.2.4: ownership / borrow checking.
         "move",
+        # v0.2.5-Snapshot2: task-based asynchronous expressions.
+        "async", "await",
     }
 )
 

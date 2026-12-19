@@ -5,7 +5,8 @@ its own `project.yml`, its sources under `src/`, and an `expected.txt` holding
 the exact stdout the program must produce. The examples are exercised by
 `tests/run_examples.py` and are part of the CI conformance run.
 
-All examples are deterministic and print only `Int`, `Bool` and `Str` values
+All examples are deterministic (including the self-hosted servers in
+`network-all/`) and print only `Int`, `Bool` and `Str` values
 (no float formatting surprises, no timestamps, no environment lookups).
 
 ## Running one example
@@ -26,6 +27,8 @@ diagnostics to stderr. Exit code `0` means success.
 
 | Example | What it demonstrates |
 |---|---|
+| `syntax-all/` | 0.2.5-Snapshot2 full-language syntax conformance: every construct from literals and operators to `async`/`await`, borrows and the scheduler. |
+| `network-all/` | 0.2.5-Snapshot2 network conformance: starts its own loopback HTTP/TCP/UDP servers and exercises every `std::network` API. |
 | `hello/` | The canonical first program: `print` and `println`. |
 | `basics/` | Arithmetic, precedence, wrapping `Int` maths, bitwise operators, comparisons, boolean logic, `as` casts and builtin conversions. |
 | `control-flow/` | `if`/`else if`/`else` as expressions, `while`, `for` over arrays / `Str` / ranges, `loop` with `break`/`continue`, and `match` with an inclusive range pattern. |

@@ -1,9 +1,9 @@
 error[R0017]: 线程失败：LarkinRuntimeError: R0006: msg='thread boom'
-  --> /root/Larkin/stdlib/std/thread.lk:9:29
-  |
-9 |     fn join(self) -> Void { _thread_join(self.handle) }
-  |                             ^
-  |
+  --> /root/Larkin/stdlib/std/thread.lk:11:29
+   |
+11 |     fn join(self) -> Void { _thread_join(self.handle) }
+   |                             ^
+   |
   = explanation:
     在派生线程上运行的函数抛出了 Larkin 错误或 VM 失败，并在 join 该线程时
     被重新报告。
@@ -12,5 +12,5 @@ error[R0017]: 线程失败：LarkinRuntimeError: R0006: msg='thread boom'
     创建的线程。
 
 stack trace:
-  0  std::thread::Thread::join at /root/Larkin/stdlib/std/thread.lk:9:29
+  0  std::thread::Thread::join at /root/Larkin/stdlib/std/thread.lk:11:29
   1  main::main at <file>:10:5

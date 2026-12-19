@@ -31,14 +31,16 @@ struct  enum  impl  trait  match  import  export  as  from
 try  except  finally  raise  with  class  newtype  type  super  believe
 lazy
 and  or  not  do  until  guard  defer  is
-team  together  share
+team  together  share  move
+async  await
 true  false  nil
 ```
 
 `repeat` **不是**关键字：它仍是普通标识符，已有名为 `repeat` 的函数或变量继续可用。
 v0.2.3 的单词运算符 `and`、`or`、`not` 是 `&&`、`||`、`!` 的别名；`do`、`until`、
 `guard`、`defer`、`is` 见第 13–20 节。`team`、`together` 与 `share`（v0.2.4 预发布）也是
-保留关键字；`share` 不能再用作标识符（第 21–23 节）。
+保留关键字；`share` 不能再用作标识符（第 21–23 节）。`move`（v0.2.4）与
+`async`/`await`（v0.2.5-Snapshot2）也是保留字，见第 25–26 节。
 
 保留的类型关键字（首字母大写，区分大小写）：
 
@@ -1665,3 +1667,28 @@ fn main() -> Void {
 `move` 是保留关键字；`&mut` 是用两个既有 token 拼出的一元运算符，没有新增 token 类型。
 格式化器保持 `&mut` 紧凑。新增 6 个诊断码（E4001–E4006）使目录达到 149 个，见
 [error-codes.md](error-codes.md)。
+
+## 26. `async` 与 `await`（v0.2.5-Snapshot2）
+
+`async` 与 `await` 是实现**任务/future 模型**的保留字，而非栈式协程：VM 是同步
+递归栈机，字节码帧不能挂起并随后恢复。
+
+```larkin
+fn work(n: Int) -> Int { return n * 3 }
+
+fn main() -> Void {
+    let task = async work(4)       // 受理调用，产生 Int 句柄
+    println(str(await task))       // 等待并产生不透明的 Any 值
+}
+```
+
+* `async f(args)` 要求具名函数调用；`async 1` 是解析错误（E1002）。代码生成用
+  既有 `MAKE_ARRAY` 与 `CALL` 指令发出 `_async_spawn("<function>", [args])`，
+  不新增操作码。
+* `await task` 要求 `Int` 句柄（否则 E3007）。等待期间运行时持续驱动调度器，
+  使其他就绪任务保持推进。
+* 每个任务受理为带优先级与时间片的 `std::sched` 任务控制块；调度器的 `grant`
+  授权工作线程启动。`std::future` 提供 `wait`、`poll`、`run`、`sleep`、`all`、
+  `race`、`cancel`、`count`、`pending` 与 `stats`。结果是不透明的 `Any` 值。
+
+规范性要求见[语言规范](specification.md)第 7.7、14.2 与 14.3 条。

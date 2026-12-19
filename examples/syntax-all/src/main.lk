@@ -1,0 +1,243 @@
+#![macro twice(value) { $value + 1 }]
+/// Full-language syntax conformance example (0.2.5-Snapshot2).
+///
+/// One runnable program exercising every implemented language construct and
+/// every batch up to Snapshot 2. Output is deterministic: no clocks, no
+/// environment lookups and no thread-order-dependent values.
+import std::future
+
+import std::sched
+
+import std::thread
+
+import lang::types
+
+import lang::flow
+
+// -- module-level declarations ---------------------------------------------
+let GLOBAL: Int = 40
+mut counter: Int = 0
+type Score = Int
+newtype Meters = Int
+lazy fn lazy_answer() -> Int { 42 }
+
+#cfg(target: "linux")
+fn platform() -> Str { return "linux" }
+
+trait Describe {
+    fn describe(self) -> Str
+}
+
+struct Point {
+    x: Int,
+    y: Int,
+}
+
+impl Point {
+    fn sum(self) -> Int { self.x + self.y }
+    fn origin() -> Point { Point { x: 0, y: 0 } }
+}
+
+enum Shape {
+    Circle(Int),
+    Box(Int, Int),
+    Empty,
+}
+
+impl Describe for Point {
+    fn describe(self) -> Str { return "point" }
+}
+
+class Animal {
+    let name: Str
+    fn init(name: Str) -> Void { self.name = name }
+    fn speak(self) -> Str { return "..." }
+    fn kind() -> Str { return "animal" }
+}
+
+class Dog(Animal) {
+    fn speak(self) -> Str { return "woof " + self.name }
+}
+
+team Math {
+    fn double(n: Int) -> Int { n * 2 }
+}
+
+fn identity[T](value: T) -> T { return value }
+
+fn sum_all(values: [Int]) -> Int {
+    mut total = 0
+    for v in values { total = total + v }
+    return total
+}
+
+fn fact(n: Int) -> Int {
+    if n <= 1 { return 1 } else { return n * fact(n - 1) }
+}
+
+fn apply(f: fn(Int) -> Int, x: Int) -> Int { return f(x) }
+
+fn double(x: Int) -> Int { return x * 2 }
+
+fn deferred(label: Str) -> Void {
+    defer { println("defer " + label) }
+    println("body " + label)
+}
+
+fn guarded(n: Int?) -> Int {
+    guard n != nil else { return -1 }
+    return n!+1
+}
+
+fn checked(value: Any) -> Int {
+    if value is Int { return 1 }
+    if value is not Str { return 2 }
+    return 0
+}
+
+fn risky() -> Int {
+    try {
+        raise CustomError(E, 42, "boom")
+    } except E as err {
+        return if str(err.code) == "42" { 7 } else { 0 }
+    } finally {
+        println("finally")
+    }
+}
+
+fn with_block() -> Str {
+    let resource = types::Resource("data")
+    return with resource as item { item }
+}
+
+fn async_work(n: Int) -> Int { return n * 3 }
+
+fn main() -> Void {
+    // -- literals, operators and conversions -------------------------------
+    println(str(0xF + 0b10 + 1_000 - 998))
+    println(str(2 ** 10))
+    println(str(-7 / 2))
+    println(str(7 % 3))
+    println(str((1 << 3) | 1))
+    println(str(3 as Float +0.5))
+    println(str(int('A')))
+    println(str(1 == 1 and not false or false))
+    println("escape: \n end")
+    println(r"raw\n")
+    println("""multi
+line""")
+    println(str(len([1, 2, 3])))
+    println(str(twice!(41)))
+
+    // -- arrays, slicing, tuples, destructuring ---------------------------
+    let xs = [10, 20, 30, 40]
+    println(str(xs[1]))
+    println(str(xs[1..3][1]))
+    let pair = (7, "seven")
+    println(str(pair.0))
+    let (_a, b) = pair
+    println(b)
+    for (index, value) in [(1, "a"), (2, "b")] {
+        println(str(index) + value)
+    }
+
+    // -- control flow ------------------------------------------------------
+    println(str(if counter == 0 { GLOBAL + 2 } else { -1 }))
+    println(str(flow::loops()))
+    println(str(flow::matching(3)))
+    println(str(flow::matching(99)))
+    println(str(guarded(nil)))
+    println(str(guarded(9)))
+    println(str(checked(5)))
+    println(str(risky()))
+    deferred("main")
+    println(with_block())
+
+    // -- functions, closures and generic values ---------------------------
+    println(str(fact(5)))
+    println(str(sum_all([1, 2, 3, 4])))
+    println(str(apply(double, 21)))
+    println(str(identity[Int](8)))
+    let specialised = identity::<Int>
+    println(str(specialised(9)))
+    let base = 100
+    let closure = fn(x: Int) -> Int { x + base }
+    println(str(closure(5)))
+    println(str(lazy_answer()))
+
+    // -- types, traits, classes, teams ------------------------------------
+    let p = Point { x: 3, y: 4 }
+    println(str(p.sum()))
+    println(p.describe())
+    println(str(types::area(3, 4)))
+    let dog = Dog("Rex")
+    println(dog.speak())
+    println(Animal::kind())
+    println(str(Math::double(6)))
+    println(str(together { share 1; share 2 }.1))
+    println(str(Meters(5) as Int +1))
+    println(platform())
+    println(impl_result())
+    println(str(types::subcategory()))
+
+    // -- optional, casts, runtime type tests ------------------------------
+    let maybe: Int? = 7
+    println(str(maybe!))
+    println(str(checked("s" as? Int)))
+
+    // -- managed pointers and memory blocks -------------------------------
+    let value = 11
+    let ptr = &value
+    println(str(*ptr))
+    let block = mem_alloc(4)
+    mem_write(block, 0, 65)
+    println(str(mem_read(block, 0)))
+    println(str(mem_len(block)))
+    mem_free(block)
+
+    // -- borrows and ownership --------------------------------------------
+    let borrowed = &value
+    println(str(*borrowed))
+    mut writable = 5
+    let exclusive = &mut writable
+    println(str(*exclusive))
+    let owned = move counter
+    println(str(owned))
+
+    // -- configuration probe ----------------------------------------------
+
+    // -- modules and generated code ---------------------------------------
+    println(types::module_name())
+    println(str(flow::exported_value()))
+
+    // -- Snapshot 2: async/await, scheduler, threads ----------------------
+    let t1 = async async_work(2)
+    let t2 = async async_work(3)
+    println(str(future::wait(t1)))
+    println(str(future::wait(t2)))
+    println(str(future::stats()[2]))
+    let scheduler = sched::create(2)
+    let pid = scheduler.spawn("kernel", 3, 0)
+    println(str(scheduler.grant() == pid))
+    scheduler.finish(pid)
+    println(str(scheduler.stats()[4]))
+    let atom = thread::atomic(0)
+    println(str(atom.add(5)))
+    let gate = thread::new_mutex()
+    gate.lock()
+    println(str(gate.try_lock()))
+    gate.unlock()
+    let channel = thread::channel(2)
+    channel.send("message")
+    println(str(channel.try_recv()))
+}
+
+struct Foo {
+    value: Int,
+}
+
+impl Foo::Bar {
+    fn bump(self) -> Int { return self.value + 1 }
+}
+
+fn impl_result() -> Str { return "subcategory-ok" }

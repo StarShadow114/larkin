@@ -15,7 +15,7 @@ a newer configuration can still be read by an older compiler.
 
 ```yaml
 name: my-project
-version: 0.2.5-Snapshot1
+version: 0.2.5-Snapshot2
 authors: []
 description: ""
 lang: en
@@ -63,7 +63,7 @@ the empty-collection defaults.
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | directory name | Project name. Used by `new` and by the default `output`. |
-| `version` | string | `"0.2.5-Snapshot1"` | Free-form version string, recorded in generated artefacts. |
+| `version` | string | `"0.2.5-Snapshot2"` | Free-form version string, recorded in generated artefacts. |
 | `authors` | sequence of strings | `[]` | Metadata only; omit the field for no authors. |
 | `description` | string | `""` | Metadata only. |
 | `lang` | `en` or `zh` | `en` | Diagnostic language. `--lang` overrides it. Other values are **E0603**. |
@@ -378,7 +378,7 @@ removed before parsing, so they can never be referenced from program code.
 
 ## 14. Larkin config DSL (`.lkc` / `.config.lks`)
 
-Since 0.2.5-Snapshot1 a project may use Larkin's own config DSL instead of
+Since 0.2.5-Snapshot2 a project may use Larkin's own config DSL instead of
 `project.yml`. The same declarative language is used by `*.lkc` / `*.lkconfig`
 files and the project-root `.config.lks` script; `find_project` looks for
 `project.yml` first, then `.config.lks`, then `*.lkc`/`*.lkconfig` in name
@@ -389,7 +389,7 @@ that produces the same dictionary as the YAML parser.
 // demo.lkc
 config {
     name = "demo"
-    version = "0.2.5-Snapshot1"
+    version = "0.2.5-Snapshot2"
     entry = "src/main.lk"
     lang = "en"
 

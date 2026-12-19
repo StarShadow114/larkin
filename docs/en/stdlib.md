@@ -116,7 +116,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.5-Snapshot1"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.5-Snapshot2"` in this release). |
 
 ### Example
 
@@ -226,7 +226,7 @@ still requires a project context (`larkin check`).
 
 The runtime implementation lives in Python (`larkin/network_backend.py`). The
 module keeps the v0.2 HTTP client API and adds raw TCP servers/connections for
-custom text or binary payloads. 0.2.5-Snapshot1 adds HTTP verb wrappers, URL
+custom text or binary payloads. 0.2.5-Snapshot2 adds HTTP verb wrappers, URL
 escaping, DNS resolution, non-blocking TCP polls and UDP datagrams.
 
 ### API
@@ -530,7 +530,7 @@ without debugger stops.
 
 ## 19. `std::yml` — YAML subset values
 
-Added in 0.2.5-Snapshot1. The module uses the same dependency-free YAML subset
+Added in 0.2.5-Snapshot2. The module uses the same dependency-free YAML subset
 as `project.yml` and `messages/*.yml`; parsed values are opaque `Any` values.
 
 ### API
@@ -563,3 +563,37 @@ fn main() -> Void {
     println(yml::stringify(doc))
 }
 ```
+
+## 20. `std::future` — task/future runtime for `async` / `await`
+
+0.2.5-Snapshot2. `async f(args)` admits a named function call as a task and
+evaluates to an `Int` handle; `await task` waits and yields an opaque `Any`.
+This is a task/future model, not stackful coroutines: the synchronous stack VM
+cannot suspend and later resume a bytecode frame, so `await` pumps the
+scheduler while waiting.
+
+| Function | Meaning |
+|---|---|
+| `wait(task)` / `wait_timeout(task, ms)` | Wait for a task and return its result. |
+| `poll(task)` | `true` when the task has completed. |
+| `run(limit)` | Drive the scheduler until all tasks finish or `limit` ticks. |
+| `sleep(ms)` | Return a task that completes after `ms` milliseconds. |
+| `all(tasks)` / `race(tasks)` | Wait for all tasks / return the first finished handle. |
+| `cancel(task)` | Request cancellation of a pending task. |
+| `count()` / `pending()` / `stats()` | Task counts and `[total, pending, done, cancelled, current_pid]`. |
+
+## 21. `std::sched` — deterministic scheduler for FakeOS kernels
+
+0.2.5-Snapshot2. Pure state: no OS threads, no clocks and no I/O, so a
+VirtualASM `CALL_LK` kernel can drive it one tick at a time from an interrupt
+handler. The same state machine admits `std::future` tasks. States are
+`READY = 0`, `RUNNING = 1`, `BLOCKED = 2`, `DONE = 3`.
+
+`create(quantum)` returns an independent `Scheduler`. Its methods are
+`spawn(name, priority, quantum)`, `tick`, `run(limit)`, `grant`, `yield`,
+`block`, `wake`, `finish`, `state`, `priority`, `set_priority`, `current`,
+`quantum`, `close`, `stats` (`[tasks, ready, running, blocked, done, ticks,
+switches]`) and `task_stats` (`[state, priority, quantum, ticks, switches]`).
+Higher priority wins, with round-robin within a priority group; `grant`
+authorises the selected task and returns `-1` when the queue is idle.
+

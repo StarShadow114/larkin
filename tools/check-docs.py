@@ -31,6 +31,7 @@ LANGS = ("en", "zh")
 # subdirectories are the only allowed locations; anything else is "unexpected".
 REQUIRED = [
     "getting-started.md",
+    "specification.md",
     "language-reference.md",
     "type-system.md",
     "generics.md",

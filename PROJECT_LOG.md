@@ -808,3 +808,42 @@ LSP/completion, make `std::network` unstoppable; `std::yml` added to the plan).
   `tests/integration/test_v025.py` (1 real `larkin lsp` subprocess),
   `tests/integration/test_std_025.py` (6); version assertions updated in
   `test_cli_commands.py`, `test_project.py`, `test_editor_024_fix1.py`.
+
+## Phase 15 — v0.2.5-Snapshot2: concurrency, examples and the standards-style spec
+
+Version `0.2.5-Snapshot2` (`larkin/__init__.py`, `larkin/project.py`,
+`stdlib/std/sys.lk`, docs); PEP 440 `0.2.5.dev2` in `pyproject.toml`.
+
+* Multithreading: `larkin/thread_backend.py` gains thread results,
+  `join_timeout`, `detach`, `yield`, `sleep`, mutexes, bounded/unbounded
+  channels, atomic integers and thread-local storage; `stdlib/std/thread.lk`
+  wraps them (`Mutex.with_lock` uses `defer`). 51 new internal builtins
+  registered in `checker.py`, `bytecode.py` and `vm.py`; no new opcode or
+  diagnostic code (concurrency failures reuse R0017).
+* Async: `async`/`await` reserved keywords, `AsyncExpr`/`AwaitExpr` AST nodes,
+  parser prefix forms, checker validation (`async` needs a named call,
+  `await` needs `Int`), codegen emitting `_async_spawn` via `MAKE_ARRAY`/`CALL`.
+  `larkin/async_backend.py` implements a task/future model (not stackful
+  coroutines) on the shared VM; `stdlib/std/future.lk` wraps `wait`, `poll`,
+  `run`, `sleep`, `all`, `race`, `cancel`, `stats`.
+* FakeOS scheduler: `larkin/sched_backend.py` is pure state (priority +
+  round-robin, READY/RUNNING/BLOCKED/DONE, `tick`/`grant`/`run`);
+  `stdlib/std/sched.lk` exposes it. The async runtime owns a reserved default
+  scheduler handle so explicitly created schedulers cannot starve tasks.
+* Examples (both in `examples/`): `syntax-all` (full-language syntax
+  conformance with `src/lang/types.lk` and `src/lang/flow.lk`) and
+  `network-all` (self-hosted loopback HTTP/TCP/UDP servers, every public
+  `std::network` API, no external network). `network_backend.py`
+  `http_request` now separates headers and body with a blank line as
+  `parse_response` expects.
+* ISO/IEC-style documentation rewrite: `tools/gen_specification.py` generates
+  `docs/{en,zh}/specification.md` from one skeleton (numbered clauses,
+  shall/should/may and 应/宜/可, normative Annex A grammar and Annex B code
+  ranges, informative Annexes C/D). Registered in `tools/check-docs.py`
+  (58 files). `content.md`, `faq.md`, `stdlib.md` §20–§21,
+  `language-reference.md` §26, `version/v0.2.5.md` §9, README and
+  `examples/README.md` updated in both languages.
+* Tests: `tests/unit/test_snapshot2.py` (18),
+  `tests/integration/test_snapshot2.py` (4). Full unit/integration/incremental
+  suites, `ci/check-messages.py`, `tools/check-docs.py`,
+  `fmt --check examples benchmarks` and `tests/run_examples.py` pass.

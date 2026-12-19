@@ -1361,6 +1361,21 @@ class Parser:
         return expr
 
     def _parse_unary(self) -> ast.Expr:
+        if self.at("await"):
+            token = self.advance()
+            operand = self._parse_unary()
+            return ast.AwaitExpr(
+                operand, merge_spans(token.span, operand.span) or token.span
+            )
+        if self.at("async"):
+            token = self.advance()
+            operand = self._parse_unary()
+            if not isinstance(operand, ast.Call):
+                self._error("E1002", token.span,
+                            found="`async` without a function call")
+            return ast.AsyncExpr(
+                operand, merge_spans(token.span, operand.span) or token.span
+            )
         if self.kind in ("-", "!", "~", "&", "*", "not"):
             op_token = self.advance()
             op = op_token.kind

@@ -69,7 +69,7 @@ _SOURCE_SUFFIXES = (".lk", ".lks", ".lki")
 #: VirtualASM assembly sources (v0.2.4); never sent to the Larkin parser.
 _VAS_SOURCE = "larkin-vas"
 _VAS_LANGUAGE_IDS = frozenset({"vas", "vasm", "virtualasm"})
-#: Larkin config DSL files (0.2.5-Snapshot1); never sent to the Larkin parser.
+#: Larkin config DSL files (0.2.5-Snapshot2); never sent to the Larkin parser.
 _CONFIG_SOURCE = "larkin-config"
 _CONFIG_LANGUAGE_IDS = frozenset({"larkinconfig", "larkin-config", "lkc"})
 
@@ -323,6 +323,7 @@ _KEYWORDS = (
     "from", "guard", "if", "impl", "import", "in", "is", "lazy", "let",
     "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
     "move", "return", "share", "struct", "super", "team", "together", "trait",
+    "async", "await",
     "true", "try", "type", "until", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
@@ -336,6 +337,7 @@ _DEFAULT_STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
     "std::network", "std::crawler", "std::py", "std::time", "std::random",
     "std::path", "std::hash", "std::isyu", "std::thread", "std::yml",
+    "std::future", "std::sched",
 )
 _STDLIB_SCAN_CACHE: tuple[str, ...] | None = None
 
@@ -380,6 +382,9 @@ _KEYWORD_HELP: dict[str, str] = {
     "loop": "Infinite loop: `loop { ... }`.",
     "match": "Pattern-match an expression: `match value { pat => expr }`.",
     "move": "Transfer ownership of a local binding: `let y = move x`. Ownership is a static rule; the original name cannot be read, written, borrowed or moved again until a new `let` rebinds it (E4006).",
+
+    "async": ("async f(args)", "Admit a named function call as a task and evaluate to an `Int` task handle; `std::future` drives the scheduler (0.2.5-Snapshot2)."),
+    "await": ("await task", "Wait for an `async` task handle and yield its result as an `Any`; pumps the scheduler while waiting (0.2.5-Snapshot2)."),
     "mut": "Declare a mutable binding, e.g. `let mut x = 0`. `&mut x` borrows it mutably (exclusive access until the enclosing block ends).",
     "newtype": "Declare a distinct nominal type: `newtype Meters = Float`.",
     "nil": "The optional-value nil literal.",
@@ -456,7 +461,9 @@ _STDLIB_HELP: dict[str, str] = {
     "std::hash": "Digests: `sha256`, `sha1`, `md5` and `crc32`.",
     "std::isyu": "ISYU (I'm Starting You Up): run another Larkin/.lks script with `run`, `run_code`, `capture`.",
     "std::thread": "OS threads on the shared VM: `spawn(fn, args)`, `Thread.join`, `count`.",
-    "std::yml": "YAML subset values: `parse`, `parse_file`, `stringify`, `get`, `array_get`, `array_len`, `keys`, `kind_of`, `as_str`, `as_int` (0.2.5-Snapshot1).",
+    "std::future": "Task/future runtime for `async`/`await`: `wait`, `poll`, `run`, `sleep`, `all`, `race`, `cancel`, `stats` (0.2.5-Snapshot2).",
+    "std::sched": "Deterministic priority + round-robin scheduler for tasks and FakeOS `CALL_LK` kernels: `create`, `spawn`, `tick`, `grant`, `block`, `wake`, `stats` (0.2.5-Snapshot2).",
+    "std::yml": "YAML subset values: `parse`, `parse_file`, `stringify`, `get`, `array_get`, `array_len`, `keys`, `kind_of`, `as_str`, `as_int` (0.2.5-Snapshot2).",
 }
 _KIND_HELP: dict[str, str] = {
     "E": "Error kind `E`: a user-defined error raised via `CustomError(E, code, message)`.",
@@ -1279,7 +1286,7 @@ def completion_items(source: str, path: Path | None = None,
 
 
 # --------------------------------------------------------------------------
-# Cross-module navigation (0.2.5-Snapshot1)
+# Cross-module navigation (0.2.5-Snapshot2)
 # --------------------------------------------------------------------------
 
 
@@ -1628,7 +1635,7 @@ def definition_at(source: str, path: Path | None = None, position: dict[str, Any
 
 
 # --------------------------------------------------------------------------
-# Larkin config DSL support (0.2.5-Snapshot1)
+# Larkin config DSL support (0.2.5-Snapshot2)
 # --------------------------------------------------------------------------
 
 

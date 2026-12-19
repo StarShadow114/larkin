@@ -36,7 +36,8 @@ struct  enum  impl  trait  match  import  export  as  from
 try  except  finally  raise  with  class  newtype  type  super  believe
 lazy
 and  or  not  do  until  guard  defer  is
-team  together  share
+team  together  share  move
+async  await
 true  false  nil
 ```
 
@@ -45,7 +46,9 @@ code that names a function or variable `repeat` keeps working. The word
 operators `and`, `or` and `not` (v0.2.3) are aliases for `&&`, `||` and `!`, and
 `do`, `until`, `guard`, `defer` and `is` are described in sections 13–20.
 `team`, `together` and `share` (v0.2.4 pre-release) are reserved keywords too;
-`share` can no longer be used as an identifier (sections 21–23).
+`share` can no longer be used as an identifier (sections 21–23). `move`
+(v0.2.4) and `async`/`await` (v0.2.5-Snapshot2) are reserved too; see
+sections 25–26.
 
 Reserved type keywords (capitalised, case-sensitive):
 
@@ -1796,3 +1799,31 @@ borrow/move rules.
 existing tokens, so no new token kind was added. The formatter keeps `&mut`
 compact. Six new diagnostics (E4001–E4006) bring the catalog to 149 codes; see
 [error-codes.md](error-codes.md).
+
+## 26. `async` and `await` (v0.2.5-Snapshot2)
+
+`async` and `await` are reserved keywords implementing a **task/future model**,
+not stackful coroutines: the VM is a synchronous recursive stack machine, so a
+bytecode frame cannot be suspended and later resumed.
+
+```larkin
+fn work(n: Int) -> Int { return n * 3 }
+
+fn main() -> Void {
+    let task = async work(4)       // admits the call, yields an Int handle
+    println(str(await task))       // waits and yields an opaque Any value
+}
+```
+
+* `async f(args)` requires a named function call; `async 1` is a parse error
+  (E1002). Codegen emits `_async_spawn("<function>", [args])` using the existing
+  `MAKE_ARRAY` and `CALL` instructions — no new opcode.
+* `await task` requires an `Int` handle (E3007 otherwise). While waiting, the
+  runtime keeps driving the scheduler so other ready tasks make progress.
+* Each task is admitted as a `std::sched` task control block with a priority
+  and a time quantum; the scheduler's `grant` authorises the worker to start.
+  `std::future` provides `wait`, `poll`, `run`, `sleep`, `all`, `race`, `cancel`,
+  `count`, `pending` and `stats`. Results are opaque `Any` values.
+
+See the [language specification](specification.md) clauses 7.7, 14.2 and 14.3
+for the normative requirements.

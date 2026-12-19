@@ -7,6 +7,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 
 | 页面 | 内容 |
 |---|---|
+| [语言规范](specification.md) | 语言、工具链与运行时的 ISO/IEC 风格规范性规范 |
 | [快速开始](getting-started.md) | 安装、第一个程序，五分钟完成 build/run/check |
 | [命令行界面](cli.md) | 所有子命令、参数、退出码与环境变量 |
 | [项目配置](project-config.md) | `project.yml`、头定义（`#let`、`.lki`）、`cfg()`、`packages` 与 `lmm` |
@@ -35,7 +36,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
 | [错误码参考](error-codes.md) | 全部 149 个错误、警告与运行期码，含触发示例与修复方式 |
-| [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path、hash、isyu 与 thread 的 API 参考 |
+| [标准库](stdlib.md) | `std::io`、os、sys、json、yml、base64、ast、network、crawler、py、time、random、path、hash、isyu、thread、future 与 sched 的 API 参考 |
 | [VirtualASM（`vas`）](vas/index.md) | 嵌入式虚拟汇编与 FakeOS：用途、安装、[指令集](vas/instructions.md)、[API](vas/api.md)、[中断](vas/interrupts.md)、[错误](vas/errors.md)、[FakeOS](vas/fakeos.md) 与[入门](vas/primer.md) |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
@@ -60,12 +61,12 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 * [README](../../README.md) —— 项目概览、快速开始、特性列表。
 * [ARCHITECTURE](../ARCHITECTURE.md) —— 编译器管线、AST 注释、字节码指令集、模块图、错误码目录。
 * [PROJECT_LOG](../../PROJECT_LOG.md) —— 按阶段整理的维护记录。
-* `examples/` —— 15 个可运行示例项目，覆盖各功能域。
+* `examples/` —— 17 个可运行示例项目，覆盖各功能域，含 `syntax-all` 与 `network-all` 一致性测试。
 * `tests/` —— 单元、CLI 集成、增量、并发与双语诊断快照测试套件。
 
 ## 6. 推荐阅读顺序
 
-* **第一次接触 Larkin：** [快速开始](getting-started.md) → [语言参考](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk)。
+* **第一次接触 Larkin：** [语言规范](specification.md) → [快速开始](getting-started.md) → [语言参考](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk)。
 * **有其他语言经验：** [语言参考](language-reference.md) → [类型系统](type-system.md) → [泛型](generics.md)。
 * **集成工具链：** [命令行界面](cli.md) → [项目配置](project-config.md) → [增量构建](incremental-build.md)。
-* **编译器贡献者：** [ARCHITECTURE](../ARCHITECTURE.md) → [诊断](diagnostics.md) → [错误码参考](error-codes.md)。
+* **编译器贡献者：** [语言规范](specification.md) → [ARCHITECTURE](../ARCHITECTURE.md) → [诊断](diagnostics.md) → [错误码参考](error-codes.md)。

@@ -1,0 +1,50 @@
+/// Control-flow half of the syntax conformance example.
+export let EXPORTED: Int = 17
+
+export fn loops() -> Int {
+    mut total = 0
+    mut i = 0
+    while i < 3 { total += i; i += 1 }
+    for item in [10, 20] { total += item }
+    for index in 0..3 { total += index }
+    mut outer = 0
+    loop {
+        outer += 1
+        if outer == 2 { break }
+        continue
+    }
+    total += outer
+    mut j = 0
+    do { j += 1 } while j < 3
+    total += j
+    mut k = 0
+    do { k += 1 } until k >= 2
+    total += k
+    return total
+}
+
+export fn matching(value: Int) -> Int {
+    match value {
+        0 => return 100,
+        1..9 => return 200,
+        n if n > 50 => return n,
+        _ => return -1,
+    }
+}
+
+export fn tuple_match(pair: (Int, Int)) -> Int {
+    match pair {
+        (0, y) => return y,
+        (x, y) => return x + y,
+        _ => return -1,
+    }
+}
+
+export fn optional_match(value: Int?) -> Int {
+    match value {
+        nil => return 0,
+        n => return n!,
+    }
+}
+
+export fn exported_value() -> Int { return EXPORTED }

@@ -1,6 +1,6 @@
 " Vim syntax file for the Larkin config DSL (.lkc / .lkconfig / .config.lks).
 "
-" 0.2.5-Snapshot1.  The same declarative DSL is used by all three spellings;
+" 0.2.5-Snapshot2.  The same declarative DSL is used by all three spellings;
 " `larkin config` parses it into the project.yml-shaped dictionary consumed by
 " the normal configuration validator.
 "

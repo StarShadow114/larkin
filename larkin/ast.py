@@ -653,6 +653,22 @@ class MoveExpr(Expr):
 
 
 @dataclass
+class AsyncExpr(Expr):
+    """``async expr``: admit ``expr`` (a call) as a task, yielding a handle."""
+
+    operand: Expr
+    span: Span
+
+
+@dataclass
+class AwaitExpr(Expr):
+    """``await expr``: wait for a task handle and yield its result (``Any``)."""
+
+    operand: Expr
+    span: Span
+
+
+@dataclass
 class Call(Expr):
     callee: Expr
     args: list[Expr]

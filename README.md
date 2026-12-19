@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-Snapshot1**
+> are the reference implementation. The current version is **v0.2.5-Snapshot2**
 > (the first snapshot of the 0.2.5 cycle on `develop`; `main` is still the last
 > formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
 > for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
@@ -222,7 +222,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   (`E4001`–`E4006`, 149 diagnostic codes); see
   [§8.5–§8.8](docs/en/version/v0.2.4.md#85-toolchain-debugger-colours-and-projectyml-tasks).
 
-* **v0.2.5-Snapshot1 (current snapshot)**: cross-module LSP hover/definition,
+* **v0.2.5-Snapshot2 (current snapshot)**: cross-module LSP hover/definition,
   `workspace/symbol`, import-name completion and `dependencies:` root scanning;
   `std::yml` YAML subset values; `std::network` gains HTTP verb wrappers, URL
   escaping/query helpers, DNS resolution, non-blocking TCP polls, peer/local
@@ -230,7 +230,12 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   editor wrap-up (snippets, hover and Tree-sitter queries), and Larkin gets its
   own config DSL: `.lkc` / `.lkconfig` / `.config.lks` with `larkin config`,
   syntax highlighting, diagnostics, completion and hover. Also fixes the stale
-  `sys::version()` string and the R0014 wording left by 0.2.4. See
+  `sys::version()` string and the R0014 wording left by 0.2.4. Snapshot 2 adds
+  multithreading enhancements (mutexes, channels, atomics, results, TLS),
+  `async`/`await` with `std::future`, the deterministic `std::sched` for FakeOS
+  kernels, the `examples/syntax-all` and `examples/network-all` conformance
+  projects, and the ISO/IEC-style
+  [language specification](docs/en/specification.md). See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md).
 
 ## Documentation
@@ -277,7 +282,7 @@ libraries/            official extension package sources (VirtualASM = the `vas`
 demo/                 FakeOS demo: boot.vas + kernel.lk + run.py
 messages/             en.yml / zh.yml diagnostic message tables
 docs/en, docs/zh      bilingual documentation (root pages; version/ release notes; vas/ VirtualASM)
-examples/             runnable example projects + conformance tests
+examples/             runnable example projects + conformance tests (incl. syntax-all, network-all)
 benchmarks/           bytecode/VM benchmarks
 tests/                unit, integration, diagnostics, incremental, concurrency
 ci/                   one-command CI entry point
@@ -325,7 +330,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.5-Snapshot1.zip | head`.
+`unzip -l larkin-0.2.5-Snapshot2.zip | head`.
 
 ## Engineering conventions
 

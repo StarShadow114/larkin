@@ -1,0 +1,81 @@
+/// Full `std::network` conformance example (0.2.5-Snapshot2).
+///
+/// This project is entirely self-contained: it starts its own TCP/HTTP and UDP
+/// servers on the loopback interface, then exercises every public API against
+/// them. No external host, DNS server or internet access is required.
+import std::network
+
+import std::thread
+
+/// Server thread: a minimal HTTP/1.1 responder plus a raw TCP echo service.
+fn serve(port_atom: Int, ready: Int, requests: Int) -> Void {
+    let server = network::listen("127.0.0.1", 0)
+    let port = server.port()
+    _atomic_store(port_atom, port)
+    _atomic_store(ready, 1)
+    mut count = 0
+    while count < requests {
+        let conn = server.accept()
+        conn.settimeout(3000)
+        let raw = conn.recv(4096)
+        if raw == "PING" {
+            conn.send("PONG")
+        } else {
+            conn.send("HTTP/1.1 200 OK\nContent-Type: text/plain\nContent-Length: 2\nConnection: close\n\nok")
+        }
+        conn.close()
+        count = count + 1
+    }
+    server.close()
+}
+
+fn main() -> Void {
+    // -- shared state: an atomic port number and a ready flag ---------------
+    let port_atom = thread::atomic(0)
+    let ready = thread::atomic(0)
+    let worker = thread::spawn(serve, [port_atom.handle, ready.handle, 6])
+    while ready.load() == 0 { thread::sleep(1) }
+    let port = port_atom.load()
+    let url = "http://127.0.0.1:" + str(port) + "/index"
+
+    // -- HTTP verbs (all answered by our own server) -----------------------
+    let a = network::get(url)
+    println(a.status)
+    println(a.body)
+    println(network::post(url, "x").status)
+    println(network::put(url, "x").status)
+    println(network::patch(url, "x").status)
+    println(network::delete(url).status)
+    println(network::get_timeout(url, 2000).status)
+
+    // -- URL helpers, DNS and query strings -------------------------------
+    println(network::url_encode("a b&c=中文"))
+    println(network::url_decode("a%20b%26c"))
+    println(network::query(["q=a b", "n=1"]))
+    println(str(len(network::resolve("localhost")) > 0))
+    worker.join()
+
+    // -- raw TCP text + Base64, peer/local/available ----------------------
+    let tcp = network::listen("127.0.0.1", 0)
+    let client = network::connect("127.0.0.1", tcp.port())
+    println(str(client.peer() == tcp.local()))
+    client.send("TCP")
+    let accepted = tcp.try_accept()
+    let peer = accepted!
+    peer.settimeout(3000)
+    println(str(peer.available()))
+    println(peer.recv(64))
+    peer.send("OK")
+    println(client.recv(64))
+    client.close()
+    peer.close()
+    tcp.close()
+
+    // -- UDP text and Base64 datagrams ------------------------------------
+    let udp = network::listen_udp("127.0.0.1", 0)
+    udp.send("127.0.0.1", udp.port(), "hello")
+    println(udp.recv(64)[1])
+    udp.send_base64("127.0.0.1", udp.port(), "aGk=")
+    println(udp.recv_base64(64)[1])
+    udp.close()
+}

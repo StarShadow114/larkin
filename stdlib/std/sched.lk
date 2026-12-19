@@ -1,0 +1,42 @@
+/// Deterministic priority + round-robin scheduler (0.2.5-Snapshot2).
+///
+/// Pure state: no OS threads, no clocks and no I/O. A VirtualASM FakeOS kernel
+/// can drive it one tick at a time from a `CALL_LK` interrupt handler, and
+/// `std::async` uses the same state machine to admit tasks. States are
+/// `READY = 0`, `RUNNING = 1`, `BLOCKED = 2`, `DONE = 3`.
+export class Scheduler {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+
+    /// Returns a task pid. `priority` higher wins; `quantum = 0` uses default.
+    fn spawn(self, name: Str, priority: Int, quantum: Int) -> Int {
+        return _sched_spawn(self.handle, name, priority, quantum)
+    }
+    fn tick(self) -> Int { return _sched_tick(self.handle) }
+    fn run(self, limit: Int) -> Int { return _sched_run(self.handle, limit) }
+    fn grant(self) -> Int { return _sched_grant(self.handle) }
+    fn yield(self, pid: Int) -> Int { return _sched_yield(self.handle, pid) }
+    fn block(self, pid: Int) -> Int { return _sched_block(self.handle, pid) }
+    fn wake(self, pid: Int) -> Int { return _sched_wake(self.handle, pid) }
+    fn finish(self, pid: Int) -> Int { return _sched_finish(self.handle, pid) }
+    fn state(self, pid: Int) -> Int { return _sched_state(self.handle, pid) }
+    fn priority(self, pid: Int) -> Int { return _sched_priority(self.handle, pid) }
+    fn set_priority(self, pid: Int, priority: Int) -> Void {
+        _sched_set_priority(self.handle, pid, priority)
+    }
+    fn current(self) -> Int { return _sched_current(self.handle) }
+    /// `[tasks, ready, running, blocked, done, ticks, switches]`.
+    fn stats(self) -> [Int] { return _sched_stats(self.handle) }
+    /// `[state, priority, quantum, ticks, switches]` for one pid.
+    fn task_stats(self, pid: Int) -> [Int] {
+        return _sched_task_stats(self.handle, pid)
+    }
+    fn quantum(self) -> Int { return _sched_quantum(self.handle) }
+    fn close(self) -> Void { _sched_close(self.handle) }
+}
+
+/// Create an independent scheduler with the given default time quantum.
+export fn create(quantum: Int) -> Scheduler {
+    return Scheduler(_sched_create(quantum))
+}

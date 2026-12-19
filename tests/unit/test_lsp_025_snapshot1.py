@@ -1,4 +1,4 @@
-"""Unit tests for the 0.2.5-Snapshot1 LSP super-enhancement.
+"""Unit tests for the 0.2.5-Snapshot2 LSP super-enhancement.
 
 Covered here:
 
@@ -43,7 +43,7 @@ class CrossModuleProject(unittest.TestCase):
         (self.root / "project.yml").write_text(
             program("""
                 name: demo
-                version: 0.2.5-Snapshot1
+                version: 0.2.5-Snapshot2
                 entry: src/main.lk
                 dependencies:
                   http:

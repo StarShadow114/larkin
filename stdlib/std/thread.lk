@@ -1,18 +1,84 @@
-/// OS threads running Larkin functions on the shared VM.
+/// OS threads on the shared VM, with synchronization primitives (0.2.5-S2).
 ///
 /// Each thread has its own call stack and locals; module globals and lazy
 /// values are shared. Call `join` before the program exits to observe failures.
+/// Results, mutexes, channels, atomics, sleeping and thread-local storage are
+/// the Snapshot 2 additions.
 export class Thread {
     let handle: Int
 
     fn init(handle: Int) -> Void { self.handle = handle }
     fn join(self) -> Void { _thread_join(self.handle) }
+    fn join_timeout(self, milliseconds: Int) -> Bool {
+        return _thread_join_timeout(self.handle, milliseconds)
+    }
     fn is_alive(self) -> Bool { return _thread_alive(self.handle) }
+    fn detach(self) -> Void { _thread_detach(self.handle) }
+    fn result(self) -> Any { return _thread_result(self.handle) }
+}
+
+/// A mutual-exclusion lock. `with_lock` releases the lock even when `body`
+/// raises, so prefer it over manual `lock`/`unlock` pairs.
+export class Mutex {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn lock(self) -> Void { _mutex_lock(self.handle) }
+    fn try_lock(self) -> Bool { return _mutex_try_lock(self.handle) }
+    fn unlock(self) -> Void { _mutex_unlock(self.handle) }
+    fn with_lock(self, body: fn() -> Void) -> Void {
+        _mutex_lock(self.handle)
+        defer { _mutex_unlock(self.handle) }
+        body()
+    }
+}
+
+/// A thread-safe FIFO channel. `capacity = 0` means unbounded. `recv` and
+/// `try_recv` return `nil` when the channel is closed or no message arrived.
+export class Channel {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn send(self, value: Any) -> Void { _channel_send(self.handle, value) }
+    fn recv(self) -> Any { return _channel_recv(self.handle, -1) }
+    fn recv_timeout(self, milliseconds: Int) -> Any {
+        return _channel_recv(self.handle, milliseconds)
+    }
+    fn try_recv(self) -> Any { return _channel_try_recv(self.handle) }
+    fn close(self) -> Void { _channel_close(self.handle) }
+    fn size(self) -> Int { return _channel_size(self.handle) }
+}
+
+/// An atomic integer counter shared by all threads.
+export class Atomic {
+    let handle: Int
+
+    fn init(handle: Int) -> Void { self.handle = handle }
+    fn load(self) -> Int { return _atomic_load(self.handle) }
+    fn store(self, value: Int) -> Void { _atomic_store(self.handle, value) }
+    fn add(self, delta: Int) -> Int { return _atomic_add(self.handle, delta) }
 }
 
 export fn spawn(function: Any, args: [Any]) -> Thread {
     return Thread(_thread_spawn(function, args))
 }
 
+export fn new_mutex() -> Mutex { return Mutex(_mutex_new()) }
+
+export fn channel(capacity: Int) -> Channel {
+    return Channel(_channel_new(capacity))
+}
+
+export fn atomic(value: Int) -> Atomic { return Atomic(_atomic_new(value)) }
+
 export fn count() -> Int { return _thread_count() }
+
 export fn current_id() -> Int { return _thread_current_id() }
+
+export fn sleep(milliseconds: Int) -> Void { _thread_sleep(milliseconds) }
+
+export fn yield() -> Void { _thread_yield() }
+
+export fn tls_set(key: Str, value: Any) -> Void { _tls_set(key, value) }
+
+export fn tls_get(key: Str) -> Any { return _tls_get(key) }

@@ -63,7 +63,7 @@ syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 " ---------------------------------------------------------------------------
 " Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4)
 " ---------------------------------------------------------------------------
-syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share move
+syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share move async await
 
 " v0.2.3 keyword groups: defined after larkinKeyword so they win at the same
 " start position.  `and`/`or`/`not` are logical operators, `is` is the runtime
@@ -84,6 +84,8 @@ syn keyword larkinShare     share
 
 " 0.2.4 ownership keyword: `move` transfers ownership of a local binding.
 syn keyword larkinMove      move
+" 0.2.5-Snapshot2: `async` / `await` task expressions.
+syn keyword larkinAsync     async await
 
 " ---------------------------------------------------------------------------
 " Types and error kinds
@@ -155,6 +157,7 @@ hi def link larkinTogether     Keyword
 hi def link larkinShare        Statement
 hi def link larkinCast         Operator
 hi def link larkinMove        Statement
+hi def link larkinAsync       Statement
 hi def link larkinLambda      Keyword
 hi def link larkinTurbofish   Operator
 hi def link larkinBorrow      Operator

@@ -9,6 +9,7 @@ under `vas/`.
 
 | Page | What it covers |
 |---|---|
+| [Language specification](specification.md) | Normative ISO/IEC-style specification of the language, toolchain and runtime |
 | [Getting started](getting-started.md) | Installation, the first program, build/run/check in five minutes |
 | [Command-line interface](cli.md) | Every subcommand, flag, exit code and environment variable |
 | [Project configuration](project-config.md) | `project.yml`, header definitions (`#let`, `.lki`), `cfg()`, `packages` and `lmm` |
@@ -37,7 +38,7 @@ under `vas/`.
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
 | [Diagnostic code reference](error-codes.md) | All 149 error, warning and runtime codes, with triggers and fixes |
-| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path, hash, isyu and thread |
+| [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, yml, base64, ast, network, crawler, py, time, random, path, hash, isyu, thread, future and sched |
 | [VirtualASM (`vas`)](vas/index.md) | Embedded virtual assembly and FakeOS: purpose, install, [instructions](vas/instructions.md), [API](vas/api.md), [interrupts](vas/interrupts.md), [errors](vas/errors.md), [FakeOS](vas/fakeos.md) and [primer](vas/primer.md) |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
@@ -62,12 +63,12 @@ under `vas/`.
 * [README](../../README.md) — project overview, quick start, feature list.
 * [ARCHITECTURE](../ARCHITECTURE.md) — compiler pipeline, AST annotations, bytecode ISA, module graph, error-code catalog.
 * [PROJECT_LOG](../../PROJECT_LOG.md) — maintenance record by phase.
-* `examples/` — 15 runnable example projects, one per feature area.
+* `examples/` — 17 runnable example projects, one per feature area, plus `syntax-all` and `network-all` conformance tests.
 * `tests/` — unit, CLI integration, incremental, concurrency and bilingual diagnostic snapshot suites.
 
 ## 6. Reading order suggestions
 
-* **New to Larkin:** [Getting started](getting-started.md) → [Language reference](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk).
+* **New to Larkin:** [Language specification](specification.md) → [Getting started](getting-started.md) → [Language reference](language-reference.md) → [examples/hello](../../examples/hello/src/main.lk).
 * **Coming from another language:** [Language reference](language-reference.md) → [Type system](type-system.md) → [Generics](generics.md).
 * **Integrating the toolchain:** [CLI](cli.md) → [Project configuration](project-config.md) → [Incremental builds](incremental-build.md).
-* **Compiler contributors:** [ARCHITECTURE](../ARCHITECTURE.md) → [Diagnostics](diagnostics.md) → [Diagnostic code reference](error-codes.md).
+* **Compiler contributors:** [Language specification](specification.md) → [ARCHITECTURE](../ARCHITECTURE.md) → [Diagnostics](diagnostics.md) → [Diagnostic code reference](error-codes.md).

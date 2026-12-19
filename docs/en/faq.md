@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.5-Snapshot1** (the current snapshot on
+This page describes Larkin **0.2.5-Snapshot2** (the current snapshot on
 `develop`; `main` is still the last formal release 0.2.4). For
 release-by-release
 changes see [What's new in v0.2.5](version/v0.2.5.md),
@@ -77,7 +77,6 @@ these work:
 | dynamic traits / trait objects (`dyn Trait`) | not implemented; static dispatch only; `E3020` |
 | trait bounds (`[T: Show]`) and `where` clauses | not implemented; `E3027` |
 | string interpolation | not implemented |
-| `async`/`await` | not implemented |
 | method/function overloading by type | not implemented |
 | default or named arguments | not implemented |
 | implicit numeric conversions | intentionally rejected; `E3002` |
@@ -144,14 +143,19 @@ The following are **implemented** and must not be listed as limitations:
   scope-inferred lifetimes and `move` (§8.7). Six new diagnostics
   (`E4001`–`E4006`) bring the catalog to 149 codes; the version string
   is `0.2.4` (§8.8). See [v0.2.4](version/v0.2.4.md).
-* **v0.2.5-Snapshot1** (current) — cross-module LSP hover/definition,
+* **v0.2.5-Snapshot2** (current) — cross-module LSP hover/definition,
   `workspace/symbol`, import-name completion, `dependencies:` root scanning,
   the `std::yml` module, and a large `std::network` extension (HTTP verbs,
   URL helpers, DNS, TCP peer/address/poll helpers and UDP). The three 0.2.4
   formal-release batches get an editor wrap-up, and `.lkc` / `.lkconfig` /
   `.config.lks` add the Larkin config DSL with `larkin config`. The 0.2.4
   leftovers (`sys::version()` and the R0014 wording) are fixed. The catalog
-  stays at 149 codes. See [v0.2.5](version/v0.2.5.md).
+  stays at 149 codes. Snapshot 2 adds the multithreading enhancements,
+  `async`/`await` with `std::future`, the deterministic `std::sched` for
+  FakeOS kernels, the `examples/syntax-all` and `examples/network-all`
+  conformance projects and the ISO/IEC-style
+  [language specification](specification.md). See
+  [v0.2.5](version/v0.2.5.md).
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -333,7 +337,7 @@ consistent.
   implemented. See [v0.2.4](version/v0.2.4.md) for the details and the remaining limits
   (dependencies are not scanned; `.lks` scripts are analysed standalone). Both
   cross-module navigation and dependency scanning were added later in
-  [v0.2.5-Snapshot1](version/v0.2.5.md).
+  [v0.2.5-Snapshot2](version/v0.2.5.md).
 * **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
   packs/installs/publishes `.lm` packages, declared packages live in
   `.larkin-venv` and are ensured automatically, package modules are imported

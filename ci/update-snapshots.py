@@ -59,6 +59,15 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+#: Snapshots store a canonical repository root so they are reproducible
+#: regardless of the checkout location (the runtime renders absolute paths).
+_SNAPSHOT_ROOT = "/root/Larkin"
+
+
+def _canonical(text: str) -> str:
+    return text.replace(str(REPO_ROOT), _SNAPSHOT_ROOT)
+
+
 def _print_output(text: str) -> None:
     for line in text.rstrip("\n").splitlines():
         print(f"    {line}")
@@ -85,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         code_ok = True
         for lang in languages:
             try:
-                text = _runner.render_case(code, lang)
+                text = _canonical(_runner.render_case(code, lang))
             except (RuntimeError, OSError, ValueError) as exc:
                 mismatches.append((code, lang, f"{type(exc).__name__}: {exc}"))
                 code_ok = False

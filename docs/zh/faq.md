@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.5-Snapshot1**（`develop` 上的当前快照；`main` 仍停留在上一个
+本页描述 Larkin **0.2.5-Snapshot2**（`develop` 上的当前快照；`main` 仍停留在上一个
 正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
@@ -61,7 +61,6 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 | 动态特质 / 特质对象（`dyn Trait`） | 未实现；只有静态派发；`E3020` |
 | 特质约束（`[T: Show]`）与 `where` 子句 | 未实现；`E3027` |
 | 字符串插值 | 未实现 |
-| `async`/`await` | 未实现 |
 | 按类型重载方法/函数 | 未实现 |
 | 默认参数或具名参数 | 未实现 |
 | 隐式数值转换 | 有意拒绝；`E3002` |
@@ -112,12 +111,15 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   `&mut x`、作用域推断生命周期与 `move` 的借用/所有权检查器（§8.7）。新增 6 个
   诊断码（`E4001`–`E4006`）使目录达到 149 个；版本字符串为 `0.2.4`（§8.8）。见
   [v0.2.4 新特性](version/v0.2.4.md)。
-* **v0.2.5-Snapshot1**（当前）—— 跨模块 LSP hover/definition、`workspace/symbol`、
+* **v0.2.5-Snapshot2**（当前）—— 跨模块 LSP hover/definition、`workspace/symbol`、
   导入名补全、`dependencies:` 根扫描、`std::yml` 模块，以及 `std::network`
   大幅扩展（HTTP 动词、URL 工具、DNS、TCP 地址/轮询辅助与 UDP）。0.2.4 三批正式版
   功能完成编辑器收尾，`.lkc` / `.lkconfig` / `.config.lks` 带来 Larkin 配置 DSL
   与 `larkin config`。0.2.4 遗留项
-  （`sys::version()` 与 R0014 文案）已修复。错误码目录仍为 149 个。见
+  （`sys::version()` 与 R0014 文案）已修复。错误码目录仍为 149 个。快照 2
+  增加多线程增强、`async`/`await` 与 `std::future`、给 FakeOS 内核用的确定性
+  `std::sched`、`examples/syntax-all` 与 `examples/network-all` 一致性项目，
+  以及 ISO/IEC 风格的[语言规范](specification.md)。见
   [v0.2.5 新特性](version/v0.2.5.md)。
 
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
@@ -279,7 +281,7 @@ LARKIN_LANG=zh larkin run
   跨文件诊断，并在 `module::` 后补全导出符号。hover 与 definition 仍是文件内；跨模块跳转
   （跳到被导入的模块）尚未实现。详情与其余限制（不扫描依赖；`.lks` 脚本按独立脚本分析）
   见 [v0.2.4](version/v0.2.4.md)。跨模块导航与依赖扫描后来在
-  [v0.2.5-Snapshot1](version/v0.2.5.md) 中加入。
+  [v0.2.5-Snapshot2](version/v0.2.5.md) 中加入。
 * **v0.2.4-Snapshot2** 加入包管理器与跨模块的类：`lmm` 打包/安装/发布 `.lm` 包，声明的包
   位于 `.larkin-venv` 并会自动确保就绪，包模块通过包命名空间导入，`export class` 的类可以
   跨模块导入、构造、用作类型与继承。错误码 `E1201`–`E1206`（目录 139 个）覆盖找不到包、

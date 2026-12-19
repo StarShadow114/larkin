@@ -4,7 +4,7 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin
-v0.2.5-Snapshot1**: the language server scans the project directories and the
+v0.2.5-Snapshot2**: the language server scans the project directories and the
 bundled standard library to derive its module table (there is no temporary
 project copy any more), resolves declared packages installed in
 `.larkin-venv`, publishes cross-file diagnostics per file and offers
@@ -18,7 +18,7 @@ language server follows the installed compiler for static class calls
 syntax — `fn(...) { ... }` lambdas, `::<T>` turbofish generic values, `&mut`
 borrows and the `move` ownership keyword — is covered by syntax groups,
 completion and hover help in [§5.3](#53-larkin-024-formal-release-syntax-support),
-and the 0.2.5-Snapshot1 config DSL (`.lkc` / `.lkconfig` / `.config.lks`) has
+and the 0.2.5-Snapshot2 config DSL (`.lkc` / `.lkconfig` / `.config.lks`) has
 its own filetype, syntax, completion, diagnostics and hover in
 [§5.4](#54-larkin-config-dsl-and-024-editor-wrap-up). VirtualASM `.vas` assembly
 sources have their own filetype (`vas`), syntax highlighting (`syntax/vas.vim`)
@@ -56,12 +56,12 @@ editors/lazyvim/
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.5-Snapshot1** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.5-Snapshot2** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.5-Snapshot1
+  larkin --version              # should print larkin 0.2.5-Snapshot2
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -292,9 +292,20 @@ maintenance update.  Editor support is:
 | `move x` ownership transfer | `move` is highlighted as `larkinMove` (linked to `Statement`), offered by completion with Markdown documentation, described by hover help, and present in `autoload/larkin/omni.vim`'s fallback list. It is a reserved keyword; a buffer using `move` as an identifier gets `E1015` from the compiler. |
 | Tree-sitter (optional) | `queries/larkin/highlights.scm` adds the new keywords plus expected `lambda_expression`, `move_expression`, `borrow_expression`, `turbofish` and `type_arguments` nodes; without a community grammar these captures are inert. |
 
+### 5.5 Snapshot 2 syntax support
+
+`async`/`await` are highlighted as `larkinAsync` (linked to `Statement`),
+offered by keyword completion and omnifunc fallback, described in hover help,
+and covered by `(async_expression ...)` / `(await_expression ...)` Tree-sitter
+queries. `std::future` and `std::sched` join the module completion and help
+lists. The ISO/IEC-style specification lives in
+[docs/en/specification.md](../../docs/en/specification.md); the syntax and
+network conformance examples live in `examples/syntax-all` and
+`examples/network-all`.
+
 ### 5.4 Larkin config DSL and 0.2.4 editor wrap-up
 
-0.2.5-Snapshot1 finishes the editor work behind the three 0.2.4 formal-release
+0.2.5-Snapshot2 finishes the editor work behind the three 0.2.4 formal-release
 batches and adds Larkin's own config language (see
 [What's new in v0.2.5](../../docs/en/version/v0.2.5.md) §6–§7):
 

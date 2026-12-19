@@ -1274,7 +1274,11 @@ class VM:
         self._network_backend: Any = None
         self._network_lock = threading.Lock()
         self._threads_backend: Any = None
-        self._threads_lock = threading.Lock()
+        # Re-entrant: the async runtime initialises the scheduler while
+        # holding this lock.
+        self._threads_lock = threading.RLock()
+        self._scheduler_backend: Any = None
+        self._async_backend: Any = None
         self._builtins: dict[str, Any] = {
             BUILTIN_PREFIX + name: getattr(self, "_builtin_" + name)
             for name in BUILTIN_ARITIES
@@ -2522,6 +2526,45 @@ class VM:
                     self._threads_backend = ThreadBackend()
         return self._threads_backend
 
+    def _scheduler(self) -> Any:
+        """Lazy deterministic scheduler backend (``std::sched``)."""
+        if self._scheduler_backend is None:
+            with self._threads_lock:
+                if self._scheduler_backend is None:
+                    from .sched_backend import SchedulerBackend
+
+                    self._scheduler_backend = SchedulerBackend()
+        return self._scheduler_backend
+
+    def _async_runtime(self) -> Any:
+        """Lazy async runtime sharing the scheduler backend."""
+        if self._async_backend is None:
+            with self._threads_lock:
+                if self._async_backend is None:
+                    from .async_backend import AsyncRuntime
+
+                    self._async_backend = AsyncRuntime(self._scheduler())
+        return self._async_backend
+
+    @staticmethod
+    def _concurrency_error(operation: str, error: BaseException) -> Any:
+        return LarkinRuntimeError(
+            "R0017", {"msg": f"{operation}: {type(error).__name__}: {error}"}
+        )
+
+    def _ccall(self, operation: str, method: str, *args: Any) -> Any:
+        """Call a concurrency backend method, mapping failures to R0017."""
+        backend = (
+            self._async_runtime() if method.startswith("async_")
+            else self._scheduler() if method.startswith("sched_")
+            else self._threads()
+        )
+        real_method = method[len("sched_"):] if method.startswith("sched_") else method
+        try:
+            return getattr(backend, real_method)(*args)
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error(operation, error) from None
+
     def _builtin__isyu_run(self, args: list[Any]) -> Any:
         from .script_runner import run_target
 
@@ -2611,6 +2654,238 @@ class VM:
 
     def _builtin__thread_current_id(self, args: list[Any]) -> Any:
         return self._threads().current_id()
+
+    # -- 0.2.5-Snapshot2 concurrency builtins ----------------------
+    def _builtin__mutex_new(self, args: list[Any]) -> Any:
+        value = self._ccall("mutex_new", "mutex_new")
+        return value
+
+    def _builtin__mutex_lock(self, args: list[Any]) -> Any:
+        value = self._ccall("mutex_lock", "mutex_lock", args[0])
+        return NIL
+
+    def _builtin__mutex_try_lock(self, args: list[Any]) -> Any:
+        value = self._ccall("mutex_try_lock", "mutex_try_lock", args[0])
+        return value
+
+    def _builtin__mutex_unlock(self, args: list[Any]) -> Any:
+        value = self._ccall("mutex_unlock", "mutex_unlock", args[0])
+        return NIL
+
+    def _builtin__channel_new(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_new", "channel_new", args[0])
+        return value
+
+    def _builtin__channel_send(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_send", "channel_send", args[0], args[1])
+        return NIL
+
+    def _builtin__channel_try_recv(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_try_recv", "channel_try_recv", args[0])
+        return NIL if self._threads().is_channel_sentinel(value) else value
+
+    def _builtin__channel_close(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_close", "channel_close", args[0])
+        return NIL
+
+    def _builtin__channel_size(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_size", "channel_size", args[0])
+        return value
+
+    def _builtin__atomic_new(self, args: list[Any]) -> Any:
+        value = self._ccall("atomic_new", "atomic_new", args[0])
+        return value
+
+    def _builtin__atomic_load(self, args: list[Any]) -> Any:
+        value = self._ccall("atomic_load", "atomic_load", args[0])
+        return value
+
+    def _builtin__atomic_store(self, args: list[Any]) -> Any:
+        value = self._ccall("atomic_store", "atomic_store", args[0], args[1])
+        return NIL
+
+    def _builtin__atomic_add(self, args: list[Any]) -> Any:
+        value = self._ccall("atomic_add", "atomic_add", args[0], args[1])
+        return value
+
+    def _builtin__thread_join_timeout(self, args: list[Any]) -> Any:
+        value = self._ccall("thread_join_timeout", "join", args[0], args[1])
+        return value
+
+    def _builtin__thread_result(self, args: list[Any]) -> Any:
+        value = self._ccall("thread_result", "result", args[0])
+        return value
+
+    def _builtin__thread_detach(self, args: list[Any]) -> Any:
+        value = self._ccall("thread_detach", "detach", args[0])
+        return NIL
+
+    def _builtin__thread_yield(self, args: list[Any]) -> Any:
+        self._threads().yield_()
+        return NIL
+
+    def _builtin__thread_sleep(self, args: list[Any]) -> Any:
+        try:
+            self._threads().sleep(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("sleep", error) from None
+        return NIL
+
+    def _builtin__tls_set(self, args: list[Any]) -> Any:
+        value = self._ccall("tls_set", "tls_set", args[0], args[1])
+        return NIL
+
+    def _builtin__tls_get(self, args: list[Any]) -> Any:
+        return self._threads().tls_get(args[0], NIL)
+
+    def _builtin__channel_recv(self, args: list[Any]) -> Any:
+        value = self._ccall("channel_recv", "channel_recv", args[0], args[1])
+        return NIL if self._threads().is_channel_sentinel(value) else value
+
+    def _builtin__async_spawn(self, args: list[Any]) -> Any:
+        name, arguments = args
+        if type(name) is not str or not isinstance(arguments, list):
+            raise _data_type_error("_async_spawn", name, arguments)
+        call_name, call_args = name, list(arguments)
+        def task_target() -> Any:
+            self._tls.worker_thread = True
+            try:
+                return self.run_function(call_name, call_args)
+            finally:
+                self._tls.worker_thread = False
+        return self._async_runtime().spawn(call_name, task_target)
+
+    def _builtin__async_await(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().await_(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_await", error) from None
+
+    def _builtin__async_await_timeout(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().await_(args[0], args[1])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_await_timeout", error) from None
+
+    def _builtin__async_poll(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().poll(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_poll", error) from None
+
+    def _builtin__async_state(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().state(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_state", error) from None
+
+    def _builtin__async_run(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().run(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_run", error) from None
+
+    def _builtin__async_sleep(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().sleep(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_sleep", error) from None
+
+    def _builtin__async_all(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().all(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_all", error) from None
+
+    def _builtin__async_race(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().race(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_race", error) from None
+
+    def _builtin__async_cancel(self, args: list[Any]) -> Any:
+        try:
+            return self._async_runtime().cancel(args[0])
+        except Exception as error:  # noqa: BLE001
+            raise self._concurrency_error("async_cancel", error) from None
+
+    def _builtin__async_count(self, args: list[Any]) -> Any:
+        return self._async_runtime().count()
+
+    def _builtin__async_pending(self, args: list[Any]) -> Any:
+        return self._async_runtime().pending_count()
+
+    def _builtin__async_stats(self, args: list[Any]) -> Any:
+        return self._async_runtime().stats()
+
+    def _builtin__sched_create(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_create", "sched_create", args[0])
+        return value
+
+    def _builtin__sched_spawn(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_spawn", "sched_spawn", args[0], args[1], args[2], args[3])
+        return value
+
+    def _builtin__sched_tick(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_tick", "sched_tick", args[0])
+        return value
+
+    def _builtin__sched_run(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_run", "sched_run", args[0], args[1])
+        return value
+
+    def _builtin__sched_grant(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_grant", "sched_grant", args[0])
+        return value
+
+    def _builtin__sched_yield(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_yield", "sched_yield_", args[0], args[1])
+        return value
+
+    def _builtin__sched_block(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_block", "sched_block", args[0], args[1])
+        return value
+
+    def _builtin__sched_wake(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_wake", "sched_wake", args[0], args[1])
+        return value
+
+    def _builtin__sched_finish(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_finish", "sched_finish", args[0], args[1])
+        return value
+
+    def _builtin__sched_state(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_state", "sched_state", args[0], args[1])
+        return value
+
+    def _builtin__sched_priority(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_priority", "sched_priority", args[0], args[1])
+        return value
+
+    def _builtin__sched_set_priority(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_set_priority", "sched_set_priority", args[0], args[1], args[2])
+        return NIL
+
+    def _builtin__sched_current(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_current", "sched_current", args[0])
+        return value
+
+    def _builtin__sched_stats(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_stats", "sched_stats", args[0])
+        return value
+
+    def _builtin__sched_task_stats(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_task_stats", "sched_task_stats", args[0], args[1])
+        return value
+
+    def _builtin__sched_quantum(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_quantum", "sched_quantum", args[0])
+        return value
+
+    def _builtin__sched_close(self, args: list[Any]) -> Any:
+        value = self._ccall("sched_close", "sched_close", args[0])
+        return NIL
+
 
     def _network_error(self, operation: str, error: BaseException) -> LarkinRuntimeError:
         return LarkinRuntimeError("R0013", {"msg": f"{operation}: {error}"})
@@ -2875,7 +3150,7 @@ class VM:
         except OSError as error:
             raise self._network_error("recv_base64", error) from None
 
-    # -- std::yml (0.2.5-Snapshot1) ------------------------------------
+    # -- std::yml (0.2.5-Snapshot2) ------------------------------------
     def _builtin__yml_parse(self, args: list[Any]) -> Any:
         from .yamlparse import YamlError, parse_yaml
 
@@ -2933,7 +3208,7 @@ class VM:
             return "seq"
         return "any"
 
-    # -- network / URL extensions (0.2.5-Snapshot1) --------------------
+    # -- network / URL extensions (0.2.5-Snapshot2) --------------------
     def _net_call(self, operation: str, method: str, *args: Any) -> Any:
         try:
             return getattr(self._network(), method)(*args)

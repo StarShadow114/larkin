@@ -13,6 +13,7 @@ let s:keywords = [
       \ 'loop', 'match', 'move', 'mut', 'newtype', 'nil', 'not', 'or', 'raise',
       \ 'return', 'share', 'struct', 'super', 'team', 'together', 'trait',
       \ 'true', 'try', 'type', 'until', 'while', 'with',
+      \ 'async', 'await',
       \ ]
 
 let s:types = [
@@ -31,7 +32,7 @@ let s:modules = [
       \ 'std::io', 'std::os', 'std::sys', 'std::json', 'std::base64',
       \ 'std::ast', 'std::network', 'std::crawler', 'std::py', 'std::time',
       \ 'std::random', 'std::path', 'std::hash', 'std::isyu', 'std::thread',
-      \ 'std::yml',
+      \ 'std::yml', 'std::future', 'std::sched',
       \ ]
 
 function! s:collect_words() abort

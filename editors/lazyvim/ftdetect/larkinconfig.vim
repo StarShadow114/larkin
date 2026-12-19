@@ -1,4 +1,4 @@
-" Filetype detection for the Larkin config DSL (0.2.5-Snapshot1).
+" Filetype detection for the Larkin config DSL (0.2.5-Snapshot2).
 "
 " `.lkc` / `.lkconfig` are Larkin config files; `.config.lks` is the
 " project-root config script.  All three share the `larkinconfig` filetype,
