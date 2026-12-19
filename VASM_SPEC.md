@@ -190,3 +190,42 @@ Larkin callbacks can use `vas::halt()`.
 - Repo docs: version docs move to `docs/{en,zh}/version/` (v0.2.0..v0.2.4);
   VASM docs live in `docs/{en,zh}/vas/`; `tools/check-docs.py` must support
   subdirectories and updated REQUIRED lists; all links updated.
+
+## Bridge agreement with VC784 (与 VC784 的桥接约定)
+
+**Adaptation statement: `vas` 1.0.0 adapts `vc784 >= 1.0.2`.** VirtualCPU-VC784
+is an independent third-party package maintained by StarShadow114 (lmm name
+`vc784`); its TRM is the architectural entry point. VAS does **not** declare a
+dependency on `vc784` — `vc784` 1.0.2 already depends on `vas` 1.0.0, so a
+reverse dependency would form a cycle.
+
+The bridge is governed by `VC784-ADAPT-001` r1p0 (confirmed by the VAS
+maintainer). Its normative state mapping and address conventions live solely
+in the VC784 maintainer's [Appendix A](https://github.com/StarShadow114/larkin-packages/blob/main/packages/vc784/vc784-1.0.2.lm)
+and [TRM](https://github.com/StarShadow114/larkin-packages/blob/main/packages/vc784/vc784-1.0.2.lm)
+(extracted as `.larkin-venv/packages/vc784/docs/APPENDIX_VAS.md` and
+`docs/TRM.md`); see `docs/{en,zh}/vas/adaptation.md` for the VAS-side record.
+VAS neither redefines nor copies those mappings: **VAS's single responsibility
+is to keep `StepResult` field semantics and the `vas::` primitive signatures
+used by the bridge stable, so the VC784 bridge can observe and project VAS
+state without guessing.** Conformance is Appendix A.8, enforced by
+`ci/bridge-interop.py`. Adding this reference to the protocol is the
+confirmation that makes `VC784-ADAPT-001` effective (clause 4.4).
+
+## Release and contribution policy: breaking changes (发布与贡献规范：破坏性变更)
+
+The VC784 bridge is a published interface, not an implementation detail. A
+`vas` release shall not change the instruction set, register model, `vas::`
+public API signatures or `StepResult` field semantics in a way that breaks the
+bridge without prior negotiation with the VC784 maintainer. Before such a
+release: notify by issue/PR naming the affected Appendix A entries, agree the
+mapping and the `VC784-ADAPT-001` clause 4 registration-table update, allow at
+least one VC784 release cycle as compatibility window, then update the new
+`vas` version and the corresponding `vc784` adaptation statements together.
+A breaking version published without this flow may be marked "not adapted" in
+the VC784 TRM errata, while the bridge keeps supporting the old version. The
+reverse is symmetric for Appendix A changes. The full policy and the
+acceptance checklist (A1–A8) are in `docs/{en,zh}/vas/adaptation.md` §7–§8;
+CI interop failures block the release and must not be bypassed by relaxing
+assertions.
+

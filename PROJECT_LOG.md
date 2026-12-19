@@ -847,3 +847,34 @@ Version `0.2.5-Snapshot2` (`larkin/__init__.py`, `larkin/project.py`,
   `tests/integration/test_snapshot2.py` (4). Full unit/integration/incremental
   suites, `ci/check-messages.py`, `tools/check-docs.py`,
   `fmt --check examples benchmarks` and `tests/run_examples.py` pass.
+
+## Phase 16 — VC784 adaptation agreement (`VC784-ADAPT-001` r1p0)
+
+VAS-side confirmation of the adaptation protocol proposed by the
+VirtualCPU-VC784 maintainer (StarShadow114). Adaptation statement:
+**`vas` 1.0.0 adapts `vc784 >= 1.0.2`**; no reverse dependency is declared
+(`vc784` 1.0.2 already depends on `vas` 1.0.0).
+
+* Contract: Appendix A.3/A.4 owns the state mapping; VAS keeps `StepResult`
+  field semantics and the `vas::` primitives used by the bridge stable, and
+  adds no `VASM2xx` code conflicting with `ST_*` without joint registration.
+  No compiler, VM, ISA or message-table changes were needed — the existing
+  signatures already satisfy clause 1.
+* Docs: `VASM_SPEC.md` gains "Bridge agreement with VC784" (the clause 4.4
+  confirmation reference) and a "Release and contribution policy: breaking
+  changes" section; `libraries/VirtualASM/README.md` §0 carries the statement,
+  attribution, TRM/Appendix A links, package independence and precedence;
+  new `docs/{en,zh}/vas/adaptation.md` records the relationship, clause 4
+  registration, CI interop, attribution, breaking-change flow and the A1–A8
+  checklist. `index.md`, `api.md`, `errors.md` (new §4 alignment),
+  `content.md`, `faq.md`, `version/v0.2.5.md` §10 and README link to it.
+  `tools/check-docs.py` now checks 60 files.
+* CI interop (clause 5): `ci/bridge-interop.py` installs `vc784@1.0.2` with
+  `larkin lmm add` (pulling in `vas` 1.0.0), parses the §A.8 conformance
+  baseline and §A.6 typical usage from the installed `APPENDIX_VAS.md`
+  (19 expected values, never hard-coded), runs `ci/bridge-interop.lk` and
+  asserts the baseline plus all 7 "registered" status-code rows. Wired into
+  `.github/workflows/ci.yml` and `ci/run-tests.sh`; failure blocks release.
+* Tests: `tests/unit/test_vc784_adaptation.py` (static A1–A8 assertions) and
+  `tests/integration/test_vc784_bridge.py` (runs the interop script).
+

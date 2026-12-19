@@ -235,7 +235,11 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   `async`/`await` with `std::future`, the deterministic `std::sched` for FakeOS
   kernels, the `examples/syntax-all` and `examples/network-all` conformance
   projects, and the ISO/IEC-style
-  [language specification](docs/en/specification.md). See
+  [language specification](docs/en/specification.md). VirtualASM now adapts
+  `vc784 >= 1.0.2` (VirtualCPU-VC784, maintained by StarShadow114) under
+  `VC784-ADAPT-001`: [VAS-side adaptation agreement](docs/en/vas/adaptation.md)
+  and [bridge section of VASM_SPEC.md](VASM_SPEC.md), with a CI interop check
+  against the VC784 Appendix A.8 baseline. See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md).
 
 ## Documentation

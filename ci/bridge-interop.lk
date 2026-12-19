@@ -1,0 +1,132 @@
+/// VC784 bridge interop program (VC784-ADAPT-001 clause 5).
+///
+/// Run by ci/bridge-interop.py against the adaptation-floor package
+/// `vc784` 1.0.2 (which installs `vas` 1.0.0 automatically). It emits
+/// `key=value` lines covering the conformance baseline in the VC784
+/// maintainer's docs/APPENDIX_VAS.md §A.8, the §A.6 typical usage
+/// (`X2=13 halted=true`) and the "registered" rows of the status-code
+/// table in clause 4 of the adaptation agreement. The Python driver reads
+/// the expected values from the installed package; nothing is hard-coded
+/// here as an expectation.
+import vas
+import vc784
+
+fn main() -> Void {
+    let cpu = vc784::create(8192)
+    let bridge = vc784::attach(cpu, 0)
+
+    // §A.6 typical usage: ADO -> X2=13, halted=true, ticks=4.
+    let r0 = vas::exec("MOVI r0, 6\nMOVI r1, 7\nADD r2, r0, r1\nHALT\n")
+    let s0 = vc784::observe_vas(bridge, r0.steps, r0.halted, r0.interrupts_enabled)
+    println("X2=" + str(cpu.reg_read(0, 2)))
+    println("halted=" + str(s0.halted))
+    println("steps=" + str(r0.steps))
+    println("ticks=" + str(s0.steps))
+    println("code=" + str(s0.code))
+
+    // §A.8 row 1: exec(MUL...) -> observe_vas.
+    let r1 = vas::exec("MOVI r0, 6\nMOVI r1, 7\nMUL r2, r0, r1\nHALT\n")
+    let s1 = vc784::observe_vas(bridge, r1.steps, r1.halted, r1.interrupts_enabled)
+    println("X2=" + str(cpu.reg_read(0, 2)))
+    println("code=" + str(s1.code))
+    println("ticks=" + str(s1.steps))
+    println("steps=" + str(r1.steps))
+    println("halted=" + str(s1.halted))
+
+    // §A.8 row 2: pull_from_vas after vas::load.
+    vas::load(vas::assemble("MOVI r3, 11\nMOVI r4, 22\nHALT\n"))
+    let s2 = vc784::pull_from_vas(bridge)
+    println("pc=" + str(s2.pc))
+    println("X3=" + str(cpu.reg_read(0, 3)))
+
+    // §A.8 row 3: step_with_vas x3.
+    let mut i = 0
+    while i < 3 {
+        let st = vc784::step_with_vas(bridge)
+        println("pc=" + str(st.pc))
+        println("steps=" + str(st.steps))
+        println("halted=" + str(st.halted))
+        i = i + 1
+    }
+    println("X3=" + str(cpu.reg_read(0, 3)))
+    println("X4=" + str(cpu.reg_read(0, 4)))
+
+    // §A.8 row 4: push_to_vas.
+    cpu.reg_write(0, 5, 77)
+    cpu._set_pc(0, 8)
+    vc784::push_to_vas(bridge)
+    println("r5=" + str(vas::reg_read(5)))
+    println("pc=" + str(vas::get_pc()))
+
+    // §A.8 row 5: sync_vectors_from_vas.
+    vas::set_interrupt_handler(3, 12)
+    let n = vc784::sync_vectors_from_vas(bridge)
+    println("handlers=" + str(n))
+    println("vector3=" + str(cpu.vector_get(3)))
+
+    // §A.8 row 6: address conversion.
+    println("word16=" + str(vc784::vas_word_byte(16)))
+    println("byte128=" + str(vc784::byte_vas_word(128)))
+    println("insn10=" + str(vc784::vas_insn_byte(10)))
+
+    // §A.8 row 7: vas_mem_write / vas_mem_read round trip.
+    vc784::vas_mem_write(cpu, 16, 1234)
+    println("mem16=" + str(vc784::vas_mem_read(cpu, 16)))
+
+    // §A.8 row 8: run_with_vas(10).
+    vas::load(vas::assemble("MOVI r0, 10\nMOVI r1, 7\nADD r2, r0, r1\nHALT\n"))
+    let s8 = vc784::run_with_vas(bridge, 10)
+    println("X2=" + str(cpu.reg_read(0, 2)))
+    println("steps=" + str(s8.steps))
+    println("halted=" + str(s8.halted))
+
+    check_registered_errors()
+}
+
+/// Cover the "registered" rows of the VC784-ADAPT-001 clause 4 table.
+/// "Pending confirmation" rows are deliberately not asserted.
+fn check_registered_errors() -> Void {
+    try {
+        let _v = vas::mem_read(999999)
+        println("unexpected=VASM203")
+    } except CustomError(E, "VASM203") as _err {
+        println("err=VASM203")
+    }
+    try {
+        vas::set_pc(999999)
+        println("unexpected=VASM205")
+    } except CustomError(E, "VASM205") as _err {
+        println("err=VASM205")
+    }
+    try {
+        let _v = vas::reg_read(99)
+        println("unexpected=VASM206")
+    } except CustomError(E, "VASM206") as _err {
+        println("err=VASM206")
+    }
+    try {
+        vas::set_interrupt_handler(999, 0)
+        println("unexpected=VASM207")
+    } except CustomError(E, "VASM207") as _err {
+        println("err=VASM207")
+    }
+    try {
+        let _v = vas::exec("PRIV_OFF\nHALT\n")
+        println("unexpected=VASM210")
+    } except CustomError(E, "VASM210") as _err {
+        println("err=VASM210")
+    }
+    try {
+        let _v = vas::exec("CALL_LK unknown_symbol\nHALT\n")
+        println("unexpected=VASM211")
+    } except CustomError(E, "VASM211") as _err {
+        println("err=VASM211")
+    }
+    vas::configure(65536, 16, 1000000)
+    try {
+        let _v = vas::step()
+        println("unexpected=VASM209")
+    } except CustomError(E, "VASM209") as _err {
+        println("err=VASM209")
+    }
+}

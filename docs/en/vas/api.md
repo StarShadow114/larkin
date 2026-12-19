@@ -152,6 +152,12 @@ Functions exported by `vas` (call them as `vas::name(...)`):
 | `register_count` | `fn register_count() -> Int` | Current register count. |
 | `step_limit` | `fn step_limit() -> Int` | Current step limit. |
 
+`VC784-ADAPT-001` clause 1 locks the `StepResult` fields and the signatures
+of the primitives used by the VC784 bridge (see [adaptation.md](adaptation.md)
+§2): they stay semantically stable so `vc784::observe_vas` can consume a
+`StepResult` without ambiguity. The VC784 side owns the state mapping; this
+page only lists the VAS API.
+
 `vas::run`, `vas::step`, `vas::resume`, `vas::exec` and `vas::runvasfile`
 raise catchable Larkin errors through `LarkinThrown`, so a FakeOS kernel can
 wrap them (assembly errors from `runvasfile` report the source lines of that file,
@@ -212,3 +218,4 @@ callback state.
 * [errors.md](errors.md) — every `VASM` code.
 * [fakeos.md](fakeos.md) — a complete `vas::export` + `CALL_LK` example.
 * [index.md](index.md) — installation and architecture.
+* [adaptation.md](adaptation.md) — VC784 bridge contract and release policy.

@@ -91,6 +91,7 @@ LSP 与构建会从 `.larkin-venv` 解析 `import vas`。
 | [interrupts.md](interrupts.md) | 向量表、`INT`/`IRET` 栈帧布局、`inject_interrupt`/`EI`/`DI`/IF、特权陷阱。 |
 | [errors.md](errors.md) | `VASM101`–`VASM105` 与 `VASM201`–`VASM212`：含义、触发场景与处理方式。 |
 | [fakeos.md](fakeos.md) | FakeOS 演示：`boot.vas` + `kernel.lk` + `run.py`、`vas::export` 与 `CALL_LK`。 |
+| [adaptation.md](adaptation.md) | `适配 vc784 >= 1.0.2`：VC784 桥接约定、CI 互验与验收清单。 |
 | [primer.md](primer.md) | 汇编速成与 `.lm` 内打包的完整 `ASM-PRIMER.md` 指引。 |
 
 ## 5. 第一个 VirtualASM 程序
@@ -126,6 +127,7 @@ fn main() -> Void {
 
 ## 7. 另见
 
+* [VC784 适配](adaptation.md) —— `vc784 >= 1.0.2` 桥接约定与互验。
 * [`vas` 包与 `lmm`](../lmm.md) —— 安装、声明、发布。
 * [v0.2.4 新特性](../version/v0.2.4.md) —— PreRelease 1 的 VirtualASM 新增内容。
 * [语言参考](../language-reference.md) —— `import`、函数、`try`/`except` 与 `CustomError`。

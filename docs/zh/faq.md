@@ -122,6 +122,12 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   以及 ISO/IEC 风格的[语言规范](specification.md)。见
   [v0.2.5 新特性](version/v0.2.5.md)。
 
+VirtualASM（`vas` 1.0.0）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
+VirtualCPU-VC784 是由 StarShadow114 维护的独立第三方包；其 TRM 与附录 A 拥有
+桥接状态映射的裁定权，VAS 负责保持 `StepResult` 与 `vas::` 原语签名稳定。两者通过
+桥接层互操作，VC784 不是 VAS 的一部分。见[适配约定](vas/adaptation.md)与
+[VASM_SPEC.md](../../VASM_SPEC.md)。
+
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
 JSON、时间、随机数与线程，因此程序并不局限于计算与打印。
 

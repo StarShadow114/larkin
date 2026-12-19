@@ -74,7 +74,16 @@ HALT
 | `VASM211` | 未知 Larkin 符号或 `CALL_LK` 回调失败 | `CALL_LK name` / `call_larkin(name)` 的 `name` 从未导出，或已注册回调失败。 |
 | `VASM212` | 挂起中断队列溢出 | `inject_interrupt` 时挂起 FIFO 队列已满 256 项。 |
 
-## 4. 处理错误
+## 4. 与 VC784 状态码对齐
+
+`VC784-ADAPT-001` 第 4 条登记了 VC784 桥接层使用的 `VASM2xx` ↔ `ST_*`
+（TRM 6.3）映射。登记表由 VC784 维护方维护，[adaptation.md](adaptation.md) §4
+引用其作为唯一来源，因此本页不重复其行。VAS 不得新增与 `ST_*` 冲突却未经双方
+共同登记的码；未登记码在 VC784 侧按 `ST_FAULT` 或 `ST_UNDEFINED` 处理并记入勘误。
+`ci/bridge-interop.py` 触发并捕获全部「已登记」项（`VASM203`、`VASM205`、
+`VASM206`、`VASM207`、`VASM209`、`VASM210`、`VASM211`）；待双方确认项不计入断言。
+
+## 5. 处理错误
 
 在 Larkin 中，用 `except CustomError(E, "VASMxxx")` 捕获特定错误码，或用
 `except CustomError(E, _)` 这类模式捕获任意 VirtualASM 错误；错误的 `message` 字段携带完整的
@@ -113,7 +122,7 @@ except VasError as err:
     # VASM202 3 line 3: ...   （"line N: " 之后的 detail 描述具体故障）
 ```
 
-## 5. 另见
+## 6. 另见
 
 * [instructions.md](instructions.md) —— 指令行为与故障条件。
 * [interrupts.md](interrupts.md) —— 语境中的 `VASM207`、`VASM210`、`VASM212`。

@@ -35,5 +35,7 @@ jobs:
         run: python -m unittest discover -s tests/concurrency -t . -v
       - name: Example conformance suite
         run: python tests/run_examples.py
+      - name: VC784 bridge interop (vc784 >= 1.0.2)
+        run: python ci/bridge-interop.py
       - name: Formatting is clean
         run: ./bin/larkin fmt --check examples benchmarks

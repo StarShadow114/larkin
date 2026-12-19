@@ -142,6 +142,11 @@ export class StepResult {
 | `register_count` | `fn register_count() -> Int` | 当前寄存器数量。 |
 | `step_limit` | `fn step_limit() -> Int` | 当前步数上限。 |
 
+`VC784-ADAPT-001` 第 1 条锁定 `StepResult` 字段与 VC784 桥接层所用原语的签名
+（见 [adaptation.md](adaptation.md) §2）：其语义保持稳定，使
+`vc784::observe_vas` 能无歧义接收 `StepResult`。状态映射归 VC784 侧所有，本页
+只列出 VAS API。
+
 `vas::run`、`vas::step`、`vas::resume`、`vas::exec` 与 `vas::runvasfile` 通过
 `LarkinThrown` 抛出可捕获的 Larkin 错误，因此 FakeOS 内核可以包裹它们
 （`runvasfile` 的汇编错误行号来自 `.vas` 文件；路径缺失或不可读会在汇编前由
@@ -192,3 +197,4 @@ fn try_boot() -> Void {
 * [errors.md](errors.md) —— 所有 `VASM` 错误码。
 * [fakeos.md](fakeos.md) —— 完整的 `vas::export` + `CALL_LK` 示例。
 * [index.md](index.md) —— 安装与架构。
+* [adaptation.md](adaptation.md) —— VC784 桥接契约与发布规范。

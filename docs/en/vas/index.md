@@ -109,6 +109,7 @@ package management, registries and `.lm` layout.
 | [errors.md](errors.md) | `VASM101`–`VASM105` and `VASM201`–`VASM212`: meaning, situations and handling. |
 | [fakeos.md](fakeos.md) | The FakeOS demo: `boot.vas` + `kernel.lk` + `run.py`, `vas::export` and `CALL_LK`. |
 | [primer.md](primer.md) | A short assembly crash course and a pointer to the full `ASM-PRIMER.md` packed in the `.lm`. |
+| [adaptation.md](adaptation.md) | `适配 vc784 >= 1.0.2`: the VC784 bridge agreement, CI interop and acceptance checklist. |
 
 ## 5. A first VirtualASM program
 
@@ -147,6 +148,7 @@ section of [stdlib.md](../stdlib.md).
 
 ## 7. See also
 
+* [VC784 adaptation](adaptation.md) — `vc784 >= 1.0.2` bridge agreement and interop check.
 * [The `vas` package and `lmm`](../lmm.md) — install, declare, publish.
 * [What's new in v0.2.4](../version/v0.2.4.md) — the PreRelease 1 VirtualASM
   additions.

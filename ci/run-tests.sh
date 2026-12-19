@@ -36,6 +36,10 @@ for suite in unit integration diag incremental concurrency; do
   fi
 done
 
+echo "== VC784 bridge interop (vc784 >= 1.0.2) =="
+"$PYTHON" ci/bridge-interop.py
+echo
+
 echo "== formatter check =="
 ./bin/larkin fmt --check examples benchmarks
 echo

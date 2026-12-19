@@ -157,6 +157,14 @@ The following are **implemented** and must not be listed as limitations:
   [language specification](specification.md). See
   [v0.2.5](version/v0.2.5.md).
 
+VirtualASM (`vas` 1.0.0) **adapts `vc784 >= 1.0.2`** under
+`VC784-ADAPT-001` r1p0. VirtualCPU-VC784 is an independent third-party package
+maintained by StarShadow114; its TRM and Appendix A own the bridge state
+mapping, and VAS keeps `StepResult` and the `vas::` primitive signatures
+stable. The two interoperate through the bridge layer — VC784 is not part of
+VAS. See the [adaptation agreement](vas/adaptation.md) and
+[VASM_SPEC.md](../../VASM_SPEC.md).
+
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
 randomness and threads, so a program is not limited to computing and printing.

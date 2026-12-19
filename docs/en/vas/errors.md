@@ -83,7 +83,20 @@ section 1).
 | `VASM211` | Unknown Larkin symbol or `CALL_LK` callback failure | `CALL_LK name` / `call_larkin(name)` where `name` was never exported, or the registered callback failed. |
 | `VASM212` | Pending interrupt queue overflow | `inject_interrupt` when the pending FIFO queue already holds 256 entries. |
 
-## 4. Handling errors
+## 4. VC784 status-code alignment
+
+`VC784-ADAPT-001` clause 4 registers the `VASM2xx` ↔ `ST_*` (TRM 6.3)
+mappings used by the VC784 bridge. The registration table is maintained by
+the VC784 maintainer and cited as the single source in
+[adaptation.md](adaptation.md) §4, so this page does not repeat its rows.
+VAS shall not add a code that conflicts with `ST_*` without a jointly
+registered mapping; unregistered codes are treated as `ST_FAULT` or
+`ST_UNDEFINED` on the VC784 side and recorded in its errata.
+`ci/bridge-interop.py` triggers and catches every "registered" row
+(`VASM203`, `VASM205`, `VASM206`, `VASM207`, `VASM209`, `VASM210`,
+`VASM211`); rows awaiting joint confirmation are not part of the assertion.
+
+## 5. Handling errors
 
 From Larkin, catch the specific code with `except CustomError(E, "VASMxxx")`,
 or catch any VirtualASM error with `except CustomError(E, _)`-style patterns;
@@ -122,7 +135,7 @@ except VasError as err:
     # VASM202 3 line 3: ...   (the detail after "line N: " names the fault)
 ```
 
-## 5. See also
+## 6. See also
 
 * [instructions.md](instructions.md) — instruction behaviour and fault
   conditions.

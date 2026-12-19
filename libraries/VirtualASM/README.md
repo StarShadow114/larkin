@@ -20,6 +20,7 @@ isolation guarantee.**
 | Python engine | `larkin.vas` (built into the Larkin toolchain) |
 | Packed docs | `README.md`, `docs/ASM-PRIMER.md` |
 | License | MIT (see `LICENSE`) |
+| VC784 adaptation | `适配 vc784 >= 1.0.2` (VirtualCPU-VC784, maintained by StarShadow114) |
 
 The engine (`larkin/vas.py` and the `_vas_*` builtins) is part of Larkin
 0.2.4-PreRelease1; this lmm package is the official extension library that
@@ -30,6 +31,39 @@ must declare the `vas` package.
 > **New to assembly?** Read the packed crash course
 > [`docs/ASM-PRIMER.md`](docs/ASM-PRIMER.md) first — it is a friendly
 > step-by-step introduction written for FakeOS authors.
+
+## 0. VC784 adaptation statement
+
+**VirtualASM (`vas` 1.0.0) adapts `vc784 >= 1.0.2`.** VirtualCPU-VC784 is an
+**independent third-party package** maintained by StarShadow114; its lmm
+package name is `vc784`, its normative architectural entry point is the
+[TRM](https://github.com/StarShadow114/larkin-packages/blob/main/packages/vc784/vc784-1.0.2.lm),
+and the bridge contract is
+[Appendix A](https://github.com/StarShadow114/larkin-packages/blob/main/packages/vc784/vc784-1.0.2.lm)
+(extracted as `.larkin-venv/packages/vc784/docs/TRM.md` and
+`docs/APPENDIX_VAS.md`). The adaptation relationship is recorded by
+`VC784-ADAPT-001` r1p0, confirmed by the VAS maintainer; the VAS-side record
+is `docs/{en,zh}/vas/adaptation.md`, and the "Bridge agreement with VC784"
+section of `VASM_SPEC.md` is the confirmation reference that makes it
+effective.
+
+The state mapping in Appendix A.3/A.4 is the **only valid convention** and
+belongs to the VC784 maintainer; VAS neither redefines nor copies it here.
+VAS keeps `StepResult` semantics and the `vas::` primitive signatures used by
+the bridge stable, and enforces Appendix A.8 conformance through
+`ci/bridge-interop.py`. VAS does **not** declare a dependency on `vc784`
+(`vc784` 1.0.2 already depends on `vas` 1.0.0), so the version floor lives in
+this statement rather than a `packages:` entry. **VAS and VC784 interoperate
+through the bridge layer**: VC784 is not part of VAS, a VAS submodule or a
+built-in backend, and its source, docs and interfaces are not merged into the
+`vas` package, Larkin `stdlib` or the `vas::` namespace. Precedence: Appendix A
+> protocol clauses > descriptive README text.
+
+> **适配声明（中文）：VirtualASM（`vas` 1.0.0）适配 `vc784 >= 1.0.2`。**
+> VirtualCPU-VC784 由 StarShadow114 维护，是独立第三方包，lmm 包名为 `vc784`；
+> TRM 与附录 A 是状态映射的唯一规范性来源（见上方链接）。适配协议为
+> `VC784-ADAPT-001` r1p0，已由 VAS 维护方确认。VAS 与 VC784 通过桥接层互操作，
+> 不存在合并或吸收关系；VAS 侧记录见 `docs/zh/vas/adaptation.md`。
 
 ## 1. Installing
 
