@@ -157,7 +157,7 @@ The following are **implemented** and must not be listed as limitations:
   [language specification](specification.md). See
   [v0.2.5](version/v0.2.5.md).
 
-VirtualASM (`vas` 1.0.0) **adapts `vc784 >= 1.0.2`** under
+VirtualASM (`vas` 1.0.0 and 1.0.1) **adapt `vc784 >= 1.0.2`** under
 `VC784-ADAPT-001` r1p0. VirtualCPU-VC784 is an independent third-party package
 maintained by StarShadow114; its TRM and Appendix A own the bridge state
 mapping, and VAS keeps `StepResult` and the `vas::` primitive signatures
@@ -419,7 +419,7 @@ consistent.
   dependency cycle, `E1206` environment/lock/filesystem failure. The full
   reference is [lmm.md](lmm.md) and
   [error-codes.md](error-codes.md).
-* **Extension package `vas` (VirtualASM).** The registry includes `vas` 1.0.0
+* **Extension package `vas` (VirtualASM).** The registry includes `vas` 1.0.0 and 1.0.1
   (display name **VirtualASM**), an official extension package for embedded
   virtual assembly: `vas::assemble`, `vas::disassemble`, `vas::load`, `vas::run`,
   `vas::exec`, `vas::runvasfile`, `vas::step`, `vas::resume` and the other
@@ -427,7 +427,7 @@ consistent.
   with word-addressed 64-bit memory (65536 words), 16 registers `r0`–`r15`,
   interrupts and privilege levels, catchable `CustomError(E, "VASM101"–"VASM212",
   "line N: ...")` errors, and the FakeOS boot example (`demo/`). Install it
-  with `larkin lmm add vas@1.0.0`; the Larkin module, README and ASM primer come
+  with `larkin lmm add vas@1.0.1` (1.0.0 remains available); the Larkin module, README and ASM primer come
   from the package, while the `larkin.vas` engine ships with the compiler. It is
   an extension package, not part of `std::`, and it is **not** a sandbox. See
   [vas/index.md](vas/index.md).

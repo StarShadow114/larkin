@@ -37,7 +37,7 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin lmm list                           # installed third-party packages
 ./bin/larkin task hello                       # run a named task from project.yml
 ./bin/lmm search mathx                          # standalone package manager
-./bin/larkin lmm add vas@1.0.0                  # VirtualASM extension package (`vas`)
+./bin/larkin lmm add vas@1.0.1                  # VirtualASM extension package (`vas`)
 ```
 
 Third-party packages are declared in `project.yml` (`packages: mathx: "1.0.0"`)

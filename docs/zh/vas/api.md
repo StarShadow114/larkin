@@ -1,7 +1,7 @@
 # VirtualASM API 参考
 
 VirtualASM 在同一引擎之上提供两套 API：随编译器提供的 Python API `larkin.vas`，以及来自
-`vas` 包（`larkin lmm add vas@1.0.0`，然后 `import vas`）的 Larkin `vas::` API。两者抛出
+`vas` 包（`larkin lmm add vas@1.0.1`，然后 `import vas`）的 Larkin `vas::` API。两者抛出
 相同的错误码（`VASM1xx`/`VASM2xx`）；见 [errors.md](errors.md)。
 
 ## 1. 约定

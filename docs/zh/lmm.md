@@ -97,7 +97,7 @@ larkin run           # 打印 3、42 和 12
 
 注册表中发布的一个真实官方扩展包是 **`vas`**（显示名 **VirtualASM**）1.0.0——Larkin 的
 嵌入式虚拟汇编（汇编器、虚拟机、中断、FakeOS 引导演示）。用
-`larkin lmm add vas@1.0.0`（或 `packages: vas: "1.0.0"`）添加它，然后 `import vas` 并使用
+`larkin lmm add vas@1.0.1`（或 `packages: vas: "1.0.0"`）添加它，然后 `import vas` 并使用
 `vas::assemble`、`vas::run`、`vas::exec`、`vas::runvasfile` 及其他 `vas::` 原语。该包在
 [vas/index.md](vas/index.md) 与 [version/v0.2.4.md](version/v0.2.4.md) 第 7.4 节中说明。
 它的 `.lm` 归档打包了 `README.md` 与位于 `docs/ASM-PRIMER.md` 的汇编速成手册（包可以包含

@@ -1,5 +1,5 @@
 name: vas
-version: "1.0.0"
+version: "1.0.1"
 description: "VirtualASM: virtual assembly inside the Larkin VM for FakeOS, teaching demos and low-level instruction control"
 authors:
   - "Larkin Contributors"

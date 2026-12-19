@@ -30,7 +30,7 @@ VirtualASM 分为三层：
    `from larkin.vas import VM, assemble, disassemble, execute`。
 2. **Larkin 包 —— `vas`（显示名 VirtualASM）。** 引擎之上的薄 Larkin 门面及其文档：公开的
    Larkin 模块（`import vas`、`vas::...`）、README 与 ASM 入门手册来自通过
-   `larkin lmm add vas@1.0.0` 安装的 `vas` 包。源码位于仓库的 `libraries/VirtualASM`，并
+   `larkin lmm add vas@1.0.1` 安装的 `vas` 包。源码位于仓库的 `libraries/VirtualASM`，并
    连同 `docs/ASM-PRIMER.md` 一起打包进 `.lm` 归档。
 3. **FakeOS 镜像。** 用 VirtualASM 编写的引导加载器（`.vas`）与用 Larkin 编写的内核
    （`.lk`），再加一个小型 Python 驱动将它们连接起来。
@@ -53,14 +53,14 @@ Larkin 函数（从 Python 侧则是 Python 可调用对象）；`CALL_LK name` 
 把 `vas` 包安装到项目环境：
 
 ```bash
-larkin lmm add vas@1.0.0
+larkin lmm add vas@1.0.1
 ```
 
 或在 `project.yml` 中声明，让构建自动安装：
 
 ```yaml
 packages:
-  vas: "1.0.0"
+  vas: "1.0.1"
 ```
 
 然后在 Larkin 中导入：

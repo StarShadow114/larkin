@@ -14,7 +14,7 @@ isolation guarantee.**
 |---|---|
 | Package name (lmm) | `vas` |
 | Display name | VirtualASM |
-| Version | `1.0.0` |
+| Version | `1.0.1` |
 | Import in Larkin | `import vas` → `vas::...` |
 | Package source | `src/mod.lk` (the public `vas` module) |
 | Python engine | `larkin.vas` (built into the Larkin toolchain) |
@@ -34,7 +34,7 @@ must declare the `vas` package.
 
 ## 0. VC784 adaptation statement
 
-**VirtualASM (`vas` 1.0.0) adapts `vc784 >= 1.0.2`.** VirtualCPU-VC784 is an
+**VirtualASM (`vas` 1.0.0 and 1.0.1) adapts `vc784 >= 1.0.2`.** VirtualCPU-VC784 is an
 **independent third-party package** maintained by StarShadow114; its lmm
 package name is `vc784`, its normative architectural entry point is the
 [TRM](https://github.com/StarShadow114/larkin-packages/blob/main/packages/vc784/vc784-1.0.2.lm),
@@ -59,7 +59,15 @@ built-in backend, and its source, docs and interfaces are not merged into the
 `vas` package, Larkin `stdlib` or the `vas::` namespace. Precedence: Appendix A
 > protocol clauses > descriptive README text.
 
-> **适配声明（中文）：VirtualASM（`vas` 1.0.0）适配 `vc784 >= 1.0.2`。**
+`vas` 1.0.1 syncs the published package with this repository's current VAS
+source: it publishes this adaptation statement in the packed README and
+ships `vas::runvasfile` (already documented in `VASM_SPEC.md` and the v0.2.4
+notes), with **no breaking change** — `StepResult` and every `vas::`
+signature used by the bridge are unchanged, so the `vc784 >= 1.0.2` floor
+stays put (clause 2.3). `vc784` 1.0.2 still pins `vas: "1.0.0"`, so the
+bridge interop check continues to install 1.0.0.
+
+> **适配声明（中文）：VirtualASM（`vas` 1.0.0 与 1.0.1）适配 `vc784 >= 1.0.2`。**
 > VirtualCPU-VC784 由 StarShadow114 维护，是独立第三方包，lmm 包名为 `vc784`；
 > TRM 与附录 A 是状态映射的唯一规范性来源（见上方链接）。适配协议为
 > `VC784-ADAPT-001` r1p0，已由 VAS 维护方确认。VAS 与 VC784 通过桥接层互操作，
@@ -68,14 +76,14 @@ built-in backend, and its source, docs and interfaces are not merged into the
 ## 1. Installing
 
 ```sh
-larkin lmm add vas@1.0.0
+larkin lmm add vas@1.0.1
 ```
 
 or declare it in `project.yml` and let `larkin run` install it automatically:
 
 ```yaml
 packages:
-  vas: "1.0.0"
+  vas: "1.0.1"
 ```
 
 Installed packages live in `.larkin-venv/` and are reused offline. For a local
@@ -94,8 +102,8 @@ After installation the package is extracted to
   LICENSE
 ```
 
-`larkin lmm list` shows `vas 1.0.0`; `larkin lmm info vas` shows registry
-metadata.
+`larkin lmm list` shows the installed version; `larkin lmm info vas` shows
+registry metadata (including 1.0.0 and 1.0.1).
 
 ## 2. Quick start (Larkin)
 
@@ -693,7 +701,7 @@ instance per thread or serialise access.
 
 ```text
 libraries/VirtualASM/
-  project.yml            lmm package manifest (name vas, version 1.0.0)
+  project.yml            lmm package manifest (name vas, version 1.0.1)
   src/mod.lk             the public `vas` module (wraps the _vas_* builtins)
   README.md              this document
   docs/ASM-PRIMER.md     Chinese ASM crash course

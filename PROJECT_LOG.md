@@ -878,3 +878,32 @@ VirtualCPU-VC784 maintainer (StarShadow114). Adaptation statement:
 * Tests: `tests/unit/test_vc784_adaptation.py` (static A1–A8 assertions) and
   `tests/integration/test_vc784_bridge.py` (runs the interop script).
 
+## Phase 17 — publish `vas` 1.0.1 to the lmm registry
+
+The VC784 adaptation statement is now shipped inside the published package,
+not only in the compiler repository. `vas` 1.0.1 was packed from
+`libraries/VirtualASM` with the official `larkin lmm pack` / `larkin lmm
+publish` flow and landed as PR #9 (`Merge PR #9: vas 1.0.1 with VC784
+adaptation statement`) in `StarShadow114/larkin-packages`.
+
+* Payload: `LICENSE`, `README.md` (with `vc784 >= 1.0.2`, `vc784`,
+  VirtualCPU-VC784, StarShadow114, TRM / Appendix A links and the
+  independence wording), `docs/ASM-PRIMER.md`, `src/mod.lk` (includes
+  `vas::runvasfile`). Manifest: `version 1.0.1`, `larkin 0.2.5`,
+  `dependencies {}`, sha256 `9128a86ebbdc92af09b0fe867f128805bc4974469b7441f97e395b0074984cbc`.
+  `index.json` gained the 1.0.1 entry with the same digest.
+* Compatibility: no `StepResult` field, `vas::` signature, ISA or message-table
+  change; the `vc784 >= 1.0.2` floor is unchanged (clause 2.3). `vc784` 1.0.2
+  still pins `vas: "1.0.0"`, so `ci/bridge-interop.py` and the VC784-side
+  regression are unaffected.
+* Repository sync: `libraries/VirtualASM/project.yml` → 1.0.1, the packed
+  README's version/install examples → 1.0.1, `demo/run.py` and
+  `tests/integration/test_v024_virtualasm.py` now pack/expect 1.0.1,
+  `docs/{en,zh}/vas/fakeos.md` updated to match. Current-version install
+  examples in README, FAQ, `lmm.md`, `vas/index.md`, `vas/api.md`,
+  `vas/primer.md` and the LazyVim README point at 1.0.1; historical v0.2.4
+  release notes keep 1.0.0. Adaptation statements in `VASM_SPEC.md`,
+  `docs/{en,zh}/vas/adaptation.md`, FAQ and `version/v0.2.5.md` §10 now cover
+  1.0.0 and 1.0.1, with §10.3 recording the release. `check-docs.py` remains
+  at 60 files.
+

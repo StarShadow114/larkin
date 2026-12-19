@@ -110,7 +110,7 @@ If `lmm` is not on `PATH`, use `./bin/lmm`, `larkin lmm ...` or
 A real official extension package published in the registry is **`vas`**
 (display name **VirtualASM**) 1.0.0 — embedded virtual assembly for Larkin
 (assembler, virtual machine, interrupts, FakeOS boot demo). Add it with
-`larkin lmm add vas@1.0.0` (or `packages: vas: "1.0.0"`), then `import vas` and
+`larkin lmm add vas@1.0.1` (or `packages: vas: "1.0.0"`), then `import vas` and
 use `vas::assemble`, `vas::run`, `vas::exec`, `vas::runvasfile` and the other
 `vas::` primitives.
 The package is described in [vas/index.md](vas/index.md) and

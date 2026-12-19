@@ -79,9 +79,9 @@ fn main() -> Void {
 `demo/run.py` 是仅使用标准库的 Python 脚本，可离线运行。它执行以下步骤：
 
 1. 把仓库根目录加入 `sys.path`（相对于 `__file__`）。
-2. 把本地 `libraries/VirtualASM` 打包为 `vas` 1.0.0，写入临时本地注册表
-   （`index.json` + `packages/vas/vas-1.0.0.lm`），因此演示不需要网络。
-3. 创建临时项目，包含 `kernel.lk` 和 `project.yml`（`packages: vas: "1.0.0"`、
+2. 把本地 `libraries/VirtualASM` 打包为 `vas` 1.0.1，写入临时本地注册表
+   （`index.json` + `packages/vas/vas-1.0.1.lm`），因此演示不需要网络。
+3. 创建临时项目，包含 `kernel.lk` 和 `project.yml`（`packages: vas: "1.0.1"`、
    `lmm.registry` 指向该本地注册表、`lmm.venv: .larkin-venv`），然后通过 `larkin.project`
    / `larkin.build` 编译——这是正常的 Larkin 流水线，不是另一套编译器。
 4. 为编译后的 bundle 创建捕获 stdout 的 `larkin.vm.VM`，找到编译后的入口

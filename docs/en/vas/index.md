@@ -40,7 +40,7 @@ VirtualASM has three layers:
 2. **Larkin package — `vas` (display name VirtualASM).** A thin Larkin facade
    over the engine plus its documentation: the public Larkin module
    (`import vas`, `vas::...`), its README and the ASM primer come from the
-   `vas` package installed with `larkin lmm add vas@1.0.0`. Sources live in
+   `vas` package installed with `larkin lmm add vas@1.0.1`. Sources live in
    `libraries/VirtualASM` of the repository and are packed into the `.lm`
    archive, including `docs/ASM-PRIMER.md`.
 3. **A FakeOS image.** A bootloader written in VirtualASM (`.vas`) and a kernel
@@ -67,14 +67,14 @@ ignored.
 Install the `vas` package into the project environment:
 
 ```bash
-larkin lmm add vas@1.0.0
+larkin lmm add vas@1.0.1
 ```
 
 or declare it in `project.yml` so builds install it automatically:
 
 ```yaml
 packages:
-  vas: "1.0.0"
+  vas: "1.0.1"
 ```
 
 Then import it from Larkin:

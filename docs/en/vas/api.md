@@ -2,7 +2,7 @@
 
 VirtualASM exposes two APIs over the same engine: the Python API in
 `larkin.vas` (the runtime engine shipped with the compiler) and the Larkin
-`vas::` API from the `vas` package (`larkin lmm add vas@1.0.0`, then
+`vas::` API from the `vas` package (`larkin lmm add vas@1.0.1`, then
 `import vas`). Both raise the same error codes (`VASM1xx`/`VASM2xx`); see
 [errors.md](errors.md).
 

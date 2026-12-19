@@ -1,6 +1,6 @@
 # VirtualASM ↔ VC784 adaptation agreement
 
-> **Adaptation statement: VirtualASM (`vas` 1.0.0) adapts `vc784 >= 1.0.2`.**
+> **Adaptation statement: VirtualASM (`vas` 1.0.0 and 1.0.1) adapts `vc784 >= 1.0.2`.**
 > The protocol is `VC784-ADAPT-001` r1p0 (proposed by the VirtualCPU-VC784
 > maintainer, confirmed by the VirtualASM maintainer). This page is the VAS-side
 > record of the adaptation relationship; normative mapping semantics belong to
@@ -20,7 +20,8 @@
 ## 1. Adaptation statement and version floor
 
 The VAS-side adaptation statement is `适配 vc784 >= 1.0.2` (VirtualASM adapts
-`vc784` from 1.0.2 onward); pinning to `1.0.2` is equally valid. A bare
+`vc784` from 1.0.2 onward); pinning to `1.0.2` is equally valid. Both published
+`vas` versions (1.0.0 and 1.0.1) carry this floor. A bare
 "adapts VC784" statement without a version floor is not used. The VAS package
 README and [VASM_SPEC.md](../../../VASM_SPEC.md) carry the same floor.
 
@@ -31,6 +32,12 @@ architectural programmers' model. VAS does **not** declare a dependency on
 `vc784` 1.0.2 already declares `vas: "1.0.0"`: a reverse dependency would
 create a cycle. The version floor therefore lives in the adaptation statement
 itself, not in a `packages:` entry (clause 2.2).
+
+The adaptation statement is published in the lmm registry as `vas` 1.0.1
+(a compatible refresh of 1.0.0: packed README with this floor plus the
+`vas::runvasfile` addition; no change to `StepResult` or any bridge
+primitive). `vc784` 1.0.2 still pins `vas: "1.0.0"`, so the interop check
+installs 1.0.0 while `larkin lmm info vas` lists both versions.
 
 When VAS releases a new version without changing bridge-related content, the
 floor stays at `1.0.2` (clause 2.3). After a new `vc784` revision, a later VAS

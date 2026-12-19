@@ -122,7 +122,7 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   以及 ISO/IEC 风格的[语言规范](specification.md)。见
   [v0.2.5 新特性](version/v0.2.5.md)。
 
-VirtualASM（`vas` 1.0.0）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
+VirtualASM（`vas` 1.0.0 与 1.0.1）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
 VirtualCPU-VC784 是由 StarShadow114 维护的独立第三方包；其 TRM 与附录 A 拥有
 桥接状态映射的裁定权，VAS 负责保持 `StepResult` 与 `vas::` 原语签名稳定。两者通过
 桥接层互操作，VC784 不是 VAS 的一部分。见[适配约定](vas/adaptation.md)与
@@ -337,12 +337,12 @@ LARKIN_LANG=zh larkin run
 * **常见错误。** `E1201` 找不到包/版本，`E1202` 获取/注册表/校验和失败，`E1203` 归档无效
   或未经 `--force` 发布已存在版本，`E1204` 版本要求冲突，`E1205` 依赖环，`E1206` 环境/
   锁/文件系统失败。完整参考见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。
-* **扩展包 `vas`（VirtualASM）。** 注册表中包含 `vas` 1.0.0（显示名 **VirtualASM**）：
+* **扩展包 `vas`（VirtualASM）。** 注册表中包含 `vas` 1.0.0 与 1.0.1（显示名 **VirtualASM**）：
   官方嵌入式虚拟汇编扩展包，提供 `vas::assemble`、`vas::disassemble`、`vas::load`、
   `vas::run`、`vas::exec`、`vas::runvasfile`、`vas::step`、`vas::resume` 及其他 `vas::`
   原语，拥有按字寻址的
   64 位内存（65536 字）、16 个寄存器 `r0`–`r15`、中断与特权级、可捕获的
   `CustomError(E, "VASM101"–"VASM212", "line N: ...")` 错误，以及 FakeOS 引导示例
-  （`demo/`）。用 `larkin lmm add vas@1.0.0` 安装；Larkin 模块、README 与 ASM 入门手册来自
+  （`demo/`）。用 `larkin lmm add vas@1.0.1` 安装（1.0.0 仍可用）；Larkin 模块、README 与 ASM 入门手册来自
   该包，`larkin.vas` 引擎随编译器提供。它是扩展包，不属于 `std::`，也**不是**沙箱。见
   [vas/index.md](vas/index.md)。

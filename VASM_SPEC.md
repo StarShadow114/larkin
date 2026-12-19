@@ -193,7 +193,7 @@ Larkin callbacks can use `vas::halt()`.
 
 ## Bridge agreement with VC784 (与 VC784 的桥接约定)
 
-**Adaptation statement: `vas` 1.0.0 adapts `vc784 >= 1.0.2`.** VirtualCPU-VC784
+**Adaptation statement: `vas` 1.0.0 and 1.0.1 adapt `vc784 >= 1.0.2`.** VirtualCPU-VC784
 is an independent third-party package maintained by StarShadow114 (lmm name
 `vc784`); its TRM is the architectural entry point. VAS does **not** declare a
 dependency on `vc784` — `vc784` 1.0.2 already depends on `vas` 1.0.0, so a

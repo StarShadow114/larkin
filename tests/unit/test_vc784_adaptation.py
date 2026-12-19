@@ -54,6 +54,25 @@ class AdaptationStatementTests(unittest.TestCase):
     def test_no_reverse_dependency(self) -> None:
         self.assertEqual(read("libraries/VirtualASM/project.yml").count("vc784"), 0)
 
+    def test_vas_101_published_with_the_floor(self) -> None:
+        """The published refresh carries the statement; the floor does not drift."""
+        self.assertIn('version: "1.0.1"', read("libraries/VirtualASM/project.yml"))
+        readme = read("libraries/VirtualASM/README.md")
+        self.assertIn("`vas` 1.0.0 and 1.0.1", readme)
+        self.assertIn("larkin lmm add vas@1.0.1", readme)
+        self.assertIn("`vas` 1.0.1 syncs the published package", readme)
+        self.assertIn("larkin lmm add vas@1.0.1", read("README.md"))
+        for lang in ("en", "zh"):
+            text = read(f"docs/{lang}/version/v0.2.5.md")
+            self.assertIn("10.3", text)
+            self.assertIn("1.0.1", text)
+        # Local pack/demo/test must follow the package source version.
+        self.assertIn("vas-1.0.1.lm", read("demo/run.py"))
+        self.assertIn('vas: \"1.0.1\"', read("demo/run.py"))
+        test_source = read("tests/integration/test_v024_virtualasm.py")
+        self.assertIn("vas-1.0.1.lm", test_source)
+        self.assertNotIn("1.0.0", test_source)
+
 
 class MappingSovereigntyTests(unittest.TestCase):
     """A2, A3, A4."""

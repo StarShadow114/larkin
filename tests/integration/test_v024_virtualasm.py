@@ -44,7 +44,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
         self.registry = self.base / "registry"
-        self.archive = self.base / "dist" / "vas-1.0.0.lm"
+        self.archive = self.base / "dist" / "vas-1.0.1.lm"
         self.env = util.cli_environment()
         for key in list(self.env):
             if key.startswith("LMM_"):
@@ -96,7 +96,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
 
     def _run_consumer(self, name: str, main: str):
         consumer = self._consumer_project(
-            name, main, packages={"vas": "1.0.0"}, registry=self.registry
+            name, main, packages={"vas": "1.0.1"}, registry=self.registry
         )
         result = self._run_larkin("run", ".", cwd=consumer)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -108,7 +108,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         self.assertEqual(manifest["format"], "larkin-lm")
         self.assertEqual(manifest["format_version"], 1)
         self.assertEqual(manifest["name"], "vas")
-        self.assertEqual(manifest["version"], "1.0.0")
+        self.assertEqual(manifest["version"], "1.0.1")
         self.assertIn("VirtualASM", manifest["description"])
         self.assertIn("FakeOS", manifest["description"])
         self.assertEqual(manifest["authors"], ["Larkin Contributors"])
@@ -135,7 +135,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         # README documents purpose, install, API, instructions, interrupts,
         # errors, thread safety and the FakeOS pattern.
         readme_flat = " ".join(readme.split())
-        self.assertIn("larkin lmm add vas@1.0.0", readme)
+        self.assertIn("larkin lmm add vas@1.0.1", readme)
         self.assertIn("not a general-purpose programming interface", readme_flat)
         self.assertIn("no sandbox isolation guarantee", readme_flat)
         self.assertIn("CALL_LK", readme)
@@ -197,12 +197,12 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         consumer = self._consumer_project(
             "consumer_install",
             SIMPLE_MAIN,
-            packages={"vas": "1.0.0"},
+            packages={"vas": "1.0.1"},
             registry=self.registry,
         )
         installed = self._run_larkin("lmm", "install", "-C", str(consumer))
         self.assertEqual(installed.returncode, 0, installed.stderr)
-        self.assertIn("installed vas 1.0.0", installed.stdout)
+        self.assertIn("installed vas 1.0.1", installed.stdout)
 
         venv = consumer / ".larkin-venv"
         package_dir = venv / "packages" / "vas"
@@ -216,11 +216,11 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         )
         database = json.loads((venv / "packages.json").read_text(encoding="utf-8"))
         self.assertEqual(database["format"], lmm.VENV_FORMAT)
-        self.assertEqual(database["packages"]["vas"]["version"], "1.0.0")
+        self.assertEqual(database["packages"]["vas"]["version"], "1.0.1")
 
         listed = self._run_larkin("lmm", "list", "-C", str(consumer))
         self.assertEqual(listed.returncode, 0, listed.stderr)
-        self.assertIn("vas 1.0.0", listed.stdout)
+        self.assertIn("vas 1.0.1", listed.stdout)
 
         ran = self._run_larkin("run", ".", cwd=consumer)
         self.assertEqual(ran.returncode, 0, ran.stderr)
@@ -230,7 +230,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         consumer = self._consumer_project(
             "consumer_auto",
             SIMPLE_MAIN,
-            packages={"vas": "1.0.0"},
+            packages={"vas": "1.0.1"},
             registry=self.registry,
         )
         self.assertFalse((consumer / ".larkin-venv").exists())
@@ -262,17 +262,17 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         added = self._run_larkin(
             "lmm",
             "add",
-            "vas@1.0.0",
+            "vas@1.0.1",
             "--registry",
             str(self.registry),
             "-C",
             str(consumer),
         )
         self.assertEqual(added.returncode, 0, added.stderr)
-        self.assertIn("added vas 1.0.0", added.stdout)
-        self.assertIn("installed vas 1.0.0", added.stdout)
+        self.assertIn("added vas 1.0.1", added.stdout)
+        self.assertIn("installed vas 1.0.1", added.stdout)
         config_text = (consumer / "project.yml").read_text(encoding="utf-8")
-        self.assertIn('version: "1.0.0"', config_text)
+        self.assertIn('version: "1.0.1"', config_text)
         self.assertIn(str(self.registry), config_text)
 
         ran = self._run_larkin("run", ".", cwd=consumer)
@@ -306,7 +306,7 @@ class VirtualAsmIntegrationTests(unittest.TestCase):
         consumer = self._consumer_project(
             "consumer_runvasfile",
             main,
-            packages={"vas": "1.0.0"},
+            packages={"vas": "1.0.1"},
             registry=self.registry,
         )
         (consumer / "boot.vas").write_text(boot_source, encoding="utf-8")

@@ -3,7 +3,7 @@
 This page is a short crash course for the VirtualASM assembly language. The
 full, longer primer is `docs/ASM-PRIMER.md`, packed inside the `vas` package
 archive (and kept in `libraries/VirtualASM/docs/ASM-PRIMER.md` in the
-repository). After `larkin lmm add vas@1.0.0` it is available under
+repository). After `larkin lmm add vas@1.0.1` it is available under
 `.larkin-venv/packages/vas/docs/ASM-PRIMER.md`; read it after this page for
 more worked examples and exercises.
 

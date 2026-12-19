@@ -39,7 +39,7 @@ def _write_local_registry(workspace: Path) -> Path:
     """Pack libraries/VirtualASM as package `vas` into a local registry."""
     registry = workspace / "registry"
     archive = (
-        registry / "packages" / "vas" / "vas-1.0.0.lm"
+        registry / "packages" / "vas" / "vas-1.0.1.lm"
     )
     archive.parent.mkdir(parents=True, exist_ok=True)
     bag = DiagnosticBag()
@@ -91,7 +91,7 @@ def main() -> int:
             "entry: kernel.lk\n"
             "lang: en\n"
             "packages:\n"
-            '  vas: "1.0.0"\n'
+            '  vas: "1.0.1"\n'
             "lmm:\n"
             f"  registry: {registry}\n"
             "  venv: .larkin-venv\n",

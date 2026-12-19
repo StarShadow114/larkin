@@ -2,7 +2,7 @@
 
 本页是 VirtualASM 汇编语言的速成。完整、更长的入门手册是 `docs/ASM-PRIMER.md`，它打包在
 `vas` 包归档中（仓库内位于 `libraries/VirtualASM/docs/ASM-PRIMER.md`）。执行
-`larkin lmm add vas@1.0.0` 后可在 `.larkin-venv/packages/vas/docs/ASM-PRIMER.md` 阅读；
+`larkin lmm add vas@1.0.1` 后可在 `.larkin-venv/packages/vas/docs/ASM-PRIMER.md` 阅读；
 建议读完本页后继续阅读它，获取更多示例与练习。
 
 ## 1. 一段话了解机器

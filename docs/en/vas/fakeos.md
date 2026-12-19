@@ -89,11 +89,11 @@ fn main() -> Void {
 `demo/run.py` is stdlib-only Python and works offline. It performs these steps:
 
 1. Put the repository root on `sys.path` (relative to `__file__`).
-2. Pack the local `libraries/VirtualASM` package as `vas` 1.0.0 into a
-   temporary local registry (`index.json` + `packages/vas/vas-1.0.0.lm`), so the
+2. Pack the local `libraries/VirtualASM` package as `vas` 1.0.1 into a
+   temporary local registry (`index.json` + `packages/vas/vas-1.0.1.lm`), so the
    demo needs no network.
 3. Create a temporary project containing `kernel.lk` and a `project.yml` with
-   `packages: vas: "1.0.0"`, `lmm.registry` pointing at that local registry and
+   `packages: vas: "1.0.1"`, `lmm.registry` pointing at that local registry and
    `lmm.venv: .larkin-venv`, then compile it through `larkin.project` /
    `larkin.build` — the normal Larkin pipeline, not a separate compiler.
 4. Create a `larkin.vm.VM` for the compiled bundle with captured stdout, locate
