@@ -111,7 +111,8 @@ A real official extension package published in the registry is **`vas`**
 (display name **VirtualASM**) 1.0.0 — embedded virtual assembly for Larkin
 (assembler, virtual machine, interrupts, FakeOS boot demo). Add it with
 `larkin lmm add vas@1.0.0` (or `packages: vas: "1.0.0"`), then `import vas` and
-use `vas::assemble`, `vas::run`, `vas::exec` and the other `vas::` primitives.
+use `vas::assemble`, `vas::run`, `vas::exec`, `vas::runvasfile` and the other
+`vas::` primitives.
 The package is described in [vas/index.md](vas/index.md) and
 [version/v0.2.4.md](version/v0.2.4.md) section 7.4. Its `.lm` archive packs the
 `README.md` and the assembly crash course at `docs/ASM-PRIMER.md` (packages may

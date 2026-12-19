@@ -125,6 +125,8 @@ fn main() -> Void {
 
 ## 6. 运行与扩展演示
 
+* 纯 Larkin 宿主可以用 `vas::runvasfile("boot.vas")` 直接从文件引导，不必把源码粘贴进
+  `vas::exec`（先用 `vas::export` 注册 `kernel_main`）。
 * 在仓库根目录（或任意目录）运行 `python3 demo/run.py`，会本地打包 `vas` 包、编译内核、
   引导它、打印内核行（例如 `FakeOS kernel: hello from Larkin`）并以 `0` 退出。
 * 要添加第二个内核入口，在 `kernel.lk` 中导出它（`export fn ...`），用

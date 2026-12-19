@@ -37,3 +37,10 @@ test:
   pattern: "*_test.lk"
 packages:
   vas: "*"
+# Named commands run by `larkin task <name>`; commands run from the project root.
+task:
+  hello:
+    command: ./bin/larkin run examples/hello/src/main.lk
+    description: run the canonical hello example
+  check: ./bin/larkin check examples/hello/src/main.lk
+  fmt: ./bin/larkin fmt --check examples

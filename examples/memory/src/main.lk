@@ -11,12 +11,12 @@ fn main() -> Void {
     mem_write(block, 3, 255)
     println(str(mem_read(block, 0)))
     println(str(mem_read(block, 3)))
-    * block = 66
+    *block = 66
     println(str(mem_read(block, 0)))
     mem_free(block)
 
     let box = Box(10)
     let pointer: &Int = &box.value
-    * pointer = 42
+    *pointer = 42
     println(str(box.value))
 }

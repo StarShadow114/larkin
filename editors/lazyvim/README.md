@@ -4,7 +4,7 @@ This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
 `larkin lsp` language server, plus Vim-native syntax highlighting, filetype
 settings and keyword completion.  It is updated for **Larkin
-v0.2.4-PreRelease2**: the language server scans the project directories and the
+v0.2.5-Snapshot1**: the language server scans the project directories and the
 bundled standard library to derive its module table (there is no temporary
 project copy any more), resolves declared packages installed in
 `.larkin-venv`, publishes cross-file diagnostics per file and offers
@@ -14,7 +14,13 @@ library modules — see [§4](#4-configuration), [§5](#5-what-you-get) and
 and `share` are highlighted, offered by completion and hover help, and the
 language server follows the installed compiler for static class calls
 (`Class::fn(...)`), teams and `together`/`share` — see
-[§5.2](#52-larkin-024-pre-release-syntax-support).  VirtualASM `.vas` assembly
+[§5.2](#52-larkin-024-pre-release-syntax-support).  The v0.2.4 formal-release
+syntax — `fn(...) { ... }` lambdas, `::<T>` turbofish generic values, `&mut`
+borrows and the `move` ownership keyword — is covered by syntax groups,
+completion and hover help in [§5.3](#53-larkin-024-formal-release-syntax-support),
+and the 0.2.5-Snapshot1 config DSL (`.lkc` / `.lkconfig` / `.config.lks`) has
+its own filetype, syntax, completion, diagnostics and hover in
+[§5.4](#54-larkin-config-dsl-and-024-editor-wrap-up). VirtualASM `.vas` assembly
 sources have their own filetype (`vas`), syntax highlighting (`syntax/vas.vim`)
 and detection (`ftdetect/vas.vim`); the related `vas` Larkin module comes from
 the official `vas` extension package.  The v0.2.3 language features
@@ -38,18 +44,24 @@ editors/lazyvim/
 ├── syntax/larkin.vim               # syntax highlighting (works without LSP)
 ├── ftplugin/larkin.vim             # commentstring, suffixesadd, omnifunc
 ├── autoload/larkin/omni.vim        # keyword fallback completion
+├── autoload/larkin/config_omni.vim # config DSL fallback completion
+├── syntax/larkinconfig.vim         # config DSL highlighting
+├── syntax/vas.vim                  # VirtualASM highlighting
+├── ftdetect/vas.vim                # VirtualASM filetype detection
+├── ftdetect/larkinconfig.vim       # config DSL filetype detection
+├── ftplugin/larkinconfig.vim       # config DSL settings
 └── queries/larkin/highlights.scm   # optional nvim-treesitter queries
 ```
 
 ## 1. Prerequisites
 
 * Neovim 0.10+ with LazyVim (nvim-lspconfig is already part of LazyVim).
-* The Larkin CLI **v0.2.4-PreRelease2** on `PATH` (the spec runs `larkin lsp`):
+* The Larkin CLI **v0.2.5-Snapshot1** on `PATH` (the spec runs `larkin lsp`):
 
   ```sh
   # from the Larkin repository root
   tools/install.sh              # symlinks bin/larkin into /usr/local/bin/larkin
-  larkin --version              # should print larkin 0.2.4-PreRelease2
+  larkin --version              # should print larkin 0.2.5-Snapshot1
 
   # alternative if `pip`/packaging is used:
   python3 -m larkin --version
@@ -68,12 +80,14 @@ editors/lazyvim/
 NVIM_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
 
 mkdir -p "$NVIM_CONFIG/lua/plugins" "$NVIM_CONFIG/syntax" \
-         "$NVIM_CONFIG/ftplugin" "$NVIM_CONFIG/autoload/larkin"
+         "$NVIM_CONFIG/ftplugin" "$NVIM_CONFIG/ftdetect" \
+         "$NVIM_CONFIG/autoload/larkin"
 
 cp editors/lazyvim/lua/plugins/larkin.lua        "$NVIM_CONFIG/lua/plugins/"
-cp editors/lazyvim/syntax/larkin.vim             "$NVIM_CONFIG/syntax/"
-cp editors/lazyvim/ftplugin/larkin.vim           "$NVIM_CONFIG/ftplugin/"
-cp editors/lazyvim/autoload/larkin/omni.vim      "$NVIM_CONFIG/autoload/larkin/"
+cp editors/lazyvim/syntax/{larkin,larkinconfig,vas}.vim  "$NVIM_CONFIG/syntax/"
+cp editors/lazyvim/ftplugin/{larkin,larkinconfig}.vim    "$NVIM_CONFIG/ftplugin/"
+cp editors/lazyvim/ftdetect/{vas,larkinconfig}.vim       "$NVIM_CONFIG/ftdetect/"
+cp editors/lazyvim/autoload/larkin/{omni,config_omni}.vim "$NVIM_CONFIG/autoload/larkin/"
 ```
 
 Queries are only needed if you also install a Tree-sitter `larkin` parser:
@@ -108,8 +122,16 @@ needed.  Option A is simpler and recommended.
 The plugin spec registers the extensions in `init` (runs at startup):
 
 ```lua
-vim.filetype.add({ extension = { lk = "larkin", lks = "larkin" } })
+vim.filetype.add({
+  extension = { lk = "larkin", lks = "larkin", vas = "vas",
+                lkc = "larkinconfig", lkconfig = "larkinconfig" },
+  filename = { [".config.lks"] = "larkinconfig" },
+})
 ```
+
+`.lkc`, `.lkconfig` and `.config.lks` are the Larkin config DSL (see §5.4), and
+`.vas` is VirtualASM assembly; the language server is attached to all four
+filetypes (`filetypes = { "larkin", "vas", "larkinconfig" }`).
 
 `.lks` files are standalone scripts: they execute top-down and do not need
 `fn main` or a `project.yml`. The language server treats them as standalone
@@ -177,13 +199,13 @@ for analysis.
 | Feature | Detail |
 |---|---|
 | Diagnostics | `textDocument/publishDiagnostics` from the normal compiler pipeline (lexer, parser, checker) with `source = "larkin"`, the real code (`E1001`, `W0001`, …), severity and localised message. On open/save the server scans the project directories and bundled stdlib, analyses the project modules together with open buffers overlaid (`.lki` headers merged) and publishes per file: every open file gets a publish (possibly empty), non-open files with diagnostics (e.g. an imported dependency) are published too, and diagnostics that disappeared are cleared. Files without a `project.yml` are checked against the workspace or their own directory. |
-| Completion | Keywords (including the 0.2.3 words `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`; `repeat` is not a keyword), type keywords, builtins (including `input`), symbols declared in the buffer — including bindings introduced by destructuring, see §5.1 — and module-qualified names after `::`. Module completion comes from the scanned modules: `std::` lists the scanned standard modules, `std::io::` lists the module's exported symbols, and `alias::`/`module::` lists the exports of scanned project/stdlib modules (e.g. `math::` completes `abs` and `twice` after `import util::math`). Common member/method names are still offered after `.`. Triggered on `.` and `:`. |
-| Hover | Markdown help for keywords (0.2.3 keywords included), types, builtins (`input` included), stdlib modules, error kinds (`E`/`W`/`R`) and declared symbols. Hovering `as?` shows the safe-cast help; hovering a destructured binding shows its binding name. Hover is file-local. |
-| Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants and destructuring bindings). Cross-module definition (jumping into an imported `.lk` file) is not implemented. |
-| Document symbols | Outline for `fn`, `let`/`mut`, `struct`, `enum`, `trait`, `impl`, `class`, `newtype`, `type` declarations and their members. Destructured local bindings are not outline entries; they are available through completion/hover/definition. |
+| Completion | Keywords (including the 0.2.3 words `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`; the 0.2.4 words `team`, `together`, `share` and `move`; `repeat` is not a keyword), each with Markdown documentation, type keywords, builtins (including `input`), symbols declared in the buffer — including bindings introduced by destructuring, see §5.1 — and module-qualified names after `::`. Inside `name::<...>` a turbofish context offers the type keywords and the types declared in the buffer. Module completion comes from the scanned modules: `std::` lists the scanned standard modules, `std::io::` lists the module's exported symbols, and `alias::`/`module::` lists the exports of scanned project/stdlib modules (e.g. `math::` completes `abs` and `twice` after `import util::math`). Import-name completion after `import`/`from` offers project, package, dependency and stdlib modules. Common member/method names are still offered after `.`. Triggered on `.`, `:` and `<`. |
+| Hover | Markdown help for keywords (0.2.3/0.2.4 keywords included; `fn` covers declarations, lambdas and function types, `mut` covers `&mut` borrows, `move` covers ownership transfer and E4006), types, builtins (`input` included), stdlib modules, error kinds (`E`/`W`/`R`) and declared symbols. Hovering `as?` shows the safe-cast help; hovering a destructured binding shows its binding name. Qualified names, `import { ... }` names and import aliases resolve to exported declarations in other modules, with the defining module shown in the hover text. |
+| Definition | Best-effort jump to the local declaration in the current file (functions, globals, locals, parameters, fields, variants and destructuring bindings), or to an exported declaration in an imported module for qualified names / imported names / aliases. Unsaved buffers overlay on-disk text. |
+| Document symbols | Outline for `fn`, `let`/`mut`, `struct`, `enum`, `trait`, `impl`, `class`, `newtype`, `type` declarations and their members. Destructured local bindings are not outline entries; they are available through completion/hover/definition. `workspace/symbol` searches all indexed modules, including `dependencies:` roots. |
 | Signature help | Function/builtin signatures and the active parameter while typing a call. |
 | Folding | Collapsible function/block/type ranges. |
-| Fallback | Vim `syntax/larkin.vim` highlights without any LSP; `omnifunc=larkin#omni#complete` provides buffer keyword completion (0.2.3 keywords included) when the server is unavailable. |
+| Fallback | Vim `syntax/larkin.vim` highlights without any LSP (including the 0.2.4 formal-release syntax); `omnifunc=larkin#omni#complete` provides buffer keyword completion (0.2.3/0.2.4 keywords included) when the server is unavailable. |
 
 On open and save the server scans the project directories and the bundled
 `stdlib/` to derive the module table — no throw-away copy of the project is made
@@ -253,6 +275,36 @@ editor support is:
 name is highlighted as a keyword and the compiler reports `E1015` (keyword used
 as an identifier) until it is renamed.
 
+### 5.3 Larkin 0.2.4 formal-release syntax support
+
+The 0.2.4 formal release adds anonymous functions, generic function values and
+a borrow/ownership checker (see
+[docs/en/language-reference.md](../../docs/en/language-reference.md) §§24–25
+and [What's new in v0.2.4](../../docs/en/version/v0.2.4.md) §8.6–§8.8).  The
+editor stays on the same version string (`0.2.4`); this is the `fix1` editor
+maintenance update.  Editor support is:
+
+| 0.2.4 construct | Editor support |
+|---|---|
+| `fn(x: Int) -> Int { ... }` anonymous function / closure | `fn` followed by `(` is highlighted as `larkinLambda` (linked to `Keyword`); captured names are ordinary buffer words. The `fn` completion item and hover help mention lambda expressions and by-value captures, and `fn(Int) -> Int` function types. |
+| `id::<Int>` turbofish generic function values | `::<...>` is highlighted as `larkinTurbofish` (linked to `Operator`) with `Int`/`Str`/user types kept in their usual type groups. Typing `::<` triggers completion: the built-in type keywords plus every `struct`/`enum`/`class`/`trait`/type-alias name declared in the buffer are offered. `::<` is not a lexer token, so the context is recognised from the line prefix. |
+| `&mut x` mutable borrow | `&mut` is highlighted as `larkinBorrow` (linked to `Operator`); shared `&x` keeps the ordinary operator group. The `mut` keyword help describes mutable borrows, and the compiler's `E4001`–`E4006` diagnostics come through the normal pipeline. |
+| `move x` ownership transfer | `move` is highlighted as `larkinMove` (linked to `Statement`), offered by completion with Markdown documentation, described by hover help, and present in `autoload/larkin/omni.vim`'s fallback list. It is a reserved keyword; a buffer using `move` as an identifier gets `E1015` from the compiler. |
+| Tree-sitter (optional) | `queries/larkin/highlights.scm` adds the new keywords plus expected `lambda_expression`, `move_expression`, `borrow_expression`, `turbofish` and `type_arguments` nodes; without a community grammar these captures are inert. |
+
+### 5.4 Larkin config DSL and 0.2.4 editor wrap-up
+
+0.2.5-Snapshot1 finishes the editor work behind the three 0.2.4 formal-release
+batches and adds Larkin's own config language (see
+[What's new in v0.2.5](../../docs/en/version/v0.2.5.md) §6–§7):
+
+| Item | Editor support |
+|---|---|
+| `.lkc` / `.lkconfig` / `.config.lks` files | Detected as filetype `larkinconfig` (`ftdetect/larkinconfig.vim` and `vim.filetype.add`), highlighted by `syntax/larkinconfig.vim` (sections, keys, tasks, strings, numbers, booleans, comments), with `ftplugin/larkinconfig.vim` settings and `autoload/larkin/config_omni.vim` fallback completion. `larkin config` validates/converts them on the CLI. |
+| Config diagnostics | The LSP publishes syntax diagnostics with `source = "larkin-config"` and code `LKC1`; the DSL is never handed to the Larkin parser. Schema errors use the compiler's E060x/W0601 diagnostics through `larkin config`. |
+| Config completion / hover / outline | Config keys, section keys and task names with Markdown help, a `task <name> = "command"` snippet (when `snippetSupport` is advertised), hover for config keys and document symbols for sections/tasks. |
+| 0.2.4 §8.5–§8.7 wrap-up | Snippet templates for `fn(...) { ... }` lambdas, `fn(Int) -> Int` function types, `&mut x` borrows, `move x` ownership and `together { share ... }`; hover help for `&mut` (E4001–E4005) and `::<` (E3027); `function_type`/`capture_list` Tree-sitter nodes; `larkin task --list` no longer assumes `project.yml`. Without `snippetSupport` no snippet items are sent. |
+
 ## 6. Verify
 
 ```vim
@@ -280,7 +332,9 @@ larkin lsp
   (LazyVim enables it).  If the 0.2.3 keywords (`and`, `or`, `not`, `do`,
   `until`, `guard`, `defer`, `is`) or `as?` are not highlighted but older
   keywords are, the extension directory is stale: re-copy `syntax/larkin.vim`
-  and `autoload/larkin/omni.vim` from v0.2.3.  If the new syntax parses fine in
+  and `autoload/larkin/omni.vim` from v0.2.3.  If `move`, `&mut` or `::<Int>`
+  are not coloured, re-copy `syntax/larkin.vim` from the 0.2.4-fix1 update.  If
+  the new syntax parses fine in
   `larkin check` but shows errors in the editor, the `larkin` on `PATH` is an
   older build — check `larkin --version`.
 * **`.lko` files show no diagnostics** — intentional: LKO is a compiled
@@ -294,14 +348,13 @@ larkin lsp
 
 ## 8. Known limitations
 
-* Definition and hover are file-local; cross-module navigation (jump into an
-  imported `.lk` file) and cross-module hover are not implemented yet.
-  Completion after `module::` is cross-module, but hover and `<gd>` on a symbol
-  in another module do not follow it.
+* Cross-module navigation resolves declarations, not inferred types: it needs
+  a qualified name, an `import { ... }` name or an import alias, and returns
+  only exported declarations. `.` completion is still not type-directed.
 * Project modules found by the directory scan, package modules installed in
-  `.larkin-venv` and the bundled `stdlib/` are indexed. Modules from `path` or
-  `git` `dependencies:` entries are not scanned, so imports that resolve only
-  through those dependency roots are not resolved by the LSP project table.
+  `.larkin-venv`, `dependencies:` roots (`path` and already-cached git clones)
+  and the bundled `stdlib/` are indexed. The LSP never clones a repository:
+  a git dependency is only visible once its cached clone exists.
 * Completion after `module::` is symbol-level and module-scoped (exports of
   scanned project/package/stdlib modules); it is not type-directed, and member
   completion after `.` still offers common member/method names plus buffer
@@ -312,9 +365,14 @@ larkin lsp
   scripts: the standard library still resolves, but no whole-project scan is
   performed for them. Cross-file analysis runs per group of open documents
   (grouped by project root or workspace root).
+* The config DSL is literal-only: no expressions, interpolation, includes or
+  conditionals, and its completion is key/section-based rather than semantic.
+  Config files are not Larkin source and are not part of the module index.
 * Tree-sitter highlighting requires a community `larkin` grammar; the shipped
   `queries/` file is optional and harmless without one.
-* Syntax highlighting is pattern-based, not semantic: `not` uses one highlight
+* Syntax highlighting is pattern-based, not semantic: `::<...>` is a single
+  line-local pattern (no nested `>` inside type arguments), `&mut` is matched
+  wherever those two tokens appear adjacent, and `not` uses one highlight
   group for unary negation and for `is not`/`not is`; `as?` is matched as one
   token only when written contiguously; tuple indices such as `pair.0` are
   highlighted as plain numbers and are not completion items.

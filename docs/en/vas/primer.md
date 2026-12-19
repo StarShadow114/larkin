@@ -41,7 +41,8 @@ print(vm.reg_read(2), vm.reg_read(3))   # 42 -42
 ```
 
 From Larkin, use `vas::exec(source)` or `vas::run(vas::assemble(source))` and
-read `vas::reg_read(2)`; see [api.md](api.md).
+read `vas::reg_read(2)`. When the assembly lives in a `.vas` file, use
+`vas::runvasfile(path)` instead; see [api.md](api.md).
 
 ## 3. Labels, comparisons and loops
 

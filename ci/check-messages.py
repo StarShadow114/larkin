@@ -41,6 +41,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (2019, 2020),  # guard / defer (v0.2.3)
         (2021, 2024),  # static class calls / team / together (v0.2.4 pre-release)
         (3001, 3029),  # type checking (v0.2.3 adds E3028-E3029)
+        (4001, 4006),  # borrow checker / ownership (v0.2.4)
         (501, 504),    # module/import resolution (phase 2)
         (701, 702),    # header definitions (phase 2)
         (710, 711),    # type subcategories (phase 2)

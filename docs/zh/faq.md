@@ -1,7 +1,8 @@
 # 常见问题
 
-本页描述 Larkin **0.2.4-PreRelease2**（`develop` 上的当前预发布候选版本；`main` 仍停留在
-上一个正式版本 0.2.3）。各版本的变更见 [v0.2.4 新特性](version/v0.2.4.md)、
+本页描述 Larkin **0.2.5-Snapshot1**（`develop` 上的当前快照；`main` 仍停留在上一个
+正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
+[v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
 [v0.2.2 新特性](version/v0.2.2.md)、[v0.2.1 新特性](version/v0.2.1.md) 与 [v0.2 新特性](version/v0.2.md)。
 
@@ -56,12 +57,9 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 
 | 特性 | 状态 |
 |---|---|
-| 借用检查 / 生命周期 / 所有权 | **未实现**；`E4xxx` 保留 |
 | 原始指针 / 手动内存管理 | 未实现；只有受管理的 `&x` / `*p` 指针 |
-| lambda、闭包、匿名函数 | 未实现；`E3027` |
 | 动态特质 / 特质对象（`dyn Trait`） | 未实现；只有静态派发；`E3020` |
 | 特质约束（`[T: Show]`）与 `where` 子句 | 未实现；`E3027` |
-| 泛型函数值 | 未实现；`E3027` |
 | 字符串插值 | 未实现 |
 | `async`/`await` | 未实现 |
 | 按类型重载方法/函数 | 未实现 |
@@ -84,6 +82,9 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 * **v0.2.3** —— 单词运算符 `and`/`or`/`not`、`do ... while`/`do ... until`、`guard`、
   `defer`、运行时类型判断 `is`/`is not`/`not is`、安全转换 `as?`、元组/结构体解构、
   元组字段访问 `.N`，以及提前退出时也会执行的 `finally`。
+* **v0.2.4** —— 由作用域推断的借用/所有权检查器（`&x` / `&mut x`、`move`，
+  E4001–E4006），以及匿名函数 `fn(x: Int) -> Int { ... }`（按值捕获的闭包）与显式实例化
+  的泛型函数值 `id::<Int>`（turbofish）；`::` 与 `<`/`>` 都是已有 token，未新增关键字。
 * **v0.2.4-Snapshot1**（预发布快照）—— LSP 项目感知：扫描项目与内置标准库模块目录（不再
   复制临时项目）、按文件发布跨文件诊断、基于扫描到的模块表提供模块限定补全；light 模式保持
   项目扫描开启，只在打开/保存时诊断。hover 与 definition 仍是文件内，跨模块跳转尚未实现。
@@ -101,11 +102,23 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   底层控制的嵌入式虚拟汇编引擎，提供 `vas::` API 与 `demo/` FakeOS 引导示例（公开的 `vas`
   模块、README 与 ASM 入门手册来自官方扩展包，`larkin lmm add vas@1.0.0`；`larkin.vas` 引擎
   随编译器提供）。`team`、`together` 与 `share` 是保留关键字；新增四个诊断码使目录达到 143 个。
-* **v0.2.4-PreRelease2**（当前预发布候选版本）—— 维护性更新：CLI、`sys::version()`、
+* **v0.2.4-PreRelease2**（预发布候选版本）—— 维护性更新：CLI、`sys::version()`、
   `project.yml` 默认值与打包配置所报告的版本号统一提升；
   `editors/lazyvim/syntax/larkin.vim` 现在也能高亮 `//` 行注释与 `///` 文档注释（`#` 与
   `/* */` 原本就已覆盖）。没有语言或诊断变更，错误码目录仍为 143 个。见
   [v0.2.4 新特性](version/v0.2.4.md)。
+* **v0.2.4**（上一个正式版本）—— 三个语言/工具链批次：调试器上色与 `project.yml`
+  task（§8.5）、按值捕获的匿名函数与 `::<T>` 泛型函数值（§8.6），以及带 `&x` /
+  `&mut x`、作用域推断生命周期与 `move` 的借用/所有权检查器（§8.7）。新增 6 个
+  诊断码（`E4001`–`E4006`）使目录达到 149 个；版本字符串为 `0.2.4`（§8.8）。见
+  [v0.2.4 新特性](version/v0.2.4.md)。
+* **v0.2.5-Snapshot1**（当前）—— 跨模块 LSP hover/definition、`workspace/symbol`、
+  导入名补全、`dependencies:` 根扫描、`std::yml` 模块，以及 `std::network`
+  大幅扩展（HTTP 动词、URL 工具、DNS、TCP 地址/轮询辅助与 UDP）。0.2.4 三批正式版
+  功能完成编辑器收尾，`.lkc` / `.lkconfig` / `.config.lks` 带来 Larkin 配置 DSL
+  与 `larkin config`。0.2.4 遗留项
+  （`sys::version()` 与 R0014 文案）已修复。错误码目录仍为 149 个。见
+  [v0.2.5 新特性](version/v0.2.5.md)。
 
 另外：`main` 不接收参数或接收一个 `[Str]` 参数并返回 `Void`；标准库提供文件 I/O、网络、
 JSON、时间、随机数与线程，因此程序并不局限于计算与打印。
@@ -265,7 +278,8 @@ LARKIN_LANG=zh larkin run
 * **v0.2.4-Snapshot1** 是预发布的 LSP 快照：语言服务器扫描项目与内置标准库、按文件发布
   跨文件诊断，并在 `module::` 后补全导出符号。hover 与 definition 仍是文件内；跨模块跳转
   （跳到被导入的模块）尚未实现。详情与其余限制（不扫描依赖；`.lks` 脚本按独立脚本分析）
-  见 [v0.2.4](version/v0.2.4.md)。
+  见 [v0.2.4](version/v0.2.4.md)。跨模块导航与依赖扫描后来在
+  [v0.2.5-Snapshot1](version/v0.2.5.md) 中加入。
 * **v0.2.4-Snapshot2** 加入包管理器与跨模块的类：`lmm` 打包/安装/发布 `.lm` 包，声明的包
   位于 `.larkin-venv` 并会自动确保就绪，包模块通过包命名空间导入，`export class` 的类可以
   跨模块导入、构造、用作类型与继承。错误码 `E1201`–`E1206`（目录 139 个）覆盖找不到包、
@@ -317,7 +331,8 @@ LARKIN_LANG=zh larkin run
   锁/文件系统失败。完整参考见 [lmm.md](lmm.md) 与 [error-codes.md](error-codes.md)。
 * **扩展包 `vas`（VirtualASM）。** 注册表中包含 `vas` 1.0.0（显示名 **VirtualASM**）：
   官方嵌入式虚拟汇编扩展包，提供 `vas::assemble`、`vas::disassemble`、`vas::load`、
-  `vas::run`、`vas::exec`、`vas::step`、`vas::resume` 及其他 `vas::` 原语，拥有按字寻址的
+  `vas::run`、`vas::exec`、`vas::runvasfile`、`vas::step`、`vas::resume` 及其他 `vas::`
+  原语，拥有按字寻址的
   64 位内存（65536 字）、16 个寄存器 `r0`–`r15`、中断与特权级、可捕获的
   `CustomError(E, "VASM101"–"VASM212", "line N: ...")` 错误，以及 FakeOS 引导示例
   （`demo/`）。用 `larkin lmm add vas@1.0.0` 安装；Larkin 模块、README 与 ASM 入门手册来自

@@ -580,3 +580,231 @@ semantics or diagnostics change; the compiler catalog stays at 143 codes.
   LazyVim comment highlighting, §8.3 documentation and tests), with the former
   §8/§9 renumbered to §9/§10 in both languages. `tools/check-docs.py` keeps the
   heading sequences of the two documentation trees symmetric.
+
+## Phase 8 — v0.2.4-PreRelease2: `vas::runvasfile` convenience API
+
+* `libraries/VirtualASM/src/mod.lk` (the public `vas` package module) now
+  imports `std::io` and exports `runvasfile(path: Str) -> StepResult`, a
+  concatenation-style shorthand for "run vas file":
+  `return exec(io::read_file(path))`. No new `_vas_*` builtins, no language,
+  checker, codegen, VM or diagnostic changes; the catalog stays at 143 codes.
+  `runvasfile` returns the same `StepResult` as `exec`; assembly errors point at
+  the `.vas` file's lines, and a missing/unreadable path raises catchable
+  `R0012` "File operation failed" from `std::io` before assembly.
+* Bilingual docs updated symmetrically (`docs/{en,zh}/vas/api.md`, `index.md`,
+  `primer.md`, `errors.md`, `fakeos.md`; `lmm.md`; `faq.md`; §7.4 and new §8.4
+  of `version/v0.2.4.md`), plus `VASM_SPEC.md`, the packed
+  `libraries/VirtualASM/README.md` and `docs/ASM-PRIMER.md`. The package module
+  still does not import itself.
+* `tests/integration/test_v024_virtualasm.py` gains
+  `test_runvasfile_assembles_and_runs_a_vas_file` (writes `boot.vas`, compares
+  `runvasfile` with `exec(io::read_file(...))`), an `export fn runvasfile(`
+  marker, an `import std::io` check and a packed-README assertion.
+
+## Phase 9 — 0.2.4 (formal release path): debugger colours and named tasks
+
+Batch A of the 0.2.4 extension plan (toolchain warm-up); no language syntax,
+checker, codegen, VM, bytecode ISA or diagnostic-code changes.
+
+* `larkin/debugger.py`: `Debugger` takes a `color` mode, reuses
+  `diag._color_enabled`/`_Palette`, and colours banners, stop headers, source
+  lines, the prompt, breakpoint messages, `list` markers and `disassemble`
+  positions. `auto` keeps non-TTY scripted sessions plain. `cli.py` passes the
+  common `--color` flag through both debug paths (source and `.lko`).
+* `project.yml` gains an optional `task:` block: a name → command string or
+  `{command, description}` mapping. `larkin/project.py` adds `Task`,
+  `ProjectConfig.tasks`, `_tasks()` validation (E0602/E0603/W0601) and the
+  `task` top-level key; `larkin/cli.py` adds the `task` subcommand with
+  `--list`, `REMAINDER` arguments (shell-quoted), upward `find_project` lookup
+  and exit-status propagation. The repository's own `project.yml` ships
+  `hello`, `check` and `fmt` examples.
+* Bilingual docs: `cli.md` §16, `project-config.md` §9 (sections 9–12
+  renumbered to 10–13), `version/v0.2.4.md` §8.5, README quick start and
+  toolchain overview; `tools/check-docs.py` still passes.
+* Tests: `tests/unit/test_project.py` `TaskSectionTests`,
+  `tests/integration/test_cli_commands.py` `TaskCommandTests`, and
+  `tests/integration/test_debugger.py::test_debug_color_always_and_never`.
+
+## Phase 10 — 0.2.4 (formal release path): lambdas, closures and generic function values
+
+Batch B of the 0.2.4 extension plan.
+
+* `larkin/ast.py`: `LambdaExpr`; `larkin/parser.py`: `_parse_lambda` (expression
+  position `fn`), `_parse_turbofish_args` and the `::<...>` branch in
+  `_parse_ident_primary`; `_parse_postfix` now moves `Var.type_args` onto
+  `Call` so `id::<Int>(x)` also works. `::<` is not a lexer token.
+* `larkin/checker.py`: `_check_lambda` records an ordered capture list,
+  synthetic `module::__lambdaN` name, param/return types and an isolated
+  function context; `_lambda_free_names` walks the body (blocks, let/destructure,
+  for, match arms and nested lambdas) to find outer locals; `_generic_fn_value`
+  resolves `f::<Int>` to `module::f$Int` via `_finalize_mono`. Uninstantiated
+  generic values still report E3027.
+* `larkin/codegen.py`: `_gen_LambdaExpr` lifts the body into a synthetic
+  function (captures as leading parameters) and emits `MAKE_CLOSURE`;
+  `link` already clones templates for `fn` constants, so `f::<Int>` is
+  monomorphised without new call sites in codegen.
+* `larkin/bytecode.py`: `OP_MAKE_CLOSURE = 81` (`"call", "u"` operands), ISA now
+  82 opcodes. `larkin/vm.py`: `ClosureVal`, `_make_closure`, `_call_value`
+  prepending captures, and `_display` for `<closure ...>`.
+* `larkin/fmt.py`: turbofish state keeps `::<Int>` compact and the `>` tail
+  tight to a following call; no new token kind, so the token-preserving
+  formatter contract is unchanged.
+* Bilingual docs: `language-reference.md` §24, `type-system.md` §8,
+  `generics.md` feature tables, `faq.md` §5 limitations/implemented lists,
+  `brackets.md` rules of thumb, `version/v0.2.4.md` §8.6, README feature
+  overview; `tools/check-docs.py` passes (54 files, symmetric headings).
+* Tests: `tests/unit/test_syntax_024_lambda.py` (10), opcode-count assertion in
+  `tests/unit/test_vm.py` updated to 82, two CLI end-to-end cases in
+  `tests/integration/test_language_features.py`.
+
+## Phase 11 — 0.2.4 (formal release path): borrow checker, lifetimes and ownership
+
+Batch C of the 0.2.4 extension plan; E4xxx is no longer reserved.
+
+* `larkin/tokens.py`: `move` keyword. `larkin/ast.py`: `MoveExpr`.
+  `larkin/parser.py`: `&mut` unary operator (two existing tokens) and the
+  `move` branch in `_parse_primary`. `larkin/codegen.py`: `_gen_MoveExpr`
+  compiles to its operand (static rule only); `_gen_Unary` accepts `&mut`.
+* `larkin/checker.py`: `_Borrow` record, `borrows` / `moved` state,
+  `_borrow_root`, `_borrow_use`, `_record_borrow`, `_check_move` and
+  `_pop_scope` borrow release (scope-inferred lifetimes). Use checks hooked
+  into `_check_var`, `_check_addressable` (with `check_uses=False` for borrow
+  operands to avoid duplicate diagnostics), `_check_lvalue`,
+  `_require_mutable_root` and `_check_return` (E4004 escape). State is reset
+  per function and saved/restored around `_check_lambda`; captures count as
+  uses of the outer binding. A `&mut` marks the binding mutated so W0004
+  stays quiet.
+* Diagnostics E4001–E4006 in both message tables; `ci/check-messages.py`
+  gains the `(4001, 4006)` range, catalog 143 → 149. E3027 wording updated:
+  lambdas/closures/`f::<Int>` and E4xxx are no longer unsupported.
+  `docs/ARCHITECTURE.md` §9 gains the Ownership E4xxx paragraph; both
+  `error-codes.md` chapters gain rows, trigger/fix sections and 149-code text.
+* `larkin/fmt.py`: `&mut` kept compact; `_is_prefix_position` now treats a
+  line break as prefix context so `*`/`-` at line start stay tight.
+  `examples/memory/src/main.lk` updated to `*block` / `*pointer`.
+  `editors/lazyvim/syntax/larkin.vim` highlights `move`.
+* Bilingual docs: `language-reference.md` §25 (plus §11 updates),
+  `type-system.md` §9, `faq.md` limitations/implemented lists,
+  `version/v0.2.4.md` §8.7 / §9.1 / §9.2 / §10, `content.md`,
+  `vas/errors.md`, README. `tools/check-docs.py` passes (54 files, symmetric).
+* Tests: `tests/unit/test_syntax_024_borrow.py` (14): keyword/AST, one exact
+  trigger per E4xxx code, scope release, static-only moves, shared-borrow
+  coexistence, lambda capture borrow rules and formatter idempotence.
+  Full suite: 932 unit + 194 integration, `ci/check-messages.py`,
+  `fmt --check examples benchmarks`, `tools/check-docs.py`.
+
+## Phase 12 — v0.2.4 formal release
+
+Final batch of the 0.2.4 extension plan: drop the pre-release qualifier after
+batches A/B/C.
+
+* `larkin/__init__.py`: `__version__ = "0.2.4"`; `larkin/project.py`:
+  `DEFAULT_VERSION = "0.2.4"`; `pyproject.toml`: PEP 440 `0.2.4` (was
+  `0.2.4rc2`). The compiler version is part of every incremental cache key,
+  so upgrading invalidates the cache once as designed.
+* Current-version strings updated in README, `VASM_SPEC.md`,
+  `docs/ARCHITECTURE.md`, `docs/{en,zh}/{cli,project-config,stdlib}.md`;
+  historical snapshot/pre-release strings in PROJECT_LOG and the version notes
+  are kept as history.
+* `docs/{en,zh}/version/v0.2.4.md`: head now lists snapshots, two
+  pre-releases and the formal release; `0.2.4` marked current; catalog 133 →
+  149 with `E4001`–`E4006`; new §8.8 "Formal release 0.2.4" documenting the
+  bump, cache invalidation and the three batches (§8.5–§8.7).
+* `docs/{en,zh}/faq.md`: headline version and a new **v0.2.4** implemented
+  entry; README gains a formal-release paragraph.
+* Tests updated: `tests/integration/test_cli_commands.py` version assertion and
+  `tests/unit/test_project.py` default-version assertions (2).
+  Verification: 932 unit + 194 integration tests, `ci/check-messages.py`
+  (149 codes), `tools/check-docs.py` (54 files, symmetric), and
+  `fmt --check examples benchmarks`.
+
+## Phase 13 — v0.2.4-fix1: editor completion and highlighting
+
+Post-release editor maintenance; the version string stays `0.2.4` (no cache
+invalidation, no new diagnostic code, no compiler/VM change).
+
+* `larkin/lsp.py`: `move` keyword + `_KEYWORD_HELP` entries (`move`, updated
+  `fn` and `mut`); keyword completion items now carry `documentation`;
+  `_turbofish_completion_items` offers `_TYPE_KEYWORDS` and buffer-declared
+  types inside `::<...>`; `<` added to `completionProvider.triggerCharacters`.
+* `editors/lazyvim/syntax/larkin.vim`: `larkinLambda`, `larkinTurbofish`,
+  `larkinBorrow` groups and the missing `hi def link larkinMove Statement`;
+  header comment now covers the 0.2.4 formal-release syntax.
+* `editors/lazyvim/autoload/larkin/omni.vim`: `move` in the fallback list.
+* `editors/lazyvim/queries/larkin/highlights.scm`: `team`/`together`/`share`/
+  `move` keywords and expected lambda/move/borrow/turbofish/type-arguments
+  nodes (inert without a community grammar).
+* `editors/lazyvim/lua/plugins/larkin.lua` header updated to 0.2.4.
+* `editors/lazyvim/README.md`: new §5.3 support table, updated §5
+  completion/hover/fallback rows, §7 troubleshooting and §8 pattern-based
+  highlighting limits.
+* Bilingual release notes: `docs/{en,zh}/version/v0.2.4.md` §8.9
+  "0.2.4-fix1 editor maintenance". `tools/check-docs.py` still passes
+  (54 files, symmetric headings).
+* Tests: `tests/unit/test_editor_024_fix1.py` (13): completion/documentation,
+  hover, turbofish context (including buffer types), trigger characters,
+  Vim highlight links and patterns, omnifunc and Tree-sitter queries.
+
+## Phase 14 — v0.2.5-Snapshot1: closing 0.2.4 gaps, LSP power-up, network and `std::yml`
+
+First snapshot of the 0.2.5 cycle (theme: close 0.2.4 gaps, super-charge
+LSP/completion, make `std::network` unstoppable; `std::yml` added to the plan).
+
+* Version: `0.2.5-Snapshot1` (`larkin/__init__.py`, `larkin/project.py`,
+  `stdlib/std/sys.lk`, docs); PEP 440 `0.2.5.dev1` in `pyproject.toml`.
+  Cache key changes invalidate the incremental cache once as designed.
+* 0.2.4 leftovers: `std::sys::version()` still said `0.2.4-PreRelease2`;
+  `R0014` English/Chinese title/explain/help now say JSON/YAML (reused by
+  `std::yml`), catalog stays at 149 codes.
+* `larkin/lsp_project.py`: `ProjectIndex.dependency_roots`, `build_index`
+  scans `dependencies:` path roots and already-cached git clones, mapping
+  module names with the dependency-name prefix (`http::client`); `resolve` and
+  `root_for_path` consider dependency roots; read-only (no cloning).
+* `larkin/lsp.py`: `_imported_names`, `_lsp_index`, `_module_source`,
+  `_find_exported_decl`, `_cross_module_lookup` (hover/definition on
+  qualified names, imported names, import aliases, unsaved-buffer overlay),
+  `workspace_symbols`, `_import_completion_items`, `_turbofish` context from
+  fix1, `workspaceSymbolProvider` capability and `workspace/symbol` dispatch;
+  `_STDLIB_HELP`/`_DEFAULT_STDLIB_MODULES` gain `std::yml`. Duplicate
+  `std::ast` help key removed.
+* `larkin/yamlparse.py`: `dump_yaml` (block-style round-trip writer);
+  `larkin/network_backend.py`: DNS `resolve`, `peer`/`local`/`available`,
+  `try_accept`, UDP listen/send/recv (text + Base64), `url_encode`/`url_decode`.
+  19 internal builtins registered in `larkin/checker.py`,
+  `larkin/bytecode.py` and `larkin/vm.py`; no new opcode or diagnostic code.
+* `stdlib/std/yml.lk` (new) and `stdlib/std/network.lk`: HTTP verb wrappers,
+  timeout wrappers, URL/query helpers, `resolve`, `Connection`/`Server`
+  extensions and `UdpSocket`.
+* Bilingual docs: new `docs/{en,zh}/version/v0.2.5.md`, `tools/check-docs.py`
+  REQUIRED entry, content/FAQ/CLI/project-config/stdlib/ARCHITECTURE/VASM_SPEC/
+  README and LazyVim README + plugin header version strings; stdlib.md gains
+  §19 `std::yml` and the extended network API table.
+* Editor: `autoload/larkin/omni.vim` module list gains `std::yml`.
+* Snapshot harness: `tests/diag/cases/E4001.lk`–`E4006.lk`, 12 bilingual
+  snapshots, `snapshots/index.json` entries, E3027/R0014 snapshot wording
+  synced with the 0.2.4/0.2.5 message tables.
+* 0.2.4 three-batch editor wrap-up: `_SYNTAX_SNIPPETS` (lambda, function
+  type, `&mut`, `move`, `together` + config `task` templates) gated on client
+  `snippetSupport` (recorded at initialize), `_syntax_help_at` hover for `&mut`
+  and `::<`, Tree-sitter `function_type`/`capture_list` queries, and
+  `larkin task`'s config-agnostic messages.
+* Larkin config DSL: `larkin/config_dsl.py` parses `.lkc` / `.lkconfig` /
+  `.config.lks` into a project.yml-shaped dict (literal-only, no execution);
+  `project.py` `find_project`/`locate_config`/`_load_project` accept it with
+  `project.yml` priority and `config_path` pointing at the real file; DSL
+  syntax errors use E0603 (message wording + E0603 snapshots updated).
+  `larkin config` CLI (`--check`, `--json`, `--emit`). LSP `_CONFIG_SOURCE`
+  diagnostics (`LKC1`), config completion/hover/document symbols and dispatch
+  that never feeds config buffers to the Larkin parser. Editor assets:
+  `ftdetect/larkinconfig.vim`, `syntax/larkinconfig.vim`,
+  `ftplugin/larkinconfig.vim`, `autoload/larkin/config_omni.vim`,
+  `lua/plugins/larkin.lua` filetype + `filetypes` additions.
+* Docs: bilingual v0.2.5.md §6–§7 (editor wrap-up and config DSL),
+  `project-config.md` §14, `cli.md` §17, LazyVim README §5.4 + install tree,
+  content/FAQ/README entries; `tools/check-docs.py` passes (56 files).
+* Tests: `tests/unit/test_config_dsl.py` (20),
+  `tests/integration/test_config_dsl.py` (4),
+  `tests/unit/test_lsp_025_snapshot1.py` (12),
+  `tests/integration/test_v025.py` (1 real `larkin lsp` subprocess),
+  `tests/integration/test_std_025.py` (6); version assertions updated in
+  `test_cli_commands.py`, `test_project.py`, `test_editor_024_fix1.py`.

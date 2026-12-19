@@ -1,0 +1,8 @@
+// E4004: a borrow outlives its owner.
+export fn borrow() -> &Int {
+    mut x = 1
+    x = 2
+    return &x
+}
+
+fn main() -> Void {}

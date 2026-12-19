@@ -131,8 +131,11 @@ fn main() -> Void {
 }
 ```
 
-`exec` assembles and runs the source and returns a `StepResult`. For a
-bootloader-style example with a separate `.vas` file see [fakeos.md](fakeos.md).
+`exec` assembles and runs the source and returns a `StepResult`. To do the
+same directly from a `.vas` file, call `vas::runvasfile(path)` — the name is a
+concatenation of "run", "vas" and "file"; it is equivalent to
+`vas::exec(io::read_file(path))` with `import std::io`. For a bootloader-style
+example with a separate `.vas` file see [fakeos.md](fakeos.md).
 
 ## 6. Thread safety
 

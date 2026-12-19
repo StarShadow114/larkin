@@ -306,7 +306,7 @@ class PackTests(_LmmTestCase):
         self.assertEqual(manifest["version"], "1.2.3")
         self.assertEqual(manifest["description"], "description of util")
         self.assertEqual(manifest["authors"], ["Tester"])
-        self.assertTrue(manifest["larkin"].startswith("0.2.4"))
+        self.assertTrue(manifest["larkin"].startswith("0.2.5"))
         self.assertEqual(
             manifest["dependencies"], {"base": "1.0.0", "extra": "*"}
         )
@@ -1956,7 +1956,7 @@ class CliTests(_LmmTestCase):
     def test_version_and_help(self) -> None:
         code, out, _err = _run_main(["--version"])
         self.assertEqual(code, 0)
-        self.assertTrue(out.strip().startswith("lmm 0.2.4"))
+        self.assertTrue(out.strip().startswith("lmm 0.2.5"))
         code, out, _err = _run_main(["-h"])
         self.assertEqual(code, 0)
         self.assertIn("usage", out.lower())

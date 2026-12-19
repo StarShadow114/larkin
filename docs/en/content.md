@@ -18,6 +18,7 @@ under `vas/`.
 | [What's new in v0.2.1](version/v0.2.1.md) | The `believe` block and the source-level debugger |
 | [What's new in v0.2.2](version/v0.2.2.md) | input, Python bridge, LKO/Nestle/FlowerLarkin, AST and stdlib expansion, Python network servers |
 | [What's new in v0.2.3](version/v0.2.3.md) | Word operators, do/until loops, guard, defer, `is`/`as?`, destructuring, tuple fields, early-exit `finally` |
+| [What's new in v0.2.5](version/v0.2.5.md) | Cross-module LSP navigation, workspace symbols, import completion, dependency scanning, the `.lkc`/`.config.lks` config DSL, 0.2.4 editor wrap-up, `std::yml` and a large `std::network` extension (Snapshot 1) |
 | [What's new in v0.2.4](version/v0.2.4.md) | LSP project awareness and cross-file diagnostics (Snapshot 1); packages, `lmm` and cross-module classes (Snapshot 2); static class calls, `team`, `together`/`share`, VirtualASM (`vas`) and E2021–E2024 (PreRelease 1); version bump and complete LazyVim comment highlighting (PreRelease 2) |
 
 ## 2. Learn the language
@@ -35,13 +36,14 @@ under `vas/`.
 | Page | What it covers |
 |---|---|
 | [Diagnostics](diagnostics.md) | Diagnostic format, colours, explanations, related locations, runtime stack traces |
-| [Diagnostic code reference](error-codes.md) | All 143 error, warning and runtime codes, with triggers and fixes |
+| [Diagnostic code reference](error-codes.md) | All 149 error, warning and runtime codes, with triggers and fixes |
 | [Standard library](stdlib.md) | API reference for `std::io`, os, sys, json, base64, ast, network, crawler, py, time, random, path, hash, isyu and thread |
 | [VirtualASM (`vas`)](vas/index.md) | Embedded virtual assembly and FakeOS: purpose, install, [instructions](vas/instructions.md), [API](vas/api.md), [interrupts](vas/interrupts.md), [errors](vas/errors.md), [FakeOS](vas/fakeos.md) and [primer](vas/primer.md) |
 | [Incremental builds](incremental-build.md) | Cache keys, manifests, locks, hit/miss reporting and corruption recovery |
 
 ## 4. Phase 2 quick links
 
+* v0.2.5 changes → [v0.2.5.md](version/v0.2.5.md)
 * v0.2.4 changes → [v0.2.4.md](version/v0.2.4.md)
 * Package manager guide → [lmm.md](lmm.md)
 * VirtualASM guide → [vas/index.md](vas/index.md)

@@ -675,6 +675,7 @@ except VasError as err:
 | `vas::resume()` | 从当前位置继续跑到 `HALT` |
 | `vas::run(program)` | 加载并跑到 `HALT` |
 | `vas::exec(source)` | 汇编 + 加载 + 跑到 `HALT` |
+| `vas::runvasfile(path)` | 读取 `.vas` 文件 + 汇编 + 加载 + 跑到 `HALT` |
 | `vas::reg_read(i)` / `vas::mem_read(addr)` | 读状态 |
 | `vas::get_pc()` / `vas::get_sp()` / `vas::is_privileged()` | 看 PC、SP、特权位 |
 | `result.halted` / `.pc` / `.steps` / `.privileged` / `.interrupts_enabled` | `StepResult` 快照 |
@@ -835,7 +836,7 @@ halted=true steps=17
 
 ### 11.4 拆成文件（真实项目）
 
-真实项目里可以把引导程序单独放 `boot.vas`，在 Larkin 里用 `std::io::read_file("boot.vas")` 读入（需要 `std` 标准库），再 `vas::exec(boot)`。内核可以单独放 `kernel.lk`，由 `larkin` 编译后通过 Python `larkin.vas.VM.export("kernel_main", ...)` 注册（仓库的 `demo/run.py` 就是这种形式）。两种方式（Larkin 宿主 / Python 宿主）内核写法完全一样：导出一个 `kernel_main`，通过 `vas::reg_read` / `vas::mem_read` 读引导程序留下的参数与状态，用 `println` 输出，最后 `vas::halt()` 或正常返回。
+真实项目里可以把引导程序单独放 `boot.vas`，在 Larkin 里用 `std::io::read_file("boot.vas")` 读入（需要 `std` 标准库），再 `vas::exec(boot)`；更省事的写法是 `vas::runvasfile("boot.vas")`，它内部就是 `vas::exec(io::read_file(path))`，名称是 "run vas file" 的连写缩写。内核可以单独放 `kernel.lk`，由 `larkin` 编译后通过 Python `larkin.vas.VM.export("kernel_main", ...)` 注册（仓库的 `demo/run.py` 就是这种形式）。两种方式（Larkin 宿主 / Python 宿主）内核写法完全一样：导出一个 `kernel_main`，通过 `vas::reg_read` / `vas::mem_read` 读引导程序留下的参数与状态，用 `println` 输出，最后 `vas::halt()` 或正常返回。
 
 ---
 

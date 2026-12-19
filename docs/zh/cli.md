@@ -14,6 +14,7 @@ commands:
   check [PATH] [--verbose]
   fmt   [PATH] [--check] [--write]
   test  [PATH]
+  task  [NAME] [--list] [ARGS...]
   new   NAME
   dump-tokens FILE
   dump-ast    FILE
@@ -38,10 +39,10 @@ commands:
 | 选项 | 取值 | 含义 |
 |---|---|---|
 | `--lang` | `en`、`zh` | 诊断语言。覆盖 `project.yml`、`LARKIN_LANG` 与区域设置。 |
-| `--color` | `auto`、`always`、`never` | 诊断的 ANSI 颜色策略。`auto` 为默认，仅在 TTY 上着色。 |
+| `--color` | `auto`、`always`、`never` | 诊断信息与 `debug` 界面的 ANSI 上色策略，默认 `auto`，仅在 TTY 下上色；`NO_COLOR` 与 `TERM=dumb` 会禁用。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.4-PreRelease2`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot1`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -289,3 +290,47 @@ LazyVim/Neovim 扩展等编辑器使用。它扫描项目目录与内置标准�
 `.larkin-venv` 中已安装的声明包，并在打开/保存时按文件发布 `E…`/`W…` 诊断；它是常驻
 服务，在 stdin 关闭时退出。见 [v0.2.4.md](version/v0.2.4.md) 与
 [editors/lazyvim/README.md](../../editors/lazyvim/README.md)。
+
+## 16. `larkin task` 与调试器上色
+
+`larkin task <name>` 执行最近的 `project.yml`（从当前目录向上查找）中 `task:` 块定义的命名
+命令。命令是 shell 字符串，以项目根目录为工作目录执行，因此命令内的相对路径都相对项目解析：
+
+```yaml
+task:
+  hello: ./bin/larkin run examples/hello/src/main.lk
+  check:
+    command: ./bin/larkin check .
+    description: 类型检查整个项目
+```
+
+* `larkin task` 或 `larkin task --list` 列出可用任务（带可选的 `description`）并以 `0` 退出。
+* `larkin task hello` 运行该任务；额外参数会被 shell 转义后追加到命令末尾，因此
+  `larkin task check -- --verbose` 可用。
+* 任务的退出状态就是 `larkin task` 的退出状态。未知任务名、找不到 `project.yml` 或配置错误
+  会在标准错误上报告，并以 `1` 退出。
+* 任务是配置而不是语言语法：不参与编译与缓存，也不影响 `build`/`run`/`check`。校验规则见
+  [project-config.md](project-config.md) 第 9 节。
+
+`debug` 子命令现在遵循与诊断相同的 `--color` 策略。使用 `--color always`（或 TTY 下的
+`auto`）时，调试器会为启动横幅、停顿标题、当前源码行、`(larkin)` 提示符、断点消息、
+`list` 的当前行标记以及 `disassemble` 中的 `=>` 指令上色。`--color never`、`NO_COLOR`、
+`TERM=dumb` 与管道（非 TTY）下的 `auto` 保持纯文本，因此
+`printf 'quit\n' | larkin debug app.lk` 这类脚本化会话的输出完全不变。
+
+## 17. `larkin config`
+
+查看、校验或转换生效的项目配置。支持 `project.yml` 与 0.2.5 配置 DSL
+（`.lkc`、`.lkconfig`、`.config.lks`）：
+
+```sh
+larkin config                  # 以 YAML 打印生效配置
+larkin config --check          # 只校验
+larkin config --json           # 输出 JSON
+larkin config --emit out.yml   # 同时写出 project.yml 风格的 YAML
+larkin config path/to/project  # 指定其他项目根
+```
+
+`--check` 输出 `config ok: <name> (<config file>)`，`--emit` 在 stderr 报告写出文件。
+配置诊断使用常规渲染器；DSL 语法错误为 E0603。见
+[project-config.md](project-config.md#14-larkin-配置-dsllkc--configlks)。

@@ -1,8 +1,8 @@
 " Simple keyword completion for Larkin (fallback when no LSP client is active).
 "
 " Used by ftplugin/larkin.vim via `setlocal omnifunc=larkin#omni#complete`.
-" Collects keywords (v0.2.3: and/or/not/do/until/guard/defer/is included; v0.2.4
-" pre-release: team/together/share included; `repeat` is not a keyword), type
+" Collects keywords (v0.2.3: and/or/not/do/until/guard/defer/is included; v0.2.4:
+" team/together/share/move included; `repeat` is not a keyword), type
 " names, builtins and every identifier already
 " present in the buffer, then filters by the text before the cursor.
 
@@ -10,7 +10,7 @@ let s:keywords = [
       \ 'and', 'as', 'believe', 'break', 'class', 'continue', 'defer', 'do',
       \ 'else', 'enum', 'except', 'export', 'false', 'finally', 'fn', 'for',
       \ 'from', 'guard', 'if', 'impl', 'import', 'in', 'is', 'lazy', 'let',
-      \ 'loop', 'match', 'mut', 'newtype', 'nil', 'not', 'or', 'raise',
+      \ 'loop', 'match', 'move', 'mut', 'newtype', 'nil', 'not', 'or', 'raise',
       \ 'return', 'share', 'struct', 'super', 'team', 'together', 'trait',
       \ 'true', 'try', 'type', 'until', 'while', 'with',
       \ ]
@@ -31,6 +31,7 @@ let s:modules = [
       \ 'std::io', 'std::os', 'std::sys', 'std::json', 'std::base64',
       \ 'std::ast', 'std::network', 'std::crawler', 'std::py', 'std::time',
       \ 'std::random', 'std::path', 'std::hash', 'std::isyu', 'std::thread',
+      \ 'std::yml',
       \ ]
 
 function! s:collect_words() abort

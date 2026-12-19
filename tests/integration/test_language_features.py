@@ -556,5 +556,43 @@ class LanguageFeatureTests(unittest.TestCase):
         )
 
 
+    # -- 0.2.4 anonymous functions and generic function values --------
+    def test_lambda_closure_end_to_end(self) -> None:
+        self._run(
+            "fn make_adder(n: Int) -> fn(Int) -> Int {\n"
+            "    let inner = fn(x: Int) -> Int { x + n }\n"
+            "    inner\n"
+            "}\n"
+            "\n"
+            "fn main() -> Void {\n"
+            "    let add = make_adder(10)\n"
+            "    println(str(add(5)))\n"
+            "    let scale = 3\n"
+            "    let nested = fn(y: Int) -> Int {\n"
+            "        let g = fn(z: Int) -> Int { z * scale }\n"
+            "        g(y) + 1\n"
+            "    }\n"
+            "    println(str(nested(4)))\n"
+            "}\n",
+            expected="15\n13\n",
+            name="lambda",
+        )
+
+    def test_generic_function_value_end_to_end(self) -> None:
+        self._run(
+            "fn id[T](x: T) -> T { x }\n"
+            "\n"
+            "fn main() -> Void {\n"
+            "    let f = id::<Int>\n"
+            "    println(str(f(42)))\n"
+            "    let g = id::<Str>\n"
+            "    println(g(\"ok\"))\n"
+            "    println(str(id::<Int>(9)))\n"
+            "}\n",
+            expected="42\nok\n9\n",
+            name="generic_value",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

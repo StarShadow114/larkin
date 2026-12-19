@@ -1,0 +1,6 @@
+// E4001: mutable borrow conflicts with an active borrow.
+fn main() -> Void {
+    mut x = 1
+    let _a = &x
+    let _b = &mut x
+}

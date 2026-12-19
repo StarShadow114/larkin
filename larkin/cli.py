@@ -13,7 +13,9 @@ import argparse
 import faulthandler
 import os
 import platform
+import shlex
 import signal
+import subprocess
 import sys
 import time
 import traceback
@@ -112,6 +114,29 @@ def build_parser() -> argparse.ArgumentParser:
         "path", nargs="?",
         help="project root, .lk test file or directory (default: project test dir)",
     )
+
+    config = subparsers.add_parser(
+        "config", parents=[common],
+        help="inspect or convert a Larkin config (.lkc / .config.lks / project.yml)",
+    )
+    config.add_argument("path", nargs="?", default=".",
+                        help="project root or config file")
+    config.add_argument("--check", action="store_true",
+                        help="validate only; print no config text")
+    config.add_argument("--json", action="store_true",
+                        help="print the effective config as JSON")
+    config.add_argument("--emit", metavar="FILE",
+                        help="write the effective config as project.yml-style YAML")
+
+    task = subparsers.add_parser(
+        "task", parents=[common],
+        help="run a named task declared in the project.yml task block"
+    )
+    task.add_argument("name", nargs="?", help="task name (omit to list tasks)")
+    task.add_argument("--list", action="store_true",
+                      help="list available tasks instead of running one")
+    task.add_argument("args", nargs=argparse.REMAINDER,
+                      help="extra arguments appended to the task command")
 
     new = subparsers.add_parser("new", help="create a new Larkin project")
     new.add_argument("name", help="project directory name")
@@ -426,7 +451,8 @@ def _cmd_debug(args: argparse.Namespace) -> int:
     if program_args and program_args[0] == "--":
         program_args = program_args[1:]
     try:
-        return Debugger(result.bundle, program_args).run()
+        return Debugger(result.bundle, program_args,
+                        color=_arg(args, "color", ColorMode.AUTO)).run()
     except DebuggerQuit:
         return 0
     except LarkinThrown as error:
@@ -488,7 +514,8 @@ def _debug_lko(target: Path, args: argparse.Namespace) -> int:
         return 1
     i18n = _make_i18n(_arg(args, "lang"))
     try:
-        return Debugger(bundle, _program_args(args)).run()
+        return Debugger(bundle, _program_args(args),
+                        color=_arg(args, "color", ColorMode.AUTO)).run()
     except DebuggerQuit:
         return 0
     except LarkinThrown as error:
@@ -799,6 +826,91 @@ def _cmd_fmt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_task(args: argparse.Namespace) -> int:
+    """Run (or list) a named command from the ``task:`` section of the config."""
+    from . import project
+
+    bag = DiagnosticBag()
+    root = project.find_project(Path.cwd())
+    if root is None:
+        print("error: no project config found in this directory or its parents",
+              file=sys.stderr)
+        return 1
+    config = project.load_project(root, bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang"), config),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    name = _arg(args, "name")
+    tasks = config.tasks
+    if _arg(args, "list") or not name:
+        if not tasks:
+            print("no tasks declared in the project config")
+            return 0
+        print("Available tasks:")
+        for task_name in sorted(tasks):
+            description = tasks[task_name].description
+            suffix = f"  # {description}" if description else ""
+            print(f"  {task_name}{suffix}")
+        return 0
+    task = tasks.get(name)
+    if task is None:
+        available = ", ".join(sorted(tasks)) if tasks else "none"
+        print(f"error: unknown task '{name}' (available: {available})",
+              file=sys.stderr)
+        return 1
+    extra = list(getattr(args, "args", []) or [])
+    if extra and extra[0] == "--":
+        extra = extra[1:]
+    command = task.command
+    if extra:
+        command += " " + " ".join(shlex.quote(part) for part in extra)
+    completed = subprocess.run(command, shell=True, cwd=str(config.root),
+                               check=False)
+    return int(completed.returncode)
+
+
+def _cmd_config(args: argparse.Namespace) -> int:
+    """Inspect, validate or convert the effective Larkin project config."""
+    import json
+
+    from . import config_dsl, project
+
+    target = Path(_arg(args, "path", ".")).expanduser()
+    try:
+        is_file = target.is_file()
+    except OSError:  # pragma: no cover - defensive
+        is_file = False
+    root = project.find_project(target.parent if is_file else target.resolve())
+    if root is None:
+        print("error: no project config found", file=sys.stderr)
+        return 1
+    bag = DiagnosticBag()
+    config = project.load_project(root, bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang"), config),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    if _arg(args, "check"):
+        name = config.config_path.name if config.config_path else "project.yml"
+        print(f"config ok: {config.name} ({name})")
+    else:
+        data = config.raw if isinstance(config.raw, dict) else {}
+        if _arg(args, "json"):
+            print(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+        else:
+            print(config_dsl.lkc_to_yaml(data), end="")
+    emit = _arg(args, "emit")
+    if emit:
+        out = Path(emit).expanduser()
+        data = config.raw if isinstance(config.raw, dict) else {}
+        out.write_text(config_dsl.lkc_to_yaml(data), encoding="utf-8")
+        print(f"wrote {out}", file=sys.stderr)
+    return 0
+
+
 def _cmd_new(args: argparse.Namespace) -> int:
     from . import project as project_mod
 
@@ -885,6 +997,8 @@ _COMMANDS = {
     "new": _cmd_new,
     "dump-tokens": _cmd_dump_tokens,
     "dump-ast": _cmd_dump_ast,
+    "task": _cmd_task,
+    "config": _cmd_config,
 }
 
 

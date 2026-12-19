@@ -119,6 +119,7 @@ export class StepResult {
 | `load` | `fn load(program: Program) -> Void` | 在当前线程的 VM 中重置并安装程序。 |
 | `run` | `fn run(program: Program) -> StepResult` | 加载并运行直到 `HALT`；故障抛出可捕获错误。 |
 | `exec` | `fn exec(source: Str) -> StepResult` | 一步完成汇编 `source` 并运行。 |
+| `runvasfile` | `fn runvasfile(path: Str) -> StepResult` | 读取 `path` 指向的 `.vas` 源码（`io::read_file`）后交给 `exec`；名称是 "run vas file" 的连写缩写。 |
 | `step` | `fn step() -> StepResult` | 执行一条指令或投递一个挂起中断。 |
 | `resume` | `fn resume() -> StepResult` | 继续运行直到 `HALT`。 |
 | `inject_interrupt` | `fn inject_interrupt(vector: Int) -> Void` | 排队外部中断（`0..255`；否则 **VASM207**；队列满 **VASM212**）。 |
@@ -141,8 +142,10 @@ export class StepResult {
 | `register_count` | `fn register_count() -> Int` | 当前寄存器数量。 |
 | `step_limit` | `fn step_limit() -> Int` | 当前步数上限。 |
 
-`vas::run`、`vas::step`、`vas::resume` 与 `vas::exec` 通过 `LarkinThrown` 抛出可捕获的
-Larkin 错误，因此 FakeOS 内核可以包裹它们：
+`vas::run`、`vas::step`、`vas::resume`、`vas::exec` 与 `vas::runvasfile` 通过
+`LarkinThrown` 抛出可捕获的 Larkin 错误，因此 FakeOS 内核可以包裹它们
+（`runvasfile` 的汇编错误行号来自 `.vas` 文件；路径缺失或不可读会在汇编前由
+`std::io` 抛出可捕获的运行时错误 `R0012`「File operation failed」）：
 
 ```larkin
 import vas

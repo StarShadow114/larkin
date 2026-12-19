@@ -1,0 +1,30 @@
+/// YAML subset values (0.2.5-Snapshot1).
+///
+/// Parsed values are opaque `Any` values queried with the helpers below; the
+/// parser is the same dependency-free subset used by `project.yml` and
+/// `messages/*.yml` (block/flow collections, block scalars, plain, single- and
+/// double-quoted scalars, comments). Anchors, aliases, tags, multiple
+/// documents and multi-line flow collections are not supported.
+import std::io
+
+export fn parse(text: Str) -> Any { return _yml_parse(text) }
+
+export fn parse_file(path: Str) -> Any { return parse(io::read_file(path)) }
+
+export fn stringify(value: Any) -> Str { return _yml_stringify(value) }
+
+export fn get(value: Any, key: Str) -> Any { return _yml_get(value, key) }
+
+export fn array_get(value: Any, index: Int) -> Any {
+    return _yml_array_get(value, index)
+}
+
+export fn array_len(value: Any) -> Int { return _yml_array_len(value) }
+
+export fn keys(value: Any) -> [Str] { return _yml_keys(value) }
+
+export fn kind_of(value: Any) -> Str { return _yml_type(value) }
+
+export fn as_str(value: Any) -> Str { return str(value) }
+
+export fn as_int(value: Any) -> Int { return int(value) }

@@ -34,7 +34,8 @@ print(vm.reg_read(2), vm.reg_read(3))   # 42 -42
 ```
 
 在 Larkin 中，使用 `vas::exec(source)` 或 `vas::run(vas::assemble(source))` 并读取
-`vas::reg_read(2)`；见 [api.md](api.md)。
+`vas::reg_read(2)`；汇编放在 `.vas` 文件中时改用 `vas::runvasfile(path)`。见
+[api.md](api.md)。
 
 ## 3. 标签、比较与循环
 

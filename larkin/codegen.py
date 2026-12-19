@@ -453,6 +453,40 @@ class _FunctionCompiler:
             raise CodegenError(f"no codegen for {type(node).__name__} at {node.span}")
         method(node)
 
+    # anonymous functions ---------------------------------------------
+    def _gen_LambdaExpr(self, node: ast.LambdaExpr) -> None:
+        """Lift a lambda into a synthetic function, then build a closure value.
+
+        The lifted function's leading parameters are the checker-recorded
+        captures, so ``MAKE_CLOSURE`` prepends exactly those values at call
+        time.  Captures are values (copied at closure creation), matching the
+        by-value ``let`` semantics of the enclosing VM.
+        """
+        captures = list(getattr(node, "captured", []) or [])
+        name = str(getattr(node, "name", ""))
+        if not name:
+            raise CodegenError(f"unlifted lambda at {node.span}")
+        params = [ast.Param(cap, None, node.span) for cap in captures]
+        params.extend(node.params)
+        synthetic = ast.FnDecl(
+            name=name,
+            type_params=[],
+            params=params,
+            ret=None,
+            body=node.body,
+            attrs=[],
+            doc=None,
+            exported=False,
+            span=node.span,
+        )
+        synthetic.ret_type = getattr(node, "ret_type", None)
+        lifted = _FunctionCompiler(self.owner, synthetic, name).compile()
+        self.owner.functions.append(lifted)
+        for cap in captures:
+            self.emit(bytecode.OP_LOAD_LOCAL, self.lookup(cap), span=node.span)
+        self.emit(bytecode.OP_MAKE_CLOSURE, name, len(captures),
+                  pops=len(captures), pushes=1, span=node.span)
+
     # literals ---------------------------------------------------------
     def _gen_IntLit(self, node: ast.IntLit) -> None:
         self.push_const(int(node.value), "int")
@@ -907,8 +941,12 @@ class _FunctionCompiler:
         )
 
     # operators --------------------------------------------------------
+    def _gen_MoveExpr(self, node: ast.MoveExpr) -> None:
+        # Ownership transfer is a static rule; values keep the VM's value semantics.
+        self.compile_expr(node.operand)
+
     def _gen_Unary(self, node: ast.Unary) -> None:
-        if node.op == "&":
+        if node.op in ("&", "&mut"):
             target = node.operand
             if isinstance(target, ast.Var):
                 if getattr(target, "binding_kind", "local") == "global":

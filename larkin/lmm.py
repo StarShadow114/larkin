@@ -148,10 +148,10 @@ def _tool_version() -> str:
 
         version = str(package_version)
     except Exception:  # pragma: no cover - defensive
-        version = "0.2.4"
+        version = "0.2.5"
     for separator in ("-", "+"):
         version = version.split(separator, 1)[0]
-    return version or "0.2.4"
+    return version or "0.2.5"
 
 
 def _user_agent() -> str:

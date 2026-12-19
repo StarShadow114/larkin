@@ -1,0 +1,6 @@
+// E4003: use of a binding while it is borrowed.
+fn main() -> Void {
+    mut x = 1
+    let _p = &mut x
+    println(str(x))
+}

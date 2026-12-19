@@ -20,6 +20,7 @@ Design notes
 
 from __future__ import annotations
 
+import dataclasses
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
@@ -211,6 +212,25 @@ _BUILTIN_NAMES = frozenset(
         "_net_settimeout",
         "_http_timeout",
         "_http_bytes",
+        "_yml_parse",
+        "_yml_stringify",
+        "_yml_get",
+        "_yml_array_get",
+        "_yml_array_len",
+        "_yml_keys",
+        "_yml_type",
+        "_net_resolve",
+        "_net_peer",
+        "_net_local",
+        "_net_available",
+        "_net_try_accept",
+        "_net_udp_listen",
+        "_net_udp_send",
+        "_net_udp_send_b64",
+        "_net_udp_recv",
+        "_net_udp_recv_b64",
+        "_url_encode",
+        "_url_decode",
         "_py_import",
         "_py_call",
         "_py_call_value",
@@ -351,6 +371,25 @@ _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "_net_settimeout": (2, 2),
     "_http_timeout": (5, 5),
     "_http_bytes": (5, 5),
+    "_yml_parse": (1, 1),
+    "_yml_stringify": (1, 1),
+    "_yml_get": (2, 2),
+    "_yml_array_get": (2, 2),
+    "_yml_array_len": (1, 1),
+    "_yml_keys": (1, 1),
+    "_yml_type": (1, 1),
+    "_net_resolve": (1, 1),
+    "_net_peer": (1, 1),
+    "_net_local": (1, 1),
+    "_net_available": (1, 1),
+    "_net_try_accept": (1, 1),
+    "_net_udp_listen": (2, 2),
+    "_net_udp_send": (4, 4),
+    "_net_udp_send_b64": (4, 4),
+    "_net_udp_recv": (2, 2),
+    "_net_udp_recv_b64": (2, 2),
+    "_url_encode": (1, 1),
+    "_url_decode": (1, 1),
     "_py_import": (1, 1),
     "_py_call": (3, 3),
     "_py_call_value": (2, 2),
@@ -452,6 +491,25 @@ _BUILTIN_RETS: dict[str, Type] = {
     "_net_settimeout": VOID,
     "_http_timeout": STR,
     "_http_bytes": STR,
+    "_yml_parse": ANY,
+    "_yml_stringify": STR,
+    "_yml_get": ANY,
+    "_yml_array_get": ANY,
+    "_yml_array_len": INT,
+    "_yml_keys": ArrayType(STR),
+    "_yml_type": STR,
+    "_net_resolve": ArrayType(STR),
+    "_net_peer": STR,
+    "_net_local": STR,
+    "_net_available": INT,
+    "_net_try_accept": INT,
+    "_net_udp_listen": INT,
+    "_net_udp_send": VOID,
+    "_net_udp_send_b64": VOID,
+    "_net_udp_recv": ArrayType(STR),
+    "_net_udp_recv_b64": ArrayType(STR),
+    "_url_encode": STR,
+    "_url_decode": STR,
 
     "input": STR,
     "_py_import": ANY,
@@ -587,6 +645,17 @@ class _FnContext:
 
 
 @dataclass
+class _Borrow:
+    """One active borrow of a local binding, scoped by checker scope depth."""
+
+    owner: str
+    owner_id: int
+    kind: str  # "shared" | "mut"
+    scope: int
+    span: Span
+
+
+@dataclass
 class _Import:
     """A name bound by an ``import`` declaration."""
 
@@ -691,6 +760,9 @@ class Checker:
         self.decl_sigs: dict[int, FnSig] = {}
         self.deprecated: dict[str, str | None] = {}
         self.used_functions: set[str] = set()
+        self._lambda_counter: int = 0
+        self.borrows: list[_Borrow] = []
+        self.moved: set[int] = set()
 
         # body-checking state
         self.scopes: list[dict[str, _Local]] = []
@@ -2319,6 +2391,8 @@ class Checker:
         self.defer_depth = 0
         self.local_log = []
         self.scopes = [{}]
+        self.borrows = []
+        self.moved = set()
         seen: set[str] = set()
         for param in decl.params:
             if param.name == "self":
@@ -2374,6 +2448,8 @@ class Checker:
         self.type_params = {}
         self.local_log = []
         self.scopes = []
+        self.borrows = []
+        self.moved = set()
 
     def _emit_local_warnings(self) -> None:
         for local in self.local_log:
@@ -2408,6 +2484,11 @@ class Checker:
     def _pop_scope(self) -> None:
         if self.scopes:
             self.scopes.pop()
+        # Borrows cannot outlive the scope in which they were created.
+        self.borrows = [
+            borrow for borrow in self.borrows
+            if borrow.scope <= len(self.scopes)
+        ]
 
     def _find_local(self, name: str) -> _Local | None:
         for scope in reversed(self.scopes):
@@ -2614,6 +2695,7 @@ class Checker:
                 return self._annotate(target, ErrorType())
             target.binding_kind = "local"
             local.mutated = True
+            self._borrow_use(local, target.name, target.span, write=True)
             if not local.mutable:
                 self.bag.add("E2005", target.span, name=target.name)
             return self._annotate(target, local.type)
@@ -2653,6 +2735,7 @@ class Checker:
             local = self._find_local(root.name)
             if local is not None:
                 local.mutated = True
+                self._borrow_use(local, root.name, expr.span, write=True)
                 if not local.mutable:
                     self.bag.add("E2005", expr.span, name=root.name)
                 return
@@ -2683,6 +2766,10 @@ class Checker:
             return self._annotate(node, self._nil_type(node, expected))
         if isinstance(node, ast.Var):
             return self._check_var(node)
+        if isinstance(node, ast.LambdaExpr):
+            return self._check_lambda(node, expected)
+        if isinstance(node, ast.MoveExpr):
+            return self._check_move(node)
         if isinstance(node, ast.Path):
             return self._check_path_value(node, expected)
         if isinstance(node, ast.ArrayLit):
@@ -2858,10 +2945,79 @@ class Checker:
                 )
         return self._annotate(node, ArrayType(element_type))
 
+    # -- ownership, borrowing and lifetimes ----------------------------
+    @staticmethod
+    def _borrow_root(expr: ast.Expr) -> ast.Var | None:
+        """Root variable of an addressable expression, if it is a local."""
+        root: ast.Expr = expr
+        while isinstance(root, (ast.FieldAccess, ast.Index)):
+            root = root.obj
+        return root if isinstance(root, ast.Var) else None
+
+    def _borrow_use(self, local: _Local, name: str, span: Span,
+                    *, write: bool = False) -> None:
+        """Check a read/write of a local against active borrows and moves."""
+        active = [
+            borrow for borrow in self.borrows
+            if borrow.owner_id == id(local)
+        ]
+        if any(b.kind == "mut" for b in active) or (write and active):
+            self.bag.add("E4003", span, name=name)
+            return
+        if id(local) in self.moved:
+            self.bag.add("E4006", span, name=name)
+
+    def _record_borrow(self, node: ast.Unary, kind: str) -> None:
+        """Register `&x` / `&mut x` and check borrow-conflict rules."""
+        root = self._borrow_root(node.operand)
+        if root is None:
+            return  # globals and non-local roots keep their existing behaviour
+        local = self._find_local(root.name)
+        if local is None:
+            return
+        active = [
+            borrow for borrow in self.borrows
+            if borrow.owner_id == id(local)
+        ]
+        if id(local) in self.moved:
+            self.bag.add("E4006", node.span, name=root.name)
+        if kind == "mut":
+            local.mutated = True  # a mutable borrow may write through the pointer
+            if not local.mutable:
+                self.bag.add("E4005", node.span, name=root.name)
+            if active:
+                self.bag.add("E4001", node.span, name=root.name)
+        elif any(borrow.kind == "mut" for borrow in active):
+            self.bag.add("E4002", node.span, name=root.name)
+        self.borrows.append(
+            _Borrow(
+                owner=root.name,
+                owner_id=id(local),
+                kind=kind,
+                scope=len(self.scopes),
+                span=node.span,
+            )
+        )
+        node.borrow_owner_id = id(local)
+        node.borrow_kind = kind
+
+    def _check_move(self, node: ast.MoveExpr) -> Type:
+        """`move x` transfers ownership of a local binding (static rule)."""
+        value_type = self._check_expr(node.operand)
+        root = self._borrow_root(node.operand)
+        if root is not None:
+            local = self._find_local(root.name)
+            if local is not None:
+                self._borrow_use(local, root.name, node.span, write=True)
+                self.moved.add(id(local))
+                node.moved_id = id(local)
+        return self._annotate(node, value_type)
+
     def _check_var(self, node: ast.Var) -> Type:
         local = self._find_local(node.name)
         if local is not None:
             local.used = True
+            self._borrow_use(local, node.name, node.span)
             node.binding_kind = "local"
             return self._annotate(node, local.type)
         if node.name in self.globals:
@@ -2880,10 +3036,7 @@ class Checker:
             node.binding_kind = "fn"
             node.fn_name = qualified
             if signature.type_params:
-                self.bag.add(
-                    "E3027", node.span, feature="generic function value"
-                )
-                return self._annotate(node, ErrorType())
+                return self._generic_fn_value(node, signature, qualified)
             self._warn_deprecated(qualified, node.span)
             return self._annotate(
                 node, FnType(tuple(signature.params), signature.ret)
@@ -2910,6 +3063,227 @@ class Checker:
         self.bag.add("E2001", node.span, name=node.name)
         return self._annotate(node, ErrorType())
 
+    def _generic_fn_value(self, node: ast.Expr, signature: FnSig,
+                          qualified: str) -> Type:
+        """An explicitly instantiated generic function used as a value.
+
+        ``id[Int]`` resolves to the monomorphised ``mod::id$Int`` function;
+        the linker clones the template on demand (``fn`` constants count as
+        call sites).  Without type arguments a generic function is still not a
+        first-class value (E3027).
+        """
+        explicit = getattr(node, "type_args", None)
+        if not explicit:
+            self.bag.add("E3027", node.span, feature="generic function value")
+            return self._annotate(node, ErrorType())
+        resolved = [
+            self._resolve_type(argument, self.type_params)
+            for argument in explicit
+        ]
+        type_params = tuple(signature.type_params)
+        if len(resolved) != len(type_params):
+            self.bag.add(
+                "E3016", node.span, n=len(type_params), found=len(resolved)
+            )
+            return self._annotate(node, ErrorType())
+        mapping = dict(zip(type_params, resolved))
+        _mono_args, mono_key = self._finalize_mono(
+            type_params, mapping, qualified, node
+        )
+        if mono_key is None:
+            return self._annotate(node, ErrorType())
+        node.binding_kind = "fn"
+        node.fn_name = mono_key
+        self._warn_deprecated(qualified, node.span)
+        return self._annotate(
+            node,
+            FnType(
+                tuple(substitute(parameter, mapping)
+                      for parameter in signature.params),
+                substitute(signature.ret, mapping),
+            ),
+        )
+
+    # -- anonymous functions -------------------------------------------
+    @staticmethod
+    def _pattern_bindings(pattern: ast.Node | None) -> list[str]:
+        """Names bound by a destructuring/match pattern."""
+        names: list[str] = []
+        def walk(node: ast.Node | None) -> None:
+            if node is None:
+                return
+            if isinstance(node, ast.BindingPat):
+                names.append(node.name)
+                return
+            if isinstance(node, ast.EnumPat):
+                for item in node.payload:
+                    walk(item)
+                return
+            if isinstance(node, ast.TuplePat):
+                for item in node.items:
+                    walk(item)
+                return
+            if isinstance(node, ast.StructPat):
+                for field in node.fields:
+                    walk(field.pattern)
+                return
+            if isinstance(node, ast.StructPatField):
+                walk(node.pattern)
+        walk(pattern)
+        return names
+
+    def _lambda_free_names(self, body: ast.Block,
+                           params: list[ast.Param]) -> list[str]:
+        """Ordered outer locals referenced by a lambda body (capture list)."""
+        out: list[str] = []
+        seen: set[str] = set()
+
+        def record(name: str, scopes: list[set[str]]) -> None:
+            if any(name in scope for scope in scopes) or name in seen:
+                return
+            if self._find_local(name) is None:
+                return
+            seen.add(name)
+            out.append(name)
+
+        def scan(node: Any, scopes: list[set[str]]) -> None:
+            if isinstance(node, ast.Var):
+                record(node.name, scopes)
+                return
+            if isinstance(node, ast.LambdaExpr):
+                # A nested lambda's free names become captures of this one.
+                scan(node.body, scopes + [{p.name for p in node.params}])
+                return
+            if isinstance(node, ast.Block):
+                inner = scopes + [set()]
+                for item in node.items:
+                    if isinstance(item, ast.LetStmt):
+                        if item.init is not None:
+                            scan(item.init, inner)
+                        inner[-1].add(item.name)
+                    elif isinstance(item, ast.DestructureStmt):
+                        if item.init is not None:
+                            scan(item.init, inner)
+                        for name in self._pattern_bindings(item.pattern):
+                            inner[-1].add(name)
+                    else:
+                        scan(item, inner)
+                return
+            if isinstance(node, ast.ForExpr):
+                scan(node.iterable, scopes)
+                bound = {node.name} | set(self._pattern_bindings(node.pattern))
+                scan(node.body, scopes + [bound])
+                return
+            if isinstance(node, ast.MatchArm):
+                inner = scopes + [set(self._pattern_bindings(node.pattern))]
+                if node.guard is not None:
+                    scan(node.guard, inner)
+                scan(node.body, inner)
+                return
+            if isinstance(node, ast.Node):
+                for field in dataclasses.fields(node):
+                    if field.name == "span":
+                        continue
+                    scan(getattr(node, field.name), scopes)
+                return
+            if isinstance(node, (list, tuple)):
+                for item in node:
+                    scan(item, scopes)
+
+        scan(body, [{param.name for param in params}])
+        return out
+
+    def _check_lambda(self, node: ast.LambdaExpr,
+                      expected: Type | None = None) -> Type:
+        """Check an anonymous ``fn(...) { ... }`` and lift it to a function.
+
+        The checker records the synthetic function name and the ordered capture
+        list on the node; codegen emits a matching ``MAKE_CLOSURE`` and a
+        lifted function whose parameters are captures followed by the declared
+        ones.
+        """
+        param_types: list[Type] = [
+            self._resolve_type(param.type, self.type_params)
+            if param.type is not None else ErrorType()
+            for param in node.params
+        ]
+        ret: Type | None = (
+            self._resolve_type(node.ret, self.type_params)
+            if node.ret is not None else None
+        )
+        if isinstance(expected, FnType):
+            if ret is None:
+                ret = expected.ret
+            for index, param in enumerate(node.params):
+                if param.type is None and index < len(expected.params):
+                    param_types[index] = expected.params[index]
+        ret = ret or VOID
+        fn_type = FnType(tuple(param_types), ret)
+        captured = self._lambda_free_names(node.body, node.params)
+        capture_types = [
+            (name, self._find_local(name)) for name in captured
+        ]
+        # Capturing reads each outer binding by value when the closure is built,
+        # so it must obey the same borrow/move rules as any other use.
+        for name, outer in capture_types:
+            if outer is not None:
+                outer.used = True
+                self._borrow_use(outer, name, node.span)
+        self._lambda_counter += 1
+        name = f"{self.module_path}::__lambda{self._lambda_counter}"
+        node.name = name
+        node.captured = captured
+        node.param_types = tuple(param_types)
+        node.ret_type = ret
+        node.fn_type = fn_type
+
+        saved = (
+            self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
+            self.defer_depth, self.local_log, self.team_context,
+            self.borrows, self.moved,
+        )
+        self.borrows = []
+        self.moved = set()
+        self.fn_ctx = _FnContext(ret=ret, receiver=None, is_method=False)
+        self.team_context = None
+        self.type_params = dict(self.type_params)
+        self.loop_depth = 0
+        self.defer_depth = 0
+        self.local_log = []
+        self.scopes = [{}]
+        for cap_name, outer in capture_types:
+            cap_type = outer.type if outer is not None else ErrorType()
+            self._declare_local(cap_name, cap_type, node.span, "param",
+                                mutable=False, warn_shadow=False)
+        seen: set[str] = set()
+        for index, param in enumerate(node.params):
+            if param.name in seen:
+                continue
+            seen.add(param.name)
+            self._declare_local(param.name, param_types[index], param.span,
+                                "param", mutable=False, warn_shadow=False)
+        try:
+            body_type, diverged = self._check_block(node.body, expected=ret)
+            if not diverged:
+                if ret == VOID:
+                    if not isinstance(body_type, ErrorType) and body_type != VOID:
+                        self.bag.add("E3015", node.body.span,
+                                     expected="Void", found=type_to_str(body_type))
+                elif not isinstance(body_type, ErrorType):
+                    if body_type == VOID:
+                        self.bag.add("E3026", node.body.span,
+                                     expected=type_to_str(ret))
+                    elif not self._is_assignable(ret, body_type):
+                        self.bag.add("E3015", node.body.span,
+                                     expected=type_to_str(ret),
+                                     found=type_to_str(body_type))
+            self._emit_local_warnings()
+        finally:
+            (self.fn_ctx, self.scopes, self.type_params, self.loop_depth,
+             self.defer_depth, self.local_log, self.team_context,
+             self.borrows, self.moved) = saved
+        return self._annotate(node, fn_type)
+
     def _check_path_value(
         self, node: ast.Path, expected: Type | None = None
     ) -> Type:
@@ -2921,10 +3295,7 @@ class Checker:
             node.binding_kind = "fn"
             node.fn_name = qualified
             if signature.type_params:
-                self.bag.add(
-                    "E3027", node.span, feature="generic function value"
-                )
-                return self._annotate(node, ErrorType())
+                return self._generic_fn_value(node, signature, qualified)
             self._warn_deprecated(qualified, node.span)
             return self._annotate(
                 node, FnType(tuple(signature.params), signature.ret)
@@ -4280,11 +4651,13 @@ class Checker:
         body_type, _ = self._check_block(node.body, expected=expected)
         return self._annotate(node, body_type)
 
-    def _check_addressable(self, target: ast.Expr) -> Type:
+    def _check_addressable(self, target: ast.Expr, *, check_uses: bool = True) -> Type:
         if isinstance(target, ast.Var):
             local = self._find_local(target.name)
             if local is not None:
                 local.used = True
+                if check_uses:
+                    self._borrow_use(local, target.name, target.span)
                 target.binding_kind = "local"
                 return self._annotate(target, local.type)
             global_decl = self.globals.get(target.name)
@@ -4306,10 +4679,13 @@ class Checker:
     # -- operators ------------------------------------------------------
     def _check_unary(self, node: ast.Unary) -> Type:
         op = node.op
-        if op == "&":
-            operand = self._check_addressable(node.operand)
+        if op in ("&", "&mut"):
+            # `_record_borrow` performs the full conflict/move check; suppress
+            # the generic use-check on the operand to avoid duplicate errors.
+            operand = self._check_addressable(node.operand, check_uses=False)
             if isinstance(operand, ErrorType):
                 return self._annotate(node, ErrorType())
+            self._record_borrow(node, "mut" if op == "&mut" else "shared")
             return self._annotate(node, PtrType(operand))
         if op == "*":
             operand = self._check_expr(node.operand)
@@ -5243,6 +5619,8 @@ class Checker:
             return self._annotate(node, VOID)
         expected = context.ret if context.ret != VOID else None
         value_type = self._check_expr(node.value, expected=expected)
+        if getattr(node.value, "borrow_owner_id", None) is not None:
+            self.bag.add("E4004", node.value.span)
         if context.ret == VOID:
             if not isinstance(value_type, ErrorType):
                 self.bag.add(

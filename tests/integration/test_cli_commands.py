@@ -35,7 +35,7 @@ class CommandBasicsTests(unittest.TestCase):
     def test_version(self) -> None:
         result = run_cli("--version")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("larkin 0.2.4-PreRelease2", result.stdout)
+        self.assertIn("larkin 0.2.5-Snapshot1", result.stdout)
 
     def test_help(self) -> None:
         result = run_cli("--help")
@@ -466,6 +466,62 @@ class RuntimeErrorTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout, "before\n")
         self.assertIn("R0006", result.stderr)
+
+
+class TaskCommandTests(unittest.TestCase):
+    """``larkin task`` reads the ``task:`` block of project.yml."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "demo"
+        config = make_project_yml(
+            extra=(
+                "task:\n"
+                "  hello: echo hello-from-task\n"
+                "  described:\n"
+                "    command: echo described-task\n"
+                "    description: a described task\n"
+                "  fail: exit 7\n"
+            )
+        )
+        write_project(self.root, HELLO_PROGRAM, project_yml_text=config)
+
+    def _task(self, *args: str):
+        return run_cli("task", *args, cwd=self.root)
+
+    def test_list_tasks(self) -> None:
+        result = self._task("--list")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Available tasks:", result.stdout)
+        self.assertIn("hello", result.stdout)
+        self.assertIn("described  # a described task", result.stdout)
+
+    def test_run_string_task(self) -> None:
+        result = self._task("hello")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "hello-from-task")
+
+    def test_run_mapping_task_and_extra_arguments(self) -> None:
+        result = self._task("described", "extra")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "described-task extra")
+
+    def test_exit_status_is_propagated(self) -> None:
+        result = self._task("fail")
+        self.assertEqual(result.returncode, 7)
+
+    def test_unknown_task(self) -> None:
+        result = self._task("missing")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown task 'missing'", result.stderr)
+
+    def test_no_project_yml(self) -> None:
+        empty = Path(self._tmp.name) / "empty"
+        empty.mkdir()
+        result = run_cli("task", "hello", cwd=empty)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no project config found", result.stderr)
 
 
 if __name__ == "__main__":

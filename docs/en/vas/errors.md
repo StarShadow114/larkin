@@ -15,8 +15,8 @@ runtime errors use `VASM2xx`.
   prefix); `str(err)` is `line N: <detail>`. Assembly errors are raised by
   `assemble`; runtime errors by `run`, `resume`, `step` and the failing
   primitive.
-* **Larkin.** `vas::run`, `vas::step`, `vas::resume`, `vas::exec`, `assemble`
-  and the primitives raise catchable errors of the form
+* **Larkin.** `vas::run`, `vas::step`, `vas::resume`, `vas::exec`,
+  `vas::runvasfile`, `assemble` and the primitives raise catchable errors of the form
   `CustomError(E, "VASMxxx", "line N: ...")`, so `try`/`except` works; the bound
   `err.code` is the `VASMxxx` string and `err.message` is the full
   `line N: ...` text:
@@ -35,7 +35,7 @@ fn main() -> Void {
 ```
 
 * `VASM` codes are VirtualASM library codes, not compiler message-table codes.
-  The compiler diagnostic catalog (143 `E`/`W`/`R` codes) is documented in
+  The compiler diagnostic catalog (149 `E`/`W`/`R` codes) is documented in
   [../error-codes.md](../error-codes.md); `VASM*` codes are never emitted by
   the parser, checker or bytecode VM.
 

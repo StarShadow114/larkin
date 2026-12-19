@@ -1363,9 +1363,13 @@ class Parser:
     def _parse_unary(self) -> ast.Expr:
         if self.kind in ("-", "!", "~", "&", "*", "not"):
             op_token = self.advance()
+            op = op_token.kind
+            if op == "&" and self.at("mut"):
+                self.advance()  # `&mut x` — a mutable borrow
+                op = "&mut"
             operand = self._parse_unary()
             return ast.Unary(
-                op_token.kind,
+                op,
                 operand,
                 merge_spans(op_token.span, operand.span) or op_token.span,
             )
@@ -1398,7 +1402,7 @@ class Parser:
                 # them onto the call node.
                 type_args = (
                     getattr(expr, "type_args", None)
-                    if isinstance(expr, (ast.Path, ast.FieldAccess))
+                    if isinstance(expr, (ast.Var, ast.Path, ast.FieldAccess))
                     else None
                 )
                 expr = ast.Call(
@@ -1453,6 +1457,26 @@ class Parser:
             else:
                 break
         return expr
+
+    def _parse_lambda(self) -> ast.LambdaExpr:
+        """``fn(params) -> Ret { body }`` in expression position."""
+        start = self.current.span
+        self.advance()  # fn
+        params = self._parse_params()
+        self._skip_newline_before("->", "{")
+        ret: ast.TypeExpr | None = None
+        if self.at("->"):
+            self.advance()
+            self._skip_newlines()
+            ret = self._parse_type()
+            self._skip_newline_before("{")
+        if not self.at("{"):
+            self._error("E1011", self.current.span)
+            body = ast.Block([], self.current.span)
+        else:
+            body = self._parse_block()
+        span = merge_spans(start, self._prev_span()) or start
+        return ast.LambdaExpr(params, ret, body, span)
 
     def _parse_call_args(self) -> list[ast.Expr]:
         self.advance()  # (
@@ -1560,6 +1584,15 @@ class Parser:
             return ast.SuperExpr(token.span)
         if token.kind == "return":
             return self._parse_return()
+        if token.kind == "move":
+            move_token = self.advance()
+            operand = self._parse_unary()
+            return ast.MoveExpr(
+                operand,
+                merge_spans(move_token.span, operand.span) or move_token.span,
+            )
+        if token.kind == "fn":
+            return self._parse_lambda()
         if token.kind == "break":
             self.advance()
             return ast.BreakExpr(token.span)
@@ -1634,10 +1667,25 @@ class Parser:
             items, merge_spans(open_token.span, close.span) or open_token.span
         )
 
+    def _parse_turbofish_args(self) -> list[ast.TypeExpr]:
+        """Parse ``T, U`` after ``::<`` until the next non-type token."""
+        args: list[ast.TypeExpr] = []
+        while True:
+            args.append(self._parse_type())
+            if self.at(","):
+                self.advance()
+                self._skip_newlines()
+                continue
+            break
+        return args
+
     def _parse_ident_primary(self) -> ast.Expr:
         token = self.advance()
         segments = [token.text]
         while self.at("::"):
+            if (self.index + 1 < len(self.tokens)
+                    and self.tokens[self.index + 1].kind == "<"):
+                break  # `::<...>` turbofish, handled below
             self.advance()
             next_token = self.current
             # `export` is allowed after `::` (e.g. `vas::export(...)`), see
@@ -1655,6 +1703,16 @@ class Parser:
             base = ast.Path(
                 segments, merge_spans(token.span, self._prev_span()) or token.span
             )
+        if self.at("::") and self.tokens[self.index + 1].kind == "<":
+            # Explicit type arguments for a generic function value: `id::<Int>`.
+            # Unambiguous with index expressions (unlike a standalone `[T]`).
+            self.advance()  # ::
+            self.advance()  # <
+            self._skip_newlines()
+            base.type_args = self._parse_turbofish_args()
+            self._skip_newlines()
+            self._expect(">", expected="`>`")
+            return base
         if self.at("["):
             spec = self._try_generic_type_args()
             if spec is not None:

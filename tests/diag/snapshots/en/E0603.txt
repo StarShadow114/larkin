@@ -7,7 +7,8 @@ error[E0603]: Invalid value for config path `compiler.target`
   = explanation:
     The field's type is correct but the value is outside the allowed set or
     range. Examples are an unknown target, an unsupported language, or a
-    non-positive lock timeout.
+    non-positive lock timeout. Syntax errors in the Larkin config DSL
+    (`.lkc` / `.config.lks`) are reported with this code too.
   = help:
     Use one of the documented values:
       compiler:

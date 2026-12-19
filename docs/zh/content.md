@@ -16,6 +16,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [v0.2.1 新特性](version/v0.2.1.md) | `believe` 块与源码级调试器 |
 | [v0.2.2 新特性](version/v0.2.2.md) | input、Python 桥接、LKO/Nestle/FlowerLarkin、AST 与标准库扩展、Python 网络服务器 |
 | [v0.2.3 新特性](version/v0.2.3.md) | 单词运算符、do/until 循环、guard、defer、`is`/`as?`、解构、元组字段、提前退出的 `finally` |
+| [v0.2.5 新特性](version/v0.2.5.md) | 跨模块 LSP 导航、工作区符号、导入补全、依赖扫描、`.lkc`/`.config.lks` 配置 DSL、0.2.4 编辑器收尾、`std::yml` 与 `std::network` 大幅扩展（Snapshot 1） |
 | [v0.2.4 新特性](version/v0.2.4.md) | LSP 项目感知与跨文件诊断（Snapshot 1）；包、`lmm` 与跨模块的类（Snapshot 2）；静态类调用、`team`、`together`/`share`、VirtualASM（`vas`）与 E2021–E2024（PreRelease 1）；版本号提升与 LazyVim 注释高亮修复（PreRelease 2） |
 
 ## 2. 学习语言
@@ -33,13 +34,14 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | 页面 | 内容 |
 |---|---|
 | [诊断](diagnostics.md) | 诊断格式、颜色、解释、相关位置、运行期堆栈 |
-| [错误码参考](error-codes.md) | 全部 143 个错误、警告与运行期码，含触发示例与修复方式 |
+| [错误码参考](error-codes.md) | 全部 149 个错误、警告与运行期码，含触发示例与修复方式 |
 | [标准库](stdlib.md) | `std::io`、os、sys、json、base64、ast、network、crawler、py、time、random、path、hash、isyu 与 thread 的 API 参考 |
 | [VirtualASM（`vas`）](vas/index.md) | 嵌入式虚拟汇编与 FakeOS：用途、安装、[指令集](vas/instructions.md)、[API](vas/api.md)、[中断](vas/interrupts.md)、[错误](vas/errors.md)、[FakeOS](vas/fakeos.md) 与[入门](vas/primer.md) |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
 
 ## 4. 第二阶段快捷入口
 
+* v0.2.5 变更 → [v0.2.5.md](version/v0.2.5.md)
 * v0.2.4 变更 → [v0.2.4.md](version/v0.2.4.md)
 * 包管理器指南 → [lmm.md](lmm.md)
 * VirtualASM 指南 → [vas/index.md](vas/index.md)

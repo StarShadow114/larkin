@@ -345,6 +345,8 @@ closing `]` is followed by `(` → generic application for the method call.
 
 ## 4. Rules of thumb
 
+* To use a generic function as a **value**, write `f::<Int>` (turbofish); a standalone `f[Int]` stays an index expression, because `[` commits to generic application only when followed by `(`, `{` or `::` (section 24 of [language-reference.md](language-reference.md)).
+
 * If you want an **array literal**, put `[` where a value is expected.
 * If you want an **index or slice**, write it directly after the value. If the
   bracket is followed by `(`, `{` or `::`, parenthesise the index expression or

@@ -138,6 +138,9 @@ fn main() -> Void {
 
 ## 6. Running and extending the demo
 
+* A pure-Larkin host can boot straight from a file with
+  `vas::runvasfile("boot.vas")` instead of pasting the source into
+  `vas::exec` (register `kernel_main` with `vas::export` first).
 * `python3 demo/run.py` from the repository root (or from any directory) packs
   the `vas` package locally, compiles the kernel, boots it, prints the kernel
   line (for example `FakeOS kernel: hello from Larkin`) and exits `0`.

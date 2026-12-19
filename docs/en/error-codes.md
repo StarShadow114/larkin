@@ -12,9 +12,10 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
   Snippets marked `error` / `warning` / `runtime` reproduce the diagnostic when
   compiled (or executed, for `R…` codes). Configuration snippets are YAML; cache
   snippets describe the cache state.
-* `E4xxx` is **reserved for a future borrow checker and not implemented**. v0.2
-  supports safe managed pointers (`&T`, `&x`, `*p`); raw-pointer casts and a
-  borrow checker remain unsupported.
+* `E4xxx` is the **0.2.4 borrow/ownership checker**: `&x` / `&mut x` borrows,
+  scope-inferred lifetimes, `move` ownership transfer and safe managed
+  pointers (`&T`, `*p`). Raw-pointer casts and manual memory management are
+  still not implemented.
 * Codes are never removed; a small number are reserved for planned functionality
   and marked as not reachable in v0.1. Such codes keep their catalog row and are
   documented honestly instead of showing a trigger that actually produces a
@@ -112,6 +113,12 @@ text for each code lives in `messages/en.yml` and `messages/zh.yml`; the CI scri
 | E3027 | error | unsupported feature | 不支持的特性 |
 | E3028 | error | runtime type test not supported | 不支持该类型的运行时类型判断 |
 | E3029 | error | tuple index out of range | 元组下标越界 |
+| E4001 | error | mutable borrow conflicts with an active borrow | 可变借用与活跃借用冲突 |
+| E4002 | error | shared borrow of a mutably borrowed value | 对已可变借用值的共享借用 |
+| E4003 | error | use of a borrowed binding | 使用被借用的绑定 |
+| E4004 | error | borrowed value does not live long enough | 借用值生命周期不足 |
+| E4005 | error | mutable borrow of an immutable binding | 对不可变绑定的可变借用 |
+| E4006 | error | use after move | 使用已移动的值 |
 | E5001 | error | reserved (I/O failure only) | 保留（仅用于读取失败） |
 | E5002 | error | reserved (superseded by E0503) | 保留（由 E0503 取代） |
 | E5003 | error | reserved (superseded by E0504) | 保留（由 E0504 取代） |
@@ -1368,6 +1375,127 @@ println(pair.1)
 A non-numeric field on a tuple is still **E2009**; only numeric fields beyond
 the tuple's arity produce `E3029`.
 
+### E4001 · mutable borrow conflicts with an active borrow
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let a = &x
+    let b = &mut x    // E4001
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    {
+        let a = &x
+        println(str(*a))
+    }
+    let b = &mut x
+    *b = 2
+}
+```
+
+### E4002 · shared borrow of a mutably borrowed value
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let a = &mut x
+    let b = &x        // E4002
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    {
+        let a = &mut x
+        *a = 2
+    }
+    let b = &x
+    println(str(*b))
+}
+```
+
+### E4003 · use of a borrowed binding
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    println(str(x))   // E4003
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    *p = 2
+    println(str(*p))
+}
+```
+
+Borrows end at the closing brace of the block where they were created; no
+lifetime annotations are needed.
+
+### E4004 · borrowed value does not live long enough
+
+```larkin
+fn borrow() -> &Int {
+    mut x = 1
+    return &x         // E4004
+}
+```
+
+```larkin
+fn borrow() -> Int {
+    mut x = 1
+    return x
+}
+```
+
+### E4005 · mutable borrow of an immutable binding
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let p = &mut x    // E4005
+}
+```
+
+```larkin
+fn main() -> Void {
+    mut x = 1
+    let p = &mut x
+    *p = 2
+}
+```
+
+### E4006 · use after move
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let y = move x
+    println(str(x))   // E4006
+}
+```
+
+```larkin
+fn main() -> Void {
+    let x = 1
+    let y = move x
+    println(str(y))
+}
+```
+
+Ownership is a static rule: `move` does not change the VM's value semantics,
+but the original name cannot be read, written, borrowed or moved again until a
+new `let` rebinds it.
+
 ## 6. Module errors (E5xxx)
 
 ### E5001 · module not found
@@ -2207,7 +2335,7 @@ VirtualASM — the embedded virtual assembly used by the `vas` extension package
 and the FakeOS demo — has its own error codes, `VASM101`–`VASM105` (assembly)
 and `VASM201`–`VASM212` (runtime), all with messages beginning `line N: `. They
 are **library** codes of the VirtualASM subsystem, not compiler diagnostics, so
-they are not part of the 143-code `E`/`W`/`R` catalog above and are not emitted
+they are not part of the 149-code `E`/`W`/`R` catalog above and are not emitted
 by the parser, checker or bytecode VM. From Larkin they surface as catchable
 `CustomError(E, "VASMxxx", "line N: ...")` values; from Python as
 `larkin.vas.VasError`. The complete reference is

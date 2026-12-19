@@ -119,6 +119,7 @@ OP_STORE_PTR = 77
 OP_ADDR_FIELD = 78
 OP_TYPE_IS = 79
 OP_SAFE_CAST = 80
+OP_MAKE_CLOSURE = 81
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -202,6 +203,7 @@ OPCODE_NAMES: dict[int, str] = {
     OP_ADDR_FIELD: "ADDR_FIELD",
     OP_TYPE_IS: "TYPE_IS",
     OP_SAFE_CAST: "SAFE_CAST",
+    OP_MAKE_CLOSURE: "MAKE_CLOSURE",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -297,6 +299,7 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_ADDR_FIELD: ("u",),
     OP_TYPE_IS: ("type",),
     OP_SAFE_CAST: ("type",),
+    OP_MAKE_CLOSURE: ("call", "u"),
 }
 
 CAST_INT_TO_FLOAT = 0
@@ -395,6 +398,25 @@ BUILTIN_SHORT_NAMES: frozenset[str] = frozenset(
         "_net_settimeout",
         "_http_timeout",
         "_http_bytes",
+        "_yml_parse",
+        "_yml_stringify",
+        "_yml_get",
+        "_yml_array_get",
+        "_yml_array_len",
+        "_yml_keys",
+        "_yml_type",
+        "_net_resolve",
+        "_net_peer",
+        "_net_local",
+        "_net_available",
+        "_net_try_accept",
+        "_net_udp_listen",
+        "_net_udp_send",
+        "_net_udp_send_b64",
+        "_net_udp_recv",
+        "_net_udp_recv_b64",
+        "_url_encode",
+        "_url_decode",
         "_py_import",
         "_py_call",
         "_py_call_value",
@@ -511,6 +533,25 @@ BUILTIN_ARITIES: dict[str, tuple[int, int]] = {
     "_net_settimeout": (2, 2),
     "_http_timeout": (5, 5),
     "_http_bytes": (5, 5),
+    "_yml_parse": (1, 1),
+    "_yml_stringify": (1, 1),
+    "_yml_get": (2, 2),
+    "_yml_array_get": (2, 2),
+    "_yml_array_len": (1, 1),
+    "_yml_keys": (1, 1),
+    "_yml_type": (1, 1),
+    "_net_resolve": (1, 1),
+    "_net_peer": (1, 1),
+    "_net_local": (1, 1),
+    "_net_available": (1, 1),
+    "_net_try_accept": (1, 1),
+    "_net_udp_listen": (2, 2),
+    "_net_udp_send": (4, 4),
+    "_net_udp_send_b64": (4, 4),
+    "_net_udp_recv": (2, 2),
+    "_net_udp_recv_b64": (2, 2),
+    "_url_encode": (1, 1),
+    "_url_decode": (1, 1),
     "_py_import": (1, 1),
     "_py_call": (3, 3),
     "_py_call_value": (2, 2),

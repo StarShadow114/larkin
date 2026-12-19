@@ -1,0 +1,17 @@
+error[E4005]: Cannot borrow `x` as mutable: binding is immutable
+  --> <file>:4:14
+  |
+4 |     let _p = &mut x
+  |              ^~~~~~
+  |
+  = explanation:
+    A mutable borrow can write through the pointer, so the original binding must
+    itself be declared `mut`. An immutable `let` binding may only be shared-
+    borrowed with `&x`.
+  = help:
+    Declare the binding mutable:
+      mut x = 1
+      let p = &mut x
+      *p = 2
+
+aborting due to 1 error(s)

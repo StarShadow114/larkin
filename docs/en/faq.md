@@ -1,9 +1,10 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.4-PreRelease2** (the current pre-release
-candidate on `develop`; `main` is still the previous formal release 0.2.3). For
-release-by-release changes
-see [What's new in v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
+This page describes Larkin **0.2.5-Snapshot1** (the current snapshot on
+`develop`; `main` is still the last formal release 0.2.4). For
+release-by-release
+changes see [What's new in v0.2.5](version/v0.2.5.md),
+[v0.2.4](version/v0.2.4.md), [v0.2.3](version/v0.2.3.md),
 [v0.2.2](version/v0.2.2.md), [v0.2.1](version/v0.2.1.md) and [v0.2](version/v0.2.md).
 
 ## 1. Why is Larkin implemented in Python?
@@ -72,12 +73,9 @@ these work:
 
 | Feature | Status |
 |---|---|
-| borrow checker / lifetimes / ownership | **not implemented**; `E4xxx` reserved |
 | raw pointers / manual memory management | not implemented; managed `&x` / `*p` pointers only |
-| lambdas, closures, anonymous functions | not implemented; `E3027` |
 | dynamic traits / trait objects (`dyn Trait`) | not implemented; static dispatch only; `E3020` |
 | trait bounds (`[T: Show]`) and `where` clauses | not implemented; `E3027` |
-| generic function values | not implemented; `E3027` |
 | string interpolation | not implemented |
 | `async`/`await` | not implemented |
 | method/function overloading by type | not implemented |
@@ -101,6 +99,8 @@ The following are **implemented** and must not be listed as limitations:
   `guard`, `defer`, runtime type tests `is`/`is not`/`not is`, safe casts `as?`,
   tuple/struct destructuring, tuple field access `.N`, and `finally` running on
   early exits.
+* **v0.2.4** — a scope-inferred borrow/ownership checker (`&x` / `&mut x`,
+  `move`, E4001–E4006), *and* anonymous functions `fn(x: Int) -> Int { ... }` with by-value captures (closures), and explicitly instantiated generic function values `id::<Int>` (turbofish); `::` and `<`/`>` remain ordinary tokens, so no new keyword was added.
 * **v0.2.4-Snapshot1** (pre-release snapshot) — LSP project awareness: directory
   scanning of project and bundled standard-library modules instead of a
   temporary project copy, cross-file diagnostics published per file, and
@@ -131,12 +131,27 @@ The following are **implemented** and must not be listed as limitations:
   extension package, `larkin lmm add vas@1.0.0`; the `larkin.vas` engine ships
   with the compiler). `team`, `together` and `share` are reserved keywords;
   four new diagnostics bring the catalog to 143 codes.
-* **v0.2.4-PreRelease2** (current pre-release candidate) — a maintenance
+* **v0.2.4-PreRelease2** (pre-release candidate) — a maintenance
   update: the version reported by the CLI, `sys::version()`, `project.yml`
   defaults and packaging is bumped, and `editors/lazyvim/syntax/larkin.vim`
   now highlights `//` line comments and `///` documentation comments (`#` and
   `/* */` were already covered). No language or diagnostic changes; the catalog
   stays at 143 codes. See [v0.2.4](version/v0.2.4.md).
+* **v0.2.4** (last formal release) — three language/toolchain
+  batches: debugger colours and `project.yml` tasks (§8.5), anonymous
+  functions with by-value captures and `::<T>` generic function values
+  (§8.6), and the borrow/ownership checker with `&x` / `&mut x`,
+  scope-inferred lifetimes and `move` (§8.7). Six new diagnostics
+  (`E4001`–`E4006`) bring the catalog to 149 codes; the version string
+  is `0.2.4` (§8.8). See [v0.2.4](version/v0.2.4.md).
+* **v0.2.5-Snapshot1** (current) — cross-module LSP hover/definition,
+  `workspace/symbol`, import-name completion, `dependencies:` root scanning,
+  the `std::yml` module, and a large `std::network` extension (HTTP verbs,
+  URL helpers, DNS, TCP peer/address/poll helpers and UDP). The three 0.2.4
+  formal-release batches get an editor wrap-up, and `.lkc` / `.lkconfig` /
+  `.config.lks` add the Larkin config DSL with `larkin config`. The 0.2.4
+  leftovers (`sys::version()` and the R0014 wording) are fixed. The catalog
+  stays at 149 codes. See [v0.2.5](version/v0.2.5.md).
 
 Also note: `main` takes no parameters or one `[Str]` parameter and returns
 `Void`; the standard library provides file I/O, networking, JSON, time,
@@ -316,7 +331,9 @@ consistent.
   file, and completes exports after `module::`. Hover and definition are still
   file-local; cross-module navigation (jump into an imported module) is not
   implemented. See [v0.2.4](version/v0.2.4.md) for the details and the remaining limits
-  (dependencies are not scanned; `.lks` scripts are analysed standalone).
+  (dependencies are not scanned; `.lks` scripts are analysed standalone). Both
+  cross-module navigation and dependency scanning were added later in
+  [v0.2.5-Snapshot1](version/v0.2.5.md).
 * **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
   packs/installs/publishes `.lm` packages, declared packages live in
   `.larkin-venv` and are ensured automatically, package modules are imported
@@ -393,7 +410,8 @@ consistent.
 * **Extension package `vas` (VirtualASM).** The registry includes `vas` 1.0.0
   (display name **VirtualASM**), an official extension package for embedded
   virtual assembly: `vas::assemble`, `vas::disassemble`, `vas::load`, `vas::run`,
-  `vas::exec`, `vas::step`, `vas::resume` and the other `vas::` primitives,
+  `vas::exec`, `vas::runvasfile`, `vas::step`, `vas::resume` and the other
+  `vas::` primitives,
   with word-addressed 64-bit memory (65536 words), 16 registers `r0`–`r15`,
   interrupts and privilege levels, catchable `CustomError(E, "VASM101"–"VASM212",
   "line N: ...")` errors, and the FakeOS boot example (`demo/`). Install it

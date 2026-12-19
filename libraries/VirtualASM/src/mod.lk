@@ -14,6 +14,8 @@
 /// resets it. `assemble` returns an immutable `Program` that can be inspected
 /// through `size` and `ops` and run/stepped/resumed on the current instance.
 
+import std::io
+
 export class Program {
     let handle: Int
     let size: Int
@@ -84,6 +86,12 @@ export fn run(program: Program) -> StepResult {
 export fn exec(source: Str) -> StepResult {
     let program = assemble(source)
     return run(program)
+}
+
+/// Read the `.vas` source at `path`, assemble it and run it until `HALT`.
+/// Short for "run vas file": equivalent to `exec(io::read_file(path))`.
+export fn runvasfile(path: Str) -> StepResult {
+    return exec(io::read_file(path))
 }
 
 /// Execute exactly one instruction (or deliver one pending interrupt).

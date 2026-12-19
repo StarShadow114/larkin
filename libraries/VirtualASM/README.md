@@ -133,6 +133,7 @@ class StepResult {
 | `vas::load(program: Program) -> Void` | Load `program` and reset execution state (see below). |
 | `vas::run(program: Program) -> StepResult` | Load and run until `HALT`; returns the final state. |
 | `vas::exec(source: Str) -> StepResult` | Assemble `source` and run it until `HALT`. |
+| `vas::runvasfile(path: Str) -> StepResult` | Read the `.vas` source at `path` (`std::io::read_file`) and run it; short for "run vas file", equivalent to `vas::exec(io::read_file(path))`. |
 | `vas::step() -> StepResult` | Execute one instruction, or deliver one pending interrupt, then return the state. A halted VM returns the halted state unchanged. |
 | `vas::resume() -> StepResult` | Continue from the current position until `HALT`. |
 | `vas::inject_interrupt(vector: Int) -> Void` | Queue an external interrupt (vector `0..255`). |
@@ -150,8 +151,10 @@ class StepResult {
 
 Notes:
 
-* `vas::run`, `vas::exec`, `vas::step` and `vas::resume` raise catchable Larkin
-  errors `CustomError(E, "VASMxxx", "line N: ...")` — see section 8.
+* `vas::run`, `vas::exec`, `vas::runvasfile`, `vas::step` and `vas::resume`
+  raise catchable Larkin errors `CustomError(E, "VASMxxx", "line N: ...")` —
+  see section 8. A missing or unreadable `.vas` path fails as a file I/O error
+  before assembly.
 * Integer values written through `vas::reg_write` / `vas::mem_write` and by
   instructions are wrapped to signed 64 bits (two's complement).
 * Every Larkin thread has its own current VirtualASM instance (default

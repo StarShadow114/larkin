@@ -11,11 +11,11 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.4-PreRelease2**
-> (the pre-release candidate on `develop`; `main` is still the previous formal
-> release **v0.2.3**). See [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
-> current pre-release additions and [What's new in v0.2.3](docs/en/version/v0.2.3.md)
-> for the last formal release. Features that are intentionally not implemented
+> are the reference implementation. The current version is **v0.2.5-Snapshot1**
+> (the first snapshot of the 0.2.5 cycle on `develop`; `main` is still the last
+> formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
+> for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
+> previous release. Features that are intentionally not implemented
 > are listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
 > [docs/zh/faq.md](docs/zh/faq.md).
 
@@ -35,6 +35,7 @@ project — no existing Larkin/Ember code was used.
 ./bin/larkin nestle examples/hello -o hello.nestle.lko
 ./bin/larkin decompile hello.lko                # FlowerLarkin decompiler
 ./bin/larkin lmm list                           # installed third-party packages
+./bin/larkin task hello                       # run a named task from project.yml
 ./bin/lmm search mathx                          # standalone package manager
 ./bin/larkin lmm add vas@1.0.0                  # VirtualASM extension package (`vas`)
 ```
@@ -127,6 +128,12 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 * **Lazy initialization**: `lazy fn` / `let` / `mut` / `import`, module-level
   `let`/`mut` globals, and a VM one-shot state machine with thread-safe
   first-access semantics and E0801 cycle detection.
+* **Borrow checker (0.2.4)**: `&x` / `&mut x` borrows with scope-inferred
+  lifetimes, `move` ownership transfer and E4001–E4006 diagnostics; static
+  rules over managed pointers, no new opcode.
+* **First-class functions (0.2.4)**: anonymous `fn(x: Int) -> Int { x + 1 }`
+  lambdas with by-value captures (closures), and explicitly instantiated generic
+  function values `id::<Int>` (turbofish); no new keyword or builtin.
 * **Everything is an expression**: blocks, `if`, `match`, loops have values;
   the last expression of a function is its result.
 * **Pattern matching**: literals, inclusive ranges, bindings, guards, wildcard,
@@ -138,7 +145,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
 * **Incremental compilation**: per-module content/interface-hash cache keys,
   inter-process lock with stale-lock recovery, corruption tolerance, and
   `--verbose` hit/miss reporting.
-* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `new`, `debug`, `lko`,
+* **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `task`, `new`, `debug`, `lko`,
   `nestle`, `decompile` (FlowerLarkin), `dump-tokens`, `dump-ast`, plus the LSP
   server and the LazyVim/Neovim extension.
 * **v0.2.2 interoperability**: `input()` for stdin, a bidirectional
@@ -186,7 +193,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   inherited fields, `super` and virtual dispatch. Six package-manager
   diagnostics (`E1201`–`E1206`) bring the catalog to 139 codes. See
   [docs/en/lmm.md](docs/en/lmm.md).
-* **v0.2.4-PreRelease1 language extensions** (current pre-release candidate):
+* **v0.2.4-PreRelease1 language extensions** (pre-release candidate):
   static class calls — `Class::fn(...)` for methods that do not use
   `self`/`super` and are not `init`, across modules and inherited through
   subclasses (`E2021` when an instance method or `init` is called through the
@@ -209,7 +216,22 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   PreRelease 2 maintenance update (version bump and LazyVim comment
   highlighting) is documented in
   [§8 of What's new in v0.2.4](docs/en/version/v0.2.4.md#8-prerelease-2-maintenance-update-024-prerelease2)
-  and [v0.2.4 新特性](docs/zh/version/v0.2.4.md).
+  and [v0.2.4 新特性](docs/zh/version/v0.2.4.md). The formal 0.2.4 release adds
+  debugger colours and named tasks, anonymous functions and closures,
+  `::<T>` generic function values, and the borrow/ownership checker
+  (`E4001`–`E4006`, 149 diagnostic codes); see
+  [§8.5–§8.8](docs/en/version/v0.2.4.md#85-toolchain-debugger-colours-and-projectyml-tasks).
+
+* **v0.2.5-Snapshot1 (current snapshot)**: cross-module LSP hover/definition,
+  `workspace/symbol`, import-name completion and `dependencies:` root scanning;
+  `std::yml` YAML subset values; `std::network` gains HTTP verb wrappers, URL
+  escaping/query helpers, DNS resolution, non-blocking TCP polls, peer/local
+  addresses and UDP datagrams. The three 0.2.4 formal-release batches get an
+  editor wrap-up (snippets, hover and Tree-sitter queries), and Larkin gets its
+  own config DSL: `.lkc` / `.lkconfig` / `.config.lks` with `larkin config`,
+  syntax highlighting, diagnostics, completion and hover. Also fixes the stale
+  `sys::version()` string and the R0014 wording left by 0.2.4. See
+  [What's new in v0.2.5](docs/en/version/v0.2.5.md).
 
 ## Documentation
 
@@ -276,7 +298,7 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 143 codes present in en + zh
+python3 ci/check-messages.py             # 149 codes present in en + zh
 python3 tools/check-docs.py              # 54 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 10 example projects, byte-exact output
@@ -303,7 +325,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.4-PreRelease2.zip | head`.
+`unzip -l larkin-0.2.5-Snapshot1.zip | head`.
 
 ## Engineering conventions
 

@@ -129,6 +129,7 @@ Functions exported by `vas` (call them as `vas::name(...)`):
 | `load` | `fn load(program: Program) -> Void` | Reset and install a program in the current thread's VM. |
 | `run` | `fn run(program: Program) -> StepResult` | Load and run until `HALT`; faults raise catchable errors. |
 | `exec` | `fn exec(source: Str) -> StepResult` | Assemble `source` and run it in one call. |
+| `runvasfile` | `fn runvasfile(path: Str) -> StepResult` | Read the `.vas` source at `path` (`io::read_file`), then `exec` it; a concatenation of "run vas file". |
 | `step` | `fn step() -> StepResult` | Execute one instruction or deliver a pending interrupt. |
 | `resume` | `fn resume() -> StepResult` | Continue until `HALT`. |
 | `inject_interrupt` | `fn inject_interrupt(vector: Int) -> Void` | Queue an external interrupt (`0..255`; else **VASM207**; full queue **VASM212**). |
@@ -151,8 +152,11 @@ Functions exported by `vas` (call them as `vas::name(...)`):
 | `register_count` | `fn register_count() -> Int` | Current register count. |
 | `step_limit` | `fn step_limit() -> Int` | Current step limit. |
 
-`vas::run`, `vas::step`, `vas::resume` and `vas::exec` raise catchable Larkin
-errors through `LarkinThrown`, so a FakeOS kernel can wrap them:
+`vas::run`, `vas::step`, `vas::resume`, `vas::exec` and `vas::runvasfile`
+raise catchable Larkin errors through `LarkinThrown`, so a FakeOS kernel can
+wrap them (assembly errors from `runvasfile` report the source lines of that file,
+and a missing/unreadable path raises the catchable runtime error `R0012`
+"File operation failed" from `std::io` before assembly):
 
 ```larkin
 import vas

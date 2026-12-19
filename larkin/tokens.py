@@ -39,6 +39,8 @@ KEYWORDS: frozenset[str] = frozenset(
         "and", "or", "not", "do", "until", "guard", "defer", "is",
         # v0.2.4 pre-release: collaboration features (teams, together/share).
         "team", "together", "share",
+        # v0.2.4: ownership / borrow checking.
+        "move",
     }
 )
 

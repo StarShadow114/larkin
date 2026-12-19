@@ -1,0 +1,18 @@
+error[E4006]: Use of moved value `x`
+  --> <file>:5:17
+  |
+5 |     println(str(x))
+  |                 ^
+  |
+  = explanation:
+    `move x` transfers ownership of a local binding. Ownership is a static
+    rule: the value still follows the VM's value semantics, but the checker
+    rejects any later read, write, borrow or second move of the original name
+    until it is rebound with a new `let`.
+  = help:
+    Use the receiving binding instead, or declare a fresh binding:
+      let y = move x
+      println(str(y))
+      let x = 0
+
+aborting due to 1 error(s)

@@ -1,0 +1,16 @@
+error[E4004]: Borrowed value does not live long enough
+  --> <file>:5:12
+  |
+5 |     return &x
+  |            ^~
+  |
+  = explanation:
+    A pointer to a local binding cannot escape the function that owns it:
+    returning `&x` (or storing it into a global) would leave a pointer to a
+    frame that no longer exists. Larkin infers lifetimes from scopes and has no
+    lifetime annotation syntax.
+  = help:
+    Return the value itself, copy it into an owned result, or pass the pointer
+    only to functions that do not store it beyond the call.
+
+aborting due to 1 error(s)
