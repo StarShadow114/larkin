@@ -35,3 +35,5 @@ format:
 test:
   dir: examples/tests
   pattern: "*_test.lk"
+packages:
+  vas: "*"
