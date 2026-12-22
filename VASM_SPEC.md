@@ -1,4 +1,4 @@
-# VirtualASM (vas) — internal implementation spec (0.2.5-Snapshot2)
+# VirtualASM (vas) — internal implementation spec (0.2.5-Snapshot3)
 
 This is the contract for the new VirtualASM subsystem. It supersedes the old
 `libraries/VirtualASM` toy package (8 regs / 256 words). VirtualASM is part of

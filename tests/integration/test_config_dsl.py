@@ -1,4 +1,4 @@
-"""End-to-end tests for the 0.2.5-Snapshot2 Larkin config DSL.
+"""End-to-end tests for the 0.2.5-Snapshot3 Larkin config DSL.
 
 A real ``larkin`` CLI drives a project configured with ``.lkc`` and
 ``.config.lks`` (check/run/task/config), and a real ``larkin lsp`` subprocess
@@ -23,7 +23,7 @@ LKC = '''
 // Larkin config DSL
 config {
     name = "dsl-demo"
-    version = "0.2.5-Snapshot2"
+    version = "0.2.5-Snapshot3"
     entry = "src/main.lk"
     lang = "en"
     compiler {

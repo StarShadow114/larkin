@@ -116,7 +116,7 @@ Filesystem failures raise `R0012`.
 | `argv` | `fn argv() -> [Str]` | Command-line arguments. |
 | `exit` | `fn exit(code: Int) -> Void` | Exit immediately with `code`. |
 | `platform` | `fn platform() -> Str` | `"windows"` on Windows, otherwise `"unix"`. |
-| `version` | `fn version() -> Str` | Language version string (`"0.2.5-Snapshot2"` in this release). |
+| `version` | `fn version() -> Str` | Language version string (`"0.2.5-Snapshot3"` in this release). |
 
 ### Example
 
@@ -597,3 +597,36 @@ switches]`) and `task_stats` (`[state, priority, quantum, ticks, switches]`).
 Higher priority wins, with round-robin within a priority group; `grant`
 authorises the selected task and returns `-1` when the queue is idle.
 
+## 22. `std::zip` — ZIP archives
+
+0.2.5-Snapshot3. A dependency-free wrapper over the host's `zipfile` module:
+text entries are UTF-8 strings and binary payloads use Base64 strings (as with
+`std::network` and `std::base64`). Archives are ordinary `.zip` files and can be
+inspected with any ZIP tool.
+
+| Function | Meaning |
+|---|---|
+| `entries(path)` | Entry names, in archive order, without duplicates. |
+| `has(path, name)` | Whether an entry exists. |
+| `read(path, name)` / `read_b64(path, name)` | Read an entry as UTF-8 text / Base64. |
+| `write(path, name, text)` / `write_b64(path, name, data)` | Add or replace an entry with text / Base64 bytes. |
+| `add_file(path, name, source)` | Add a local file under `name`. |
+| `extract(path, dir)` | Extract all entries into `dir`; returns the written names. |
+
+Entry names are slash-separated relative paths. Absolute paths, `.`/`..`
+segments, empty segments and NUL characters are rejected; `extract` additionally
+refuses any entry that would escape its destination directory (zip-slip
+protection). Writing the same name twice appends a new entry: readers see the
+last one, and `entries` reports the name once. Errors are catchable `R0012`
+errors (`R0015` for invalid Base64), and the catalog stays at 149 codes.
+
+```larkin
+import std::zip
+import std::base64
+
+zip::write("out.zip", "hello.txt", "hello, larkin")
+println(zip::read("out.zip", "hello.txt"))
+zip::write_b64("out.zip", "bin.dat", base64::encode("bytes!"))
+println(str(len(zip::entries("out.zip"))))
+zip::extract("out.zip", "extracted")
+```

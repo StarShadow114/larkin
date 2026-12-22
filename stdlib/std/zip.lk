@@ -1,0 +1,32 @@
+/// ZIP archives (0.2.5-Snapshot3).
+///
+/// A dependency-free wrapper over the host Python `zipfile` module. Text
+/// entries are UTF-8 `Str` values; binary data uses Base64 strings (the same
+/// convention as `std::network` and `std::base64`). Entry names are always
+/// slash-separated relative paths: absolute paths, `..` segments and drive
+/// letters are rejected, and extraction refuses to escape its target folder.
+export fn entries(path: Str) -> [Str] { return _zip_entries(path) }
+
+export fn has(path: Str, name: Str) -> Bool { return _zip_has(path, name) }
+
+export fn read(path: Str, name: Str) -> Str { return _zip_read(path, name) }
+
+export fn read_b64(path: Str, name: Str) -> Str {
+    return _zip_read_b64(path, name)
+}
+
+export fn write(path: Str, name: Str, text: Str) -> Void {
+    _zip_write(path, name, text)
+}
+
+export fn write_b64(path: Str, name: Str, data: Str) -> Void {
+    _zip_write_b64(path, name, data)
+}
+
+export fn add_file(path: Str, name: Str, source: Str) -> Void {
+    _zip_add_file(path, name, source)
+}
+
+export fn extract(path: Str, dir: Str) -> [Str] {
+    return _zip_extract(path, dir)
+}

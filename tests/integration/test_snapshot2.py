@@ -1,4 +1,4 @@
-"""End-to-end tests for 0.2.5-Snapshot2.
+"""End-to-end tests for 0.2.5-Snapshot3.
 
 Drives the real CLI on the two conformance example projects and on a small
 program that combines `async`/`await`, `std::sched` and `std::thread`.
@@ -67,7 +67,7 @@ class Snapshot2ExampleTests(unittest.TestCase):
     def test_version_string(self) -> None:
         result = util.run_cli("--version")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("0.2.5-Snapshot2", result.stdout)
+        self.assertIn("0.2.5-Snapshot3", result.stdout)
 
 
 class Snapshot2ConcurrencyTest(unittest.TestCase):

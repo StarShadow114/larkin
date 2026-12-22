@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.5-Snapshot2**（`develop` 上的当前快照；`main` 仍停留在上一个
+本页描述 Larkin **0.2.5-Snapshot3**（`develop` 上的当前快照；`main` 仍停留在上一个
 正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
@@ -111,7 +111,7 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   `&mut x`、作用域推断生命周期与 `move` 的借用/所有权检查器（§8.7）。新增 6 个
   诊断码（`E4001`–`E4006`）使目录达到 149 个；版本字符串为 `0.2.4`（§8.8）。见
   [v0.2.4 新特性](version/v0.2.4.md)。
-* **v0.2.5-Snapshot2**（当前）—— 跨模块 LSP hover/definition、`workspace/symbol`、
+* **v0.2.5-Snapshot1 / Snapshot2** —— 跨模块 LSP hover/definition、`workspace/symbol`、
   导入名补全、`dependencies:` 根扫描、`std::yml` 模块，以及 `std::network`
   大幅扩展（HTTP 动词、URL 工具、DNS、TCP 地址/轮询辅助与 UDP）。0.2.4 三批正式版
   功能完成编辑器收尾，`.lkc` / `.lkconfig` / `.config.lks` 带来 Larkin 配置 DSL
@@ -121,6 +121,13 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   `std::sched`、`examples/syntax-all` 与 `examples/network-all` 一致性项目，
   以及 ISO/IEC 风格的[语言规范](specification.md)。见
   [v0.2.5 新特性](version/v0.2.5.md)。
+
+* **v0.2.5-Snapshot3**（当前）—— 启动位置解耦：`LARKIN_ROOT` 指定工具链仓库，
+  `LARKIN_PROJECT` 指定用户项目，取代写死的启动脚本路径与隐式 `.` 默认值。
+  `larkin doc` 把双语工具链文档链接到 `docs/larkin-docs`，把各已安装包文档链接到
+  `docs/larkin-mod-docs/<模块名>`；`std::zip` 提供 ZIP 归档读写，二进制用
+  Base64，解压带 zip-slip 防护。未新增诊断码。见
+  [v0.2.5 新特性](version/v0.2.5.md) 第 11 节。
 
 VirtualASM（`vas` 1.0.0 与 1.0.1）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
 VirtualCPU-VC784 是由 StarShadow114 维护的独立第三方包；其 TRM 与附录 A 拥有
@@ -287,7 +294,7 @@ LARKIN_LANG=zh larkin run
   跨文件诊断，并在 `module::` 后补全导出符号。hover 与 definition 仍是文件内；跨模块跳转
   （跳到被导入的模块）尚未实现。详情与其余限制（不扫描依赖；`.lks` 脚本按独立脚本分析）
   见 [v0.2.4](version/v0.2.4.md)。跨模块导航与依赖扫描后来在
-  [v0.2.5-Snapshot2](version/v0.2.5.md) 中加入。
+  [v0.2.5 新特性](version/v0.2.5.md) 中加入。
 * **v0.2.4-Snapshot2** 加入包管理器与跨模块的类：`lmm` 打包/安装/发布 `.lm` 包，声明的包
   位于 `.larkin-venv` 并会自动确保就绪，包模块通过包命名空间导入，`export class` 的类可以
   跨模块导入、构造、用作类型与继承。错误码 `E1201`–`E1206`（目录 139 个）覆盖找不到包、

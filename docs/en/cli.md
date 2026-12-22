@@ -44,7 +44,7 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics and the `debug` UI. `auto` is the default and colourises only on a TTY; `NO_COLOR` and `TERM=dumb` disable it. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-Snapshot2`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-Snapshot3`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
@@ -266,6 +266,8 @@ uses exit code `1`: the command line was well-formed, the project was not.
 |---|---|
 | `LARKIN_LANG` | Diagnostic language, used when `--lang` and `project.yml` do not decide it. |
 | `LARKIN_MESSAGES_DIR` | Alternate directory containing `en.yml` and `zh.yml` (used by tests and packaging). |
+| `LARKIN_ROOT` | Root of the Larkin toolchain checkout (0.2.5-Snapshot3). `bin/larkin` and `bin/lmm` use it instead of a fixed `~/codes/larkin` path; falls back to the launcher's own directory. `larkin doc` uses it to find the bundled `docs/` tree. |
+| `LARKIN_PROJECT` | Root of the user project (or a config file). Replaces the implicit `.` default of `path` for project-oriented subcommands, so `larkin check`, `config`, `task`, `doc`, ... work from any working directory. An explicit `path` argument always wins. |
 | `NO_COLOR` | If set to any value (including the empty string), ANSI colour is disabled even on a TTY. |
 | `TERM` | `TERM=dumb` disables colour in `auto` mode. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Locale used as the last language signal before falling back to English. |
@@ -379,3 +381,28 @@ larkin config path/to/project  # a different project root
 `--check` prints `config ok: <name> (<config file>)`, `--emit` reports the
 written file on stderr. Config diagnostics use the normal renderer; a DSL
 syntax error is E0603. See [project-config.md](project-config.md#14-larkin-config-dsl-lkc--configlks).
+
+## 18. `larkin doc`
+
+0.2.5-Snapshot3. Link the toolchain documentation and the documentation of
+every installed lmm package into the project's `docs/` directory:
+
+```sh
+larkin doc                    # <project>/docs/larkin-docs
+larkin doc --check            # report the plan without writing
+larkin doc --json             # machine-readable plan
+larkin doc --force            # replace stale links / empty directories
+larkin doc path/to/project
+```
+
+| Link | Points at |
+|---|---|
+| `docs/larkin-docs` | The toolchain's bilingual `docs/` tree (`LARKIN_ROOT/docs`, else the checkout next to the `larkin` package). |
+| `docs/larkin-mod-docs/<name>` | The installed package directory of `<name>`, for each valid installed package with `README.md` and/or `docs/*.md`. |
+
+Links are absolute symlinks, so they survive opening the project from another
+working directory. Re-running the command is idempotent (`unchanged`). Existing
+regular files and non-empty directories are never overwritten: they are reported
+as `conflict`, and `--force` only replaces stale symlinks and empty directories.
+`--check` reports `planned` / `unchanged` / `conflict` without creating anything.
+Errors (no project config, missing toolchain docs, symlinks unsupported) exit 1.

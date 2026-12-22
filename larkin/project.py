@@ -69,7 +69,7 @@ CONFIG_FILENAME = "project.yml"
 CONFIG_SCRIPT_NAME = config_dsl.CONFIG_SCRIPT_NAME
 LKC_SUFFIXES = config_dsl.LKC_SUFFIXES
 DEFAULT_ENTRY = "src/main.lk"
-DEFAULT_VERSION = "0.2.5-Snapshot2"
+DEFAULT_VERSION = "0.2.5-Snapshot3"
 DEFAULT_LANG = "en"
 DEFAULT_CACHE_DIR = ".larkin-cache"
 DEFAULT_TEST_DIR = "tests"
@@ -295,6 +295,56 @@ def _span_at(source: str, file: str, line: int, col: int) -> Span:
         safe_col = min(safe_col, max(1, max_col))
     offset = min(offset + safe_col - 1, len(source))
     return Span(file, safe_line, safe_col, safe_line, safe_col, offset, offset)
+
+
+# ---------------------------------------------------------------------------
+# Environment-selected locations (0.2.5-Snapshot3)
+# ---------------------------------------------------------------------------
+
+#: Root of the Larkin toolchain checkout (the compiler repository). The
+#: ``bin/larkin`` and ``bin/lmm`` launchers read it instead of assuming a fixed
+#: ``~/codes/larkin`` path.
+TOOLCHAIN_ENV = "LARKIN_ROOT"
+#: Root of the *user* project. Used as the default ``path`` for CLI commands so
+#: starting the toolchain no longer depends on the current working directory.
+PROJECT_ENV = "LARKIN_PROJECT"
+
+
+def _env_path(name: str) -> Path | None:
+    raw = os.environ.get(name)
+    if not raw or not raw.strip():
+        return None
+    return _abs(Path(raw.strip()).expanduser())
+
+
+def toolchain_root() -> Path | None:
+    """Directory selected by ``LARKIN_ROOT`` (validated as a directory)."""
+    candidate = _env_path(TOOLCHAIN_ENV)
+    if candidate is None:
+        return None
+    try:
+        return candidate if candidate.is_dir() else None
+    except OSError:  # pragma: no cover - defensive
+        return None
+
+
+def project_env_root() -> Path | None:
+    """Directory or config file selected by ``LARKIN_PROJECT``.
+
+    ``None`` means the caller should keep its normal ``.`` / cwd default.
+    Invalid values are ignored rather than turning a normal invocation into a
+    hard failure; a command that needs a real project will report its usual
+    "path not found" error.
+    """
+    candidate = _env_path(PROJECT_ENV)
+    if candidate is None:
+        return None
+    try:
+        if candidate.is_dir() or candidate.is_file():
+            return candidate
+    except OSError:  # pragma: no cover - defensive
+        pass
+    return None
 
 
 # ---------------------------------------------------------------------------

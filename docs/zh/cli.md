@@ -42,7 +42,7 @@ commands:
 | `--color` | `auto`、`always`、`never` | 诊断信息与 `debug` 界面的 ANSI 上色策略，默认 `auto`，仅在 TTY 下上色；`NO_COLOR` 与 `TERM=dumb` 会禁用。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot2`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot3`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -234,6 +234,8 @@ larkin flowerlarkin FILE     # decompile 的别名
 |---|---|
 | `LARKIN_LANG` | 当 `--lang` 与 `project.yml` 未决定语言时使用的诊断语言。 |
 | `LARKIN_MESSAGES_DIR` | 包含 `en.yml` 与 `zh.yml` 的替代目录（测试与打包使用）。 |
+| `LARKIN_ROOT` | Larkin 工具链仓库根（0.2.5-Snapshot3）。`bin/larkin` 与 `bin/lmm` 用它代替写死的 `~/codes/larkin` 路径，未设置时回退到启动脚本所在目录；`larkin doc` 用它定位随工具链提供的 `docs/` 目录。 |
+| `LARKIN_PROJECT` | 用户项目根（或配置文件）。替代项目类子命令 `path` 的隐式 `.` 默认值，使 `larkin check`、`config`、`task`、`doc` 等可从任意工作目录运行。显式传入的 `path` 始终优先。 |
 | `NO_COLOR` | 只要设置了（包括空字符串），即使 TTY 上也禁用 ANSI 颜色。 |
 | `TERM` | `TERM=dumb` 在 `auto` 模式下禁用颜色。 |
 | `LC_ALL`、`LC_MESSAGES`、`LANG` | 回退到英文之前最后使用的区域设置信号。 |
@@ -334,3 +336,26 @@ larkin config path/to/project  # 指定其他项目根
 `--check` 输出 `config ok: <name> (<config file>)`，`--emit` 在 stderr 报告写出文件。
 配置诊断使用常规渲染器；DSL 语法错误为 E0603。见
 [project-config.md](project-config.md#14-larkin-配置-dsllkc--configlks)。
+
+## 18. `larkin doc`
+
+0.2.5-Snapshot3 新增。把工具链文档与所有已安装 lmm 包的文档链接到项目的 `docs/` 目录：
+
+```sh
+larkin doc                    # <项目根>/docs/larkin-docs
+larkin doc --check            # 只报告计划，不写入
+larkin doc --json             # 以 JSON 输出计划
+larkin doc --force            # 替换失效链接 / 空目录
+larkin doc path/to/project
+```
+
+| 链接 | 指向 |
+|---|---|
+| `docs/larkin-docs` | 工具链的双语 `docs/` 目录（`LARKIN_ROOT/docs`，否则为 `larkin` 包旁的仓库 `docs/`）。 |
+| `docs/larkin-mod-docs/<name>` | `<name>` 的已安装包目录；仅处理含 `README.md` 和/或 `docs/*.md` 的有效已安装包。 |
+
+链接为绝对符号链接，因此从其他工作目录打开项目仍然有效。重复执行是幂等的
+（`unchanged`）。已有的普通文件与非空目录绝不会被覆盖：会报告为 `conflict`，
+`--force` 只替换失效符号链接与空目录。`--check` 只报告
+`planned` / `unchanged` / `conflict`，不创建任何内容。缺少项目配置、找不到工具链
+文档或不支持符号链接时报错并退出 1。

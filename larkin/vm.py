@@ -30,6 +30,7 @@ import os as _os
 import threading
 import sys
 import urllib.request as _urllib_request
+import zipfile as _zipfile
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -3618,6 +3619,144 @@ class VM:
         return int(self._vas_vm().step_limit())
 
 
+    # -- std::zip (0.2.5-Snapshot3) ------------------------------------
+    @staticmethod
+    def _zip_name(name: Any, operation: str) -> str:
+        """Validate an archive entry name (rejects absolute paths and ``..``)."""
+        if type(name) is not str or not name or "\x00" in name:
+            raise LarkinRuntimeError(
+                "R0012", {"msg": f"zip {operation}: invalid entry name"}
+            )
+        normalised = name.replace("\\", "/")
+        parts = normalised.split("/")
+        if normalised.startswith("/") or any(part in ("", "..", ".") for part in parts):
+            raise LarkinRuntimeError(
+                "R0012", {"msg": f"zip {operation}: unsafe entry name {name!r}"}
+            )
+        return normalised
+
+    @staticmethod
+    def _zip_path(path: Any, operation: str) -> str:
+        if type(path) is not str:
+            raise _data_type_error(operation, path)
+        return path
+
+    @staticmethod
+    def _zip_fail(operation: str, error: BaseException) -> LarkinRuntimeError:
+        return LarkinRuntimeError("R0012", {"msg": f"zip {operation}: {error}"})
+
+    def _builtin__zip_entries(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_entries")
+        try:
+            with _zipfile.ZipFile(path, "r") as archive:
+                names = [info.filename for info in archive.infolist()
+                         if not info.is_dir()]
+                return list(dict.fromkeys(names))
+        except (OSError, ValueError, _zipfile.BadZipFile) as error:
+            raise self._zip_fail("entries", error) from None
+
+    def _builtin__zip_has(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_has")
+        name = self._zip_name(args[1], "has")
+        try:
+            with _zipfile.ZipFile(path, "r") as archive:
+                return name in archive.namelist()
+        except (OSError, ValueError, _zipfile.BadZipFile) as error:
+            raise self._zip_fail("has", error) from None
+
+    def _builtin__zip_read(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_read")
+        name = self._zip_name(args[1], "read")
+        try:
+            with _zipfile.ZipFile(path, "r") as archive:
+                data = archive.read(name)
+            return data.decode("utf-8")
+        except (OSError, ValueError, KeyError, UnicodeError,
+                _zipfile.BadZipFile) as error:
+            raise self._zip_fail("read", error) from None
+
+    def _builtin__zip_read_b64(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_read_b64")
+        name = self._zip_name(args[1], "read_b64")
+        try:
+            with _zipfile.ZipFile(path, "r") as archive:
+                return _base64.b64encode(archive.read(name)).decode("ascii")
+        except (OSError, ValueError, KeyError, _zipfile.BadZipFile) as error:
+            raise self._zip_fail("read_b64", error) from None
+
+    def _zip_write_entry(self, path: str, name: str, data: bytes) -> Any:
+        try:
+            with _zipfile.ZipFile(path, "a", compression=_zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(name, data)
+        except (OSError, ValueError, _zipfile.BadZipFile) as error:
+            raise self._zip_fail("write", error) from None
+        return NIL
+
+    def _builtin__zip_write(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_write")
+        name = self._zip_name(args[1], "write")
+        text = args[2]
+        if type(text) is not str:
+            raise _data_type_error("_zip_write", text)
+        return self._zip_write_entry(path, name, text.encode("utf-8"))
+
+    def _builtin__zip_write_b64(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_write_b64")
+        name = self._zip_name(args[1], "write_b64")
+        encoded = args[2]
+        if type(encoded) is not str:
+            raise _data_type_error("_zip_write_b64", encoded)
+        try:
+            data = _base64.b64decode(encoded, validate=True)
+        except (ValueError, _base64.binascii.Error) as error:
+            raise LarkinRuntimeError("R0015", {"msg": str(error)}) from None
+        return self._zip_write_entry(path, name, data)
+
+    def _builtin__zip_add_file(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_add_file")
+        name = self._zip_name(args[1], "add_file")
+        source = args[2]
+        if type(source) is not str:
+            raise _data_type_error("_zip_add_file", source)
+        try:
+            with open(source, "rb") as handle:
+                data = handle.read()
+        except OSError as error:
+            raise self._zip_fail("add_file", error) from None
+        return self._zip_write_entry(path, name, data)
+
+    def _builtin__zip_extract(self, args: list[Any]) -> Any:
+        path = self._zip_path(args[0], "_zip_extract")
+        directory = args[1]
+        if type(directory) is not str:
+            raise _data_type_error("_zip_extract", directory)
+        from pathlib import Path as _Path
+
+        destination = _Path(directory).resolve()
+        try:
+            destination.mkdir(parents=True, exist_ok=True)
+            written: list[str] = []
+            with _zipfile.ZipFile(path, "r") as archive:
+                for info in archive.infolist():
+                    if info.is_dir():
+                        continue
+                    name = self._zip_name(info.filename, "extract")
+                    output = (destination / name).resolve()
+                    if output != destination and destination not in output.parents:
+                        raise LarkinRuntimeError(
+                            "R0012",
+                            {"msg": f"zip extract: unsafe entry name {name!r}"},
+                        )
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(info) as source, open(output, "wb") as target:
+                        target.write(source.read())
+                    written.append(name)
+            return written
+        except LarkinRuntimeError:
+            raise
+        except (OSError, ValueError, KeyError, _zipfile.BadZipFile) as error:
+            raise self._zip_fail("extract", error) from None
+
 __all__ = [
     "MAX_CALL_DEPTH",
     "NIL",
@@ -3635,3 +3774,4 @@ __all__ = [
     "VM",
     "format_value",
 ]
+

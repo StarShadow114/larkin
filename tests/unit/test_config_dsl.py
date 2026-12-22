@@ -1,4 +1,4 @@
-"""Unit tests for the 0.2.5-Snapshot2 Larkin config DSL and editor wrap-up.
+"""Unit tests for the 0.2.5-Snapshot3 Larkin config DSL and editor wrap-up.
 
 Covered here:
 
@@ -31,7 +31,7 @@ CONFIG = '''
 # comment
 config {
     name = "dsl-demo"
-    version = "0.2.5-Snapshot2"
+    version = "0.2.5-Snapshot3"
     entry = "src/main.lk"
     lang = "en"
     authors = ["me", "you"]

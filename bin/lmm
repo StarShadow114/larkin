@@ -2,6 +2,15 @@
 # lmm -- Larkin Module Manager launcher (repository checkout mode).
 # Usage: ./bin/lmm install|add|remove|list|search|info|pack|publish [options]
 set -euo pipefail
-repo_root="$(cd ~/codes/larkin/ && pwd)"
+# LARKIN_ROOT points at the Larkin toolchain checkout. Fall back to the
+# launcher's own location, then to the classic Termux checkout path.
+if [ -n "${LARKIN_ROOT:-}" ]; then
+  repo_root="$(cd "$LARKIN_ROOT" && pwd)"
+elif [ -d "$(dirname "$0")/../larkin" ]; then
+  repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+else
+  repo_root="$(cd ~/codes/larkin/ && pwd)"
+fi
 export PYTHONPATH="${repo_root}${PYTHONPATH:+:${PYTHONPATH}}"
+export LARKIN_ROOT="${repo_root}"
 exec python3 -m larkin.lmm "$@"

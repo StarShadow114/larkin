@@ -337,7 +337,7 @@ _DEFAULT_STDLIB_MODULES = (
     "std::io", "std::os", "std::sys", "std::json", "std::base64", "std::ast",
     "std::network", "std::crawler", "std::py", "std::time", "std::random",
     "std::path", "std::hash", "std::isyu", "std::thread", "std::yml",
-    "std::future", "std::sched",
+    "std::future", "std::sched", "std::zip",
 )
 _STDLIB_SCAN_CACHE: tuple[str, ...] | None = None
 
@@ -463,6 +463,7 @@ _STDLIB_HELP: dict[str, str] = {
     "std::thread": "OS threads on the shared VM: `spawn(fn, args)`, `Thread.join`, `count`.",
     "std::future": "Task/future runtime for `async`/`await`: `wait`, `poll`, `run`, `sleep`, `all`, `race`, `cancel`, `stats` (0.2.5-Snapshot2).",
     "std::sched": "Deterministic priority + round-robin scheduler for tasks and FakeOS `CALL_LK` kernels: `create`, `spawn`, `tick`, `grant`, `block`, `wake`, `stats` (0.2.5-Snapshot2).",
+    "std::zip": "ZIP archives: `entries`, `has`, `read`, `read_b64`, `write`, `write_b64`, `add_file`, `extract` (0.2.5-Snapshot3).",
     "std::yml": "YAML subset values: `parse`, `parse_file`, `stringify`, `get`, `array_get`, `array_len`, `keys`, `kind_of`, `as_str`, `as_int` (0.2.5-Snapshot2).",
 }
 _KIND_HELP: dict[str, str] = {

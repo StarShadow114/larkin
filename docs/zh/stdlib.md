@@ -109,7 +109,7 @@ fn main() -> Void {
 | `argv` | `fn argv() -> [Str]` | 命令行参数。 |
 | `exit` | `fn exit(code: Int) -> Void` | 立即以 `code` 退出。 |
 | `platform` | `fn platform() -> Str` | Windows 返回 `"windows"`，其他平台返回 `"unix"`。 |
-| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.5-Snapshot2"`）。 |
+| `version` | `fn version() -> Str` | 语言版本字符串（本版本为 `"0.2.5-Snapshot3"`）。 |
 
 ### 示例
 
@@ -566,3 +566,33 @@ fn main() -> Void {
 与 `task_stats`（`[state, priority, quantum, ticks, switches]`）。
 高优先级优先，同优先级组内轮转；`grant` 授权所选任务，队列空闲时返回 `-1`。
 
+## 22. `std::zip` —— ZIP 归档
+
+0.2.5-Snapshot3 新增。对宿主 `zipfile` 模块的无第三方依赖封装：文本条目为 UTF-8
+字符串，二进制数据用 Base64 字符串表示（与 `std::network`、`std::base64` 一致）。
+归档就是普通 `.zip` 文件，可用任意 ZIP 工具查看。
+
+| 函数 | 含义 |
+|---|---|
+| `entries(path)` | 按归档顺序返回条目名，去重。 |
+| `has(path, name)` | 判断条目是否存在。 |
+| `read(path, name)` / `read_b64(path, name)` | 以 UTF-8 文本 / Base64 读取条目。 |
+| `write(path, name, text)` / `write_b64(path, name, data)` | 以文本 / Base64 字节新增或覆盖条目。 |
+| `add_file(path, name, source)` | 以 `name` 为名加入本地文件。 |
+| `extract(path, dir)` | 解压全部条目到 `dir`，返回写出的文件名。 |
+
+条目名是用斜杠分隔的相对路径。绝对路径、`.`/`..` 段、空段与 NUL 字符都会被拒绝；
+`extract` 还拒绝任何会逃出目标目录的条目（zip-slip 防护）。重复写同名条目会追加
+新条目：读取时得到最后一个，`entries` 只报告一次该名字。错误为可捕获的 `R0012`
+（Base64 非法时为 `R0015`），诊断码目录仍为 149 个。
+
+```larkin
+import std::zip
+import std::base64
+
+zip::write("out.zip", "hello.txt", "hello, larkin")
+println(zip::read("out.zip", "hello.txt"))
+zip::write_b64("out.zip", "bin.dat", base64::encode("bytes!"))
+println(str(len(zip::entries("out.zip"))))
+zip::extract("out.zip", "extracted")
+```

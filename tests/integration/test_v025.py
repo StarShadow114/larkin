@@ -1,4 +1,4 @@
-"""End-to-end tests for v0.2.5-Snapshot2: cross-module LSP navigation.
+"""End-to-end tests for v0.2.5-Snapshot3: cross-module LSP navigation.
 
 A real ``larkin lsp`` subprocess is driven over stdio against a temporary
 project; the test checks ``definition``, ``hover``, ``workspace/symbol`` and

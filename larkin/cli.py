@@ -1,8 +1,8 @@
 """Command line interface for the Larkin toolchain.
 
 Subcommands: ``build``, ``run``, ``check``, ``fmt``, ``test``, ``new``,
-``dump-tokens``, ``dump-ast``.  Exit codes: 0 success, 1 compile/runtime error,
-2 usage error, 3 internal compiler error.
+``doc``, ``dump-tokens``, ``dump-ast``.  Exit codes: 0 success, 1
+compile/runtime error, 2 usage error, 3 internal compiler error.
 
 Diagnostics always go to stderr; program output and status messages to stdout.
 """
@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     build = subparsers.add_parser("build", parents=[common],
                                   help="compile the project")
-    build.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    build.add_argument("path", nargs="?", default=argparse.SUPPRESS, help="project root or .lk file")
     build.add_argument("--release", action="store_true",
                        help="optimisation level 3")
     build.add_argument("--target", choices=("vm", "native", "elf"),
@@ -84,7 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = subparsers.add_parser("run", parents=[common],
                                 help="compile and execute the project")
-    run.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    run.add_argument("path", nargs="?", default=argparse.SUPPRESS, help="project root or .lk file")
     run.add_argument("--release", action="store_true",
                      help="optimisation level 3")
     run.add_argument("--target", choices=("vm", "native", "elf"),
@@ -94,12 +94,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     check = subparsers.add_parser("check", parents=[common],
                                   help="type-check without generating code")
-    check.add_argument("path", nargs="?", default=".",
+    check.add_argument("path", nargs="?", default=argparse.SUPPRESS,
                        help="project root or .lk file")
 
     fmt = subparsers.add_parser("fmt", parents=[common],
                                 help="format Larkin source files")
-    fmt.add_argument("path", nargs="+", default=["."],
+    fmt.add_argument("path", nargs="+", default=None,
                      help="files or directories to format")
     fmt.add_argument("--check", action="store_true",
                      help="exit 1 if any file would change; do not write")
@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
         "config", parents=[common],
         help="inspect or convert a Larkin config (.lkc / .config.lks / project.yml)",
     )
-    config.add_argument("path", nargs="?", default=".",
+    config.add_argument("path", nargs="?", default=argparse.SUPPRESS,
                         help="project root or config file")
     config.add_argument("--check", action="store_true",
                         help="validate only; print no config text")
@@ -127,6 +127,19 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print the effective config as JSON")
     config.add_argument("--emit", metavar="FILE",
                         help="write the effective config as project.yml-style YAML")
+
+    doc = subparsers.add_parser(
+        "doc", parents=[common],
+        help="link Larkin and installed-package docs into <project>/docs",
+    )
+    doc.add_argument("path", nargs="?", default=argparse.SUPPRESS,
+                     help="project root (default: LARKIN_PROJECT or .)")
+    doc.add_argument("--force", action="store_true",
+                     help="replace stale links that point somewhere else")
+    doc.add_argument("--check", action="store_true",
+                     help="report the link plan without writing anything")
+    doc.add_argument("--json", action="store_true",
+                     help="print the link plan as JSON")
 
     task = subparsers.add_parser(
         "task", parents=[common],
@@ -153,7 +166,7 @@ def build_parser() -> argparse.ArgumentParser:
     debug = subparsers.add_parser(
         "debug", parents=[common], help="run a program under the debugger"
     )
-    debug.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    debug.add_argument("path", nargs="?", default=argparse.SUPPRESS, help="project root or .lk file")
     debug.add_argument("--release", action="store_true",
                        help="optimisation level 3")
     debug.add_argument("--target", choices=("vm", "native", "elf"),
@@ -164,7 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
     lko = subparsers.add_parser(
         "lko", parents=[common], help="compile to a hexadecimal .lko bytecode file"
     )
-    lko.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    lko.add_argument("path", nargs="?", default=argparse.SUPPRESS, help="project root or .lk file")
     lko.add_argument("-o", "--output", help="output .lko path (default: <name>.lko)")
     lko.add_argument("--stdout", action="store_true",
                      help="write the LKO container to stdout")
@@ -174,7 +187,7 @@ def build_parser() -> argparse.ArgumentParser:
     nestle = subparsers.add_parser(
         "nestle", parents=[common], help="obfuscate a program into a .lko file (Nestle)"
     )
-    nestle.add_argument("path", nargs="?", default=".", help="project root or .lk file")
+    nestle.add_argument("path", nargs="?", default=argparse.SUPPRESS, help="project root or .lk file")
     nestle.add_argument("-o", "--output", help="output .lko path")
     nestle.add_argument("--key", help="Nestle XOR key (default: project.yml or random)")
     nestle.add_argument("--strip-debug", dest="strip_debug", action="store_true",
@@ -234,8 +247,20 @@ def _arg(args: argparse.Namespace, name: str, default: Any = None) -> Any:
     return getattr(args, name, default)
 
 
+def _project_default() -> Path:
+    """Default ``path`` for project-oriented commands.
+
+    ``LARKIN_PROJECT`` (0.2.5-Snapshot3) points at the user project so the
+    toolchain can be started from any working directory. An explicit ``path``
+    argument always wins; the environment only replaces the implicit ``.``.
+    """
+    from . import project
+
+    return project.project_env_root() or Path(".")
+
+
 def _target(args: argparse.Namespace) -> Path:
-    path = Path(_arg(args, "path", ".")).expanduser()
+    path = Path(_arg(args, "path", _project_default())).expanduser()
     if not path.exists():
         raise FileNotFoundError(f"path not found: {path}")
     return path
@@ -725,7 +750,7 @@ def _cmd_test(args: argparse.Namespace) -> int:
     from . import build as build_mod
 
     explicit = _arg(args, "path", None)
-    target = _target(args) if explicit else Path(".")
+    target = _target(args) if explicit else Path(_project_default())
     bag = DiagnosticBag()
     config = _load_config(target, bag)
     i18n = _make_i18n(_arg(args, "lang"), config)
@@ -746,7 +771,7 @@ def _cmd_fmt(args: argparse.Namespace) -> int:
     from . import fmt as fmt_mod
     from . import project as project_mod
 
-    raw_targets = _arg(args, "path", ["."])
+    raw_targets = _arg(args, "path", None) or [_project_default()]
     if isinstance(raw_targets, str):
         raw_targets = [raw_targets]
     targets = [Path(item).expanduser() for item in raw_targets]
@@ -831,7 +856,7 @@ def _cmd_task(args: argparse.Namespace) -> int:
     from . import project
 
     bag = DiagnosticBag()
-    root = project.find_project(Path.cwd())
+    root = project.find_project(_project_default())
     if root is None:
         print("error: no project config found in this directory or its parents",
               file=sys.stderr)
@@ -871,13 +896,49 @@ def _cmd_task(args: argparse.Namespace) -> int:
     return int(completed.returncode)
 
 
+def _cmd_doc(args: argparse.Namespace) -> int:
+    """Create the documentation links described by ``larkin doc``."""
+    import json
+
+    from . import doclinks, project
+
+    target = _target(args)
+    root = project.find_project(target.parent if target.is_file() else target)
+    if root is None:
+        print("error: no project config found", file=sys.stderr)
+        return 1
+    bag = DiagnosticBag()
+    config = project.load_project(root, bag)
+    renderer = Renderer(_make_i18n(_arg(args, "lang"), config),
+                        _arg(args, "color", ColorMode.AUTO))
+    if _report(bag, renderer,
+               warnings_as_errors=config.compiler.warnings_as_errors):
+        return 1
+    check = bool(_arg(args, "check"))
+    try:
+        plan = doclinks.link_documentation(
+            config,
+            force=bool(_arg(args, "force")),
+            check_only=check,
+        )
+    except doclinks.DocLinkError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if _arg(args, "json"):
+        print(json.dumps([item.as_dict() for item in plan], indent=2))
+    else:
+        for item in plan:
+            print(f"{item.status}: {item.link} -> {item.source}")
+    return 0
+
+
 def _cmd_config(args: argparse.Namespace) -> int:
     """Inspect, validate or convert the effective Larkin project config."""
     import json
 
     from . import config_dsl, project
 
-    target = Path(_arg(args, "path", ".")).expanduser()
+    target = Path(_arg(args, "path", _project_default())).expanduser()
     try:
         is_file = target.is_file()
     except OSError:  # pragma: no cover - defensive
@@ -999,6 +1060,7 @@ _COMMANDS = {
     "dump-ast": _cmd_dump_ast,
     "task": _cmd_task,
     "config": _cmd_config,
+    "doc": _cmd_doc,
 }
 
 

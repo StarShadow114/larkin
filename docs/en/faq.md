@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.5-Snapshot2** (the current snapshot on
+This page describes Larkin **0.2.5-Snapshot3** (the current snapshot on
 `develop`; `main` is still the last formal release 0.2.4). For
 release-by-release
 changes see [What's new in v0.2.5](version/v0.2.5.md),
@@ -143,7 +143,7 @@ The following are **implemented** and must not be listed as limitations:
   scope-inferred lifetimes and `move` (§8.7). Six new diagnostics
   (`E4001`–`E4006`) bring the catalog to 149 codes; the version string
   is `0.2.4` (§8.8). See [v0.2.4](version/v0.2.4.md).
-* **v0.2.5-Snapshot2** (current) — cross-module LSP hover/definition,
+* **v0.2.5-Snapshot1 / Snapshot2** — cross-module LSP hover/definition,
   `workspace/symbol`, import-name completion, `dependencies:` root scanning,
   the `std::yml` module, and a large `std::network` extension (HTTP verbs,
   URL helpers, DNS, TCP peer/address/poll helpers and UDP). The three 0.2.4
@@ -156,6 +156,15 @@ The following are **implemented** and must not be listed as limitations:
   conformance projects and the ISO/IEC-style
   [language specification](specification.md). See
   [v0.2.5](version/v0.2.5.md).
+
+* **v0.2.5-Snapshot3** (current) — location-independent startup:
+  `LARKIN_ROOT` selects the toolchain checkout and `LARKIN_PROJECT` selects the
+  user project, replacing hard-coded launcher paths and the implicit `.`
+  default. `larkin doc` links the bilingual toolchain docs to
+  `docs/larkin-docs` and each installed package's docs to
+  `docs/larkin-mod-docs/<name>`; `std::zip` reads and writes ZIP archives with
+  Base64 binary payloads and zip-slip-safe extraction. No new diagnostic codes.
+  See [v0.2.5](version/v0.2.5.md) §11.
 
 VirtualASM (`vas` 1.0.0 and 1.0.1) **adapt `vc784 >= 1.0.2`** under
 `VC784-ADAPT-001` r1p0. VirtualCPU-VC784 is an independent third-party package
@@ -345,7 +354,7 @@ consistent.
   implemented. See [v0.2.4](version/v0.2.4.md) for the details and the remaining limits
   (dependencies are not scanned; `.lks` scripts are analysed standalone). Both
   cross-module navigation and dependency scanning were added later in
-  [v0.2.5-Snapshot2](version/v0.2.5.md).
+  [What is new in v0.2.5](version/v0.2.5.md).
 * **v0.2.4-Snapshot2** adds the package manager and cross-module classes: `lmm`
   packs/installs/publishes `.lm` packages, declared packages live in
   `.larkin-venv` and are ensured automatically, package modules are imported

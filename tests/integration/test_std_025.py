@@ -1,4 +1,4 @@
-"""Integration tests for 0.2.5-Snapshot2: ``std::yml`` and network extensions.
+"""Integration tests for 0.2.5-Snapshot3: ``std::yml`` and network extensions.
 
 Programs are compiled and run with the real CLI; networking tests only use the
 loopback interface, so no external service is required.

@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-Snapshot2**
+> are the reference implementation. The current version is **v0.2.5-Snapshot3**
 > (the first snapshot of the 0.2.5 cycle on `develop`; `main` is still the last
 > formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
 > for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
@@ -222,7 +222,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   (`E4001`–`E4006`, 149 diagnostic codes); see
   [§8.5–§8.8](docs/en/version/v0.2.4.md#85-toolchain-debugger-colours-and-projectyml-tasks).
 
-* **v0.2.5-Snapshot2 (current snapshot)**: cross-module LSP hover/definition,
+* **v0.2.5-Snapshot1 / Snapshot2**: cross-module LSP hover/definition,
   `workspace/symbol`, import-name completion and `dependencies:` root scanning;
   `std::yml` YAML subset values; `std::network` gains HTTP verb wrappers, URL
   escaping/query helpers, DNS resolution, non-blocking TCP polls, peer/local
@@ -241,6 +241,16 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   and [bridge section of VASM_SPEC.md](VASM_SPEC.md), with a CI interop check
   against the VC784 Appendix A.8 baseline. See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md).
+
+* **v0.2.5-Snapshot3 (current snapshot)**: startup no longer depends on the
+  checkout or working directory — `LARKIN_ROOT` selects the toolchain and
+  `LARKIN_PROJECT` selects the user project. `larkin doc` links the bilingual
+  toolchain docs to `docs/larkin-docs` and installed-package docs to
+  `docs/larkin-mod-docs/<name>` (idempotent, `--check`/`--json`/`--force`).
+  `std::zip` adds ZIP archive support (`entries`, `has`, `read`/`read_b64`,
+  `write`/`write_b64`, `add_file`, `extract`) with zip-slip protection. The
+  diagnostic catalog stays at 149 codes. See
+  [What's new in v0.2.5](docs/en/version/v0.2.5.md#11-snapshot-3-location-independent-startup-larkin-doc-and-stdzip).
 
 ## Documentation
 
@@ -334,7 +344,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.5-Snapshot2.zip | head`.
+`unzip -l larkin-0.2.5-Snapshot3.zip | head`.
 
 ## Engineering conventions
 

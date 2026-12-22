@@ -907,3 +907,42 @@ adaptation statement`) in `StarShadow114/larkin-packages`.
   1.0.0 and 1.0.1, with §10.3 recording the release. `check-docs.py` remains
   at 60 files.
 
+
+## Phase 18 — v0.2.5-Snapshot3: location-independent startup, `larkin doc`, `std::zip`
+
+Version `0.2.5-Snapshot3` (`larkin/__init__.py`, `larkin/project.py`,
+`stdlib/std/sys.lk`, docs); PEP 440 `0.2.5.dev3` in `pyproject.toml`;
+ISO/IEC-style specification reference `LK-SPEC-0.2.5-S3`. `compiler_version`
+is part of the incremental cache key, so the first build after upgrading
+recompiles once as designed.
+
+* **Environment-selected locations.** `bin/larkin` and `bin/lmm` no longer
+  hard-code `~/codes/larkin` as the primary path: `LARKIN_ROOT` selects the
+  toolchain checkout, with a fallback to the launcher's own directory and a
+  last-resort Termux path. `larkin/project.py` gains `toolchain_root()` and
+  `project_env_root()` (`LARKIN_PROJECT`), and `larkin/cli.py` gains
+  `_project_default()` so the implicit `.` default of `path` for
+  project-oriented subcommands is replaced. Explicit `path` arguments win;
+  invalid environment values are ignored. CLI `path` defaults now use
+  `argparse.SUPPRESS` so "not given" is distinguishable.
+* **`larkin doc`** (`larkin/doclinks.py`): links `<project>/docs/larkin-docs`
+  to the toolchain's bilingual `docs/` and
+  `<project>/docs/larkin-mod-docs/<name>` to each valid installed lmm package
+  with `README.md` and/or `docs/*.md`. Absolute symlinks; idempotent;
+  conflict-safe (`--force` only replaces stale links and empty directories);
+  `--check` / `--json` / `--force` supported. Registered as the `doc`
+  subcommand in `larkin/cli.py`.
+* **`std::zip`** (`stdlib/std/zip.lk`): eight `_zip_*` builtins registered in
+  `larkin/bytecode.py`, `larkin/checker.py` (names/arity/returns) and
+  `larkin/vm.py`; wraps the host `zipfile` module with UTF-8 text and Base64
+  binary payloads. Entry names are validated (no absolute paths, `.`/`..`,
+  empty segments or NUL) and `extract` refuses zip-slip paths. Errors reuse
+  `R0012` (`R0015` for invalid Base64); the diagnostic catalog stays at 149
+  codes. LSP completion/hover lists `std::zip`.
+* **Docs and tests.** Bilingual `cli.md` §12/§18, `stdlib.md` §22,
+  `version/v0.2.5.md` §11 (11.1–11.4), FAQ, README, `project-config.md` and
+  `specification.md` updated symmetrically; `check-docs.py` still passes at 60
+  files. New `tests/unit/test_snapshot3.py` (15 tests) and
+  `tests/integration/test_snapshot3.py` (4 tests) cover the environment
+  defaults, doclink planner, zip registration and end-to-end `std::zip` /
+  `larkin doc` / `LARKIN_PROJECT` from another working directory.
