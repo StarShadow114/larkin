@@ -1,5 +1,5 @@
 # Larkin Language Specification
-**Reference**: LK-SPEC-0.2.5-S3. **Edition**: 0.2.5-Snapshot3.
+**Reference**: LK-SPEC-0.2.5-S4. **Edition**: 0.2.5-Snapshot4.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -498,7 +498,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-Snapshot3`.
+the edition string `0.2.5-Snapshot4`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -561,9 +561,9 @@ not extend the catalogue.
 0.2.5-S2    threads, async/await, std::sched, conformance examples, this spec
 ```
 
-Version strings shall be `0.2.5-Snapshot3` in `larkin/__init__.py`,
+Version strings shall be `0.2.5-Snapshot4` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5.dev3` in `pyproject.toml`.
+form `0.2.5.dev4` in `pyproject.toml`.
 
 ## Annex D (informative) Relationship to the guides
 This specification is a standards-style rewrite of the documentation set. The

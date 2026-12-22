@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-Snapshot3**
+> are the reference implementation. The current version is **v0.2.5-Snapshot4**
 > (the first snapshot of the 0.2.5 cycle on `develop`; `main` is still the last
 > formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
 > for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
@@ -242,7 +242,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   against the VC784 Appendix A.8 baseline. See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md).
 
-* **v0.2.5-Snapshot3 (current snapshot)**: startup no longer depends on the
+* **v0.2.5-Snapshot3**: startup no longer depends on the
   checkout or working directory — `LARKIN_ROOT` selects the toolchain and
   `LARKIN_PROJECT` selects the user project. `larkin doc` links the bilingual
   toolchain docs to `docs/larkin-docs` and installed-package docs to
@@ -251,6 +251,15 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   `write`/`write_b64`, `add_file`, `extract`) with zip-slip protection. The
   diagnostic catalog stays at 149 codes. See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md#11-snapshot-3-location-independent-startup-larkin-doc-and-stdzip).
+
+* **v0.2.5-Snapshot4 (current snapshot)**: a VSCode / VSCodium extension in
+  `editors/vscode/` — a dependency-free LSP client that starts `larkin lsp`
+  and bridges diagnostics, snippets, completion, hover, definitions, symbols,
+  signature help and folding ranges, plus TextMate highlighting for Larkin,
+  VirtualASM and the config DSL. No npm dependencies; the extension honours
+  `LARKIN_ROOT` / `LARKIN_PROJECT` from Snapshot3. See
+  [VSCode extension](editors/vscode/README.md) and
+  [What's new in v0.2.5](docs/en/version/v0.2.5.md#12-snapshot-4-vscode-extension-lsp-client-and-textmate-highlighting).
 
 ## Documentation
 
@@ -344,7 +353,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.5-Snapshot3.zip | head`.
+`unzip -l larkin-0.2.5-Snapshot4.zip | head`.
 
 ## Engineering conventions
 

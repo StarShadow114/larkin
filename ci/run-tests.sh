@@ -40,6 +40,17 @@ echo "== VC784 bridge interop (vc784 >= 1.0.2) =="
 "$PYTHON" ci/bridge-interop.py
 echo
 
+echo "== VSCode extension (node --check + LSP smoke) =="
+if command -v node > /dev/null 2>&1; then
+  node --check editors/vscode/src/extension.js
+  node --check editors/vscode/src/lsp-client.js
+  node --check editors/vscode/scripts/smoke.js
+  node editors/vscode/scripts/smoke.js
+else
+  echo "node not available; VSCode extension checks skipped"
+fi
+echo
+
 echo "== formatter check =="
 ./bin/larkin fmt --check examples benchmarks
 echo

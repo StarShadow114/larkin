@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.5-Snapshot3**（`develop` 上的当前快照；`main` 仍停留在上一个
+本页描述 Larkin **0.2.5-Snapshot4**（`develop` 上的当前快照；`main` 仍停留在上一个
 正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
@@ -122,12 +122,20 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   以及 ISO/IEC 风格的[语言规范](specification.md)。见
   [v0.2.5 新特性](version/v0.2.5.md)。
 
-* **v0.2.5-Snapshot3**（当前）—— 启动位置解耦：`LARKIN_ROOT` 指定工具链仓库，
+* **v0.2.5-Snapshot3** —— 启动位置解耦：`LARKIN_ROOT` 指定工具链仓库，
   `LARKIN_PROJECT` 指定用户项目，取代写死的启动脚本路径与隐式 `.` 默认值。
   `larkin doc` 把双语工具链文档链接到 `docs/larkin-docs`，把各已安装包文档链接到
   `docs/larkin-mod-docs/<模块名>`；`std::zip` 提供 ZIP 归档读写，二进制用
   Base64，解压带 zip-slip 防护。未新增诊断码。见
   [v0.2.5 新特性](version/v0.2.5.md) 第 11 节。
+
+* **v0.2.5-Snapshot4**（当前）—— VSCode / VSCodium 扩展
+  （`editors/vscode/`）：零 npm 依赖的 LSP 客户端，启动 `larkin lsp` 并接管
+  诊断、片段补全、hover、跳转、文档/工作区符号、签名帮助与折叠；另有
+  `.lk`/`.lks`、`.vas`、`.lkc`/`.config.lks` 的 TextMate 高亮。设置项包括
+  服务器命令、`LARKIN_ROOT`/`LARKIN_PROJECT`、诊断语言与低内存模式。未新增
+  诊断码；见 [v0.2.5 新特性](version/v0.2.5.md) 第 12 节与
+  [扩展 README](../../editors/vscode/README.md)。
 
 VirtualASM（`vas` 1.0.0 与 1.0.1）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
 VirtualCPU-VC784 是由 StarShadow114 维护的独立第三方包；其 TRM 与附录 A 拥有

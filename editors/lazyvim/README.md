@@ -1,4 +1,6 @@
-# Larkin for LazyVim / Neovim
+# Larkin for LazyVim
+
+> VSCode / VSCodium users: see [editors/vscode/README.md](../vscode/README.md) (0.2.5-Snapshot4). / Neovim
 
 This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the

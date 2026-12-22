@@ -1,0 +1,163 @@
+{
+  "name": "larkin",
+  "displayName": "Larkin Language",
+  "description": "Larkin language support: bundled LSP client, TextMate highlighting and VirtualASM/config-DSL grammars.",
+  "version": "0.2.5",
+  "publisher": "starshadow114",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "larkin",
+    "virtualasm",
+    "lsp"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:larkin",
+    "onLanguage:vas",
+    "onLanguage:larkinconfig",
+    "workspaceContains:project.yml",
+    "workspaceContains:.config.lks"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "larkin",
+        "aliases": [
+          "Larkin",
+          "larkin"
+        ],
+        "extensions": [
+          ".lk",
+          ".lks"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "vas",
+        "aliases": [
+          "VirtualASM",
+          "vas"
+        ],
+        "extensions": [
+          ".vas"
+        ],
+        "configuration": "./language-configuration-vas.json"
+      },
+      {
+        "id": "larkinconfig",
+        "aliases": [
+          "Larkin Config DSL",
+          "larkinconfig"
+        ],
+        "extensions": [
+          ".lkc",
+          ".lkconfig"
+        ],
+        "filenames": [
+          ".config.lks"
+        ],
+        "configuration": "./language-configuration-config.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "larkin",
+        "scopeName": "source.larkin",
+        "path": "./syntaxes/larkin.tmLanguage.json"
+      },
+      {
+        "language": "vas",
+        "scopeName": "source.vas",
+        "path": "./syntaxes/vas.tmLanguage.json"
+      },
+      {
+        "language": "larkinconfig",
+        "scopeName": "source.larkinconfig",
+        "path": "./syntaxes/larkinconfig.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "larkin.restartServer",
+        "title": "Larkin: Restart Language Server"
+      },
+      {
+        "command": "larkin.serverStatus",
+        "title": "Larkin: Show Language Server Status"
+      }
+    ],
+    "configuration": {
+      "title": "Larkin",
+      "properties": {
+        "larkin.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the `larkin lsp` language server for Larkin, VirtualASM and config-DSL files."
+        },
+        "larkin.lsp.command": {
+          "type": "string",
+          "default": "larkin",
+          "description": "Executable that starts the server (`larkin lsp`); set an absolute path or use `python3`."
+        },
+        "larkin.lsp.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Arguments passed to the executable, e.g. [\"-m\", \"larkin.lsp\"] for python3."
+        },
+        "larkin.toolchainRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Sets LARKIN_ROOT for the server (0.2.5-Snapshot3); empty means inherit the environment."
+        },
+        "larkin.projectRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Sets LARKIN_PROJECT for the server; empty means the opened workspace folder."
+        },
+        "larkin.lang": {
+          "type": "string",
+          "enum": [
+            "",
+            "en",
+            "zh"
+          ],
+          "default": "",
+          "description": "Diagnostic language; empty defers to project.yml / LARKIN_LANG."
+        },
+        "larkin.light": {
+          "type": "boolean",
+          "default": false,
+          "description": "Low-memory mode: diagnostics on save, project scanning still enabled."
+        },
+        "larkin.diagnosticsOnChange": {
+          "type": "boolean",
+          "default": true,
+          "description": "Publish diagnostics on every change (disable for large projects)."
+        },
+        "larkin.projectAnalysis": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scan project, dependency and stdlib modules for cross-file diagnostics."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "node --check src/extension.js && node --check src/lsp-client.js && node --check scripts/smoke.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

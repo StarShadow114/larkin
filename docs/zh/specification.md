@@ -1,5 +1,5 @@
 # Larkin 语言规范
-**编号**：LK-SPEC-0.2.5-S3。**版本**：0.2.5-Snapshot3。
+**编号**：LK-SPEC-0.2.5-S4。**版本**：0.2.5-Snapshot4。
 **状态**：语言、工具链与运行时的规范性规范。
 
 本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
@@ -391,7 +391,7 @@ VirtualASM 应为内嵌虚拟汇编语言，具备含 `HLT` 与 `CALL_LK` 在内
 `std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
 与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
 UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
-字符串 `0.2.5-Snapshot3`。
+字符串 `0.2.5-Snapshot4`。
 
 `examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
 访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
@@ -452,7 +452,7 @@ R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
 ```
 
 版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
-文档中应为 `0.2.5-Snapshot3`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5.dev3`。
+文档中应为 `0.2.5-Snapshot4`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5.dev4`。
 
 ## 附录 D（资料性）与指南的关系
 本规范是文档体系的标准体例重写。学习语言时仍推荐按指南顺序阅读：

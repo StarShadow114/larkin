@@ -1,0 +1,171 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Larkin",
+  "scopeName": "source.larkin",
+  "patterns": [
+    {
+      "include": "#doc-comment"
+    },
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#directives"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#borrow"
+    },
+    {
+      "include": "#turbofish"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.larkin",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.double-slash.larkin",
+          "match": "//(?!/).*$"
+        },
+        {
+          "name": "comment.line.number-sign.larkin",
+          "match": "#(?!\\s*(?:cfg|let|define)\\b).*$"
+        }
+      ]
+    },
+    "doc-comment": {
+      "name": "comment.line.documentation.larkin",
+      "match": "^\\s*(///.*)$"
+    },
+    "directives": {
+      "name": "meta.preprocessor.larkin",
+      "match": "^\\s*#\\s*(cfg|let|define)\\b.*$",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.larkin"
+        }
+      }
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.larkin",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.larkin",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.larkin",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.larkin",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.raw.larkin",
+          "match": "r\"[^\\\"]*\""
+        },
+        {
+          "name": "string.quoted.triple.larkin",
+          "begin": "\"\"\"",
+          "end": "\"\"\""
+        }
+      ]
+    },
+    "numbers": {
+      "name": "constant.numeric.larkin",
+      "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\b"
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.larkin",
+          "match": "\\b(?:if|else|match|while|for|in|do|until|break|continue|return|try|except|finally|guard|defer|with|yield)\\b"
+        },
+        {
+          "name": "keyword.declaration.larkin",
+          "match": "\\b(?:fn|let|mut|lazy|import|export|from|as|class|struct|enum|trait|impl|type|mod|team|together|share|move)\\b"
+        },
+        {
+          "name": "keyword.control.async.larkin",
+          "match": "\\b(?:async|await)\\b"
+        },
+        {
+          "name": "keyword.operator.word.larkin",
+          "match": "\\b(?:and|or|not|is)\\b"
+        },
+        {
+          "name": "constant.language.larkin",
+          "match": "\\b(?:true|false|nil|self)\\b"
+        },
+        {
+          "name": "support.function.attribute.larkin",
+          "match": "@[A-Za-z_]\\w*"
+        }
+      ]
+    },
+    "types": {
+      "name": "support.type.larkin",
+      "match": "\\b(?:Int|Float|Bool|Char|Str|Void|Any|File|Error|Array|Tuple)\\b(?:::[A-Za-z_]\\w*)?"
+    },
+    "builtins": {
+      "name": "support.function.builtin.larkin",
+      "match": "\\b(?:print|println|eprintln|input|len|push|panic|assert|str|int|float|CustomError)\\b"
+    },
+    "borrow": {
+      "match": "&(?:mut\\b)?",
+      "name": "keyword.operator.borrow.larkin"
+    },
+    "turbofish": {
+      "name": "meta.turbofish.larkin",
+      "match": "::[ \\t]*<[ \\t]*([A-Za-z_]\\w*)[ \\t]*>",
+      "captures": {
+        "1": {
+          "name": "support.type.larkin"
+        }
+      }
+    },
+    "functions": {
+      "name": "entity.name.function.larkin",
+      "match": "\\b(?:fn\\s+)?([A-Za-z_]\\w*)\\s*(?=\\()"
+    },
+    "operators": {
+      "name": "keyword.operator.larkin",
+      "match": "(?:->|=>|\\.\\.=?|==|!=|<=|>=|\\+|-|\\*|/|%|\\^|&|\\||!|\\?|:=|::|<|>|=(?!=))"
+    }
+  }
+}

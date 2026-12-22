@@ -1,4 +1,4 @@
-"""Unit tests for 0.2.5-Snapshot3.
+"""Unit tests for 0.2.5-Snapshot4.
 
 Covers the new `async`/`await` syntax (keywords, AST, checker and codegen),
 the deterministic scheduler backend, the enhanced thread backend, the async
@@ -215,8 +215,8 @@ class SpecificationTests(unittest.TestCase):
         zh = (_ROOT / "docs" / "zh" / "specification.md").read_text(encoding="utf-8")
         self.assertIn("ISO/IEC", en)
         self.assertIn("ISO/IEC", zh)
-        self.assertIn("0.2.5-Snapshot3", en)
-        self.assertIn("0.2.5-Snapshot3", zh)
+        self.assertIn("0.2.5-Snapshot4", en)
+        self.assertIn("0.2.5-Snapshot4", zh)
         levels_en = [len(x) - len(x.lstrip("#")) for x in en.splitlines() if x.startswith("#")]
         levels_zh = [len(x) - len(x.lstrip("#")) for x in zh.splitlines() if x.startswith("#")]
         self.assertEqual(levels_en, levels_zh)

@@ -40,7 +40,7 @@ def _text(relative: str) -> str:
 
 class CompletionTests(unittest.TestCase):
     def test_version_is_still_024(self) -> None:
-        self.assertEqual(__version__, "0.2.5-Snapshot3")
+        self.assertEqual(__version__, "0.2.5-Snapshot4")
 
     def test_move_is_completed_with_documentation(self) -> None:
         items = completion_items("", None, {"line": 0, "character": 0})

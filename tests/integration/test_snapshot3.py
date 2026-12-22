@@ -1,4 +1,4 @@
-"""End-to-end tests for 0.2.5-Snapshot3.
+"""End-to-end tests for 0.2.5-Snapshot4.
 
 Drives the real CLI for `std::zip`, the `larkin doc` subcommand and the
 `LARKIN_ROOT` / `LARKIN_PROJECT` environment-selected locations from a

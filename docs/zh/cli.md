@@ -42,7 +42,7 @@ commands:
 | `--color` | `auto`、`always`、`never` | 诊断信息与 `debug` 界面的 ANSI 上色策略，默认 `auto`，仅在 TTY 下上色；`NO_COLOR` 与 `TERM=dumb` 会禁用。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot3`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-Snapshot4`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -359,3 +359,14 @@ larkin doc path/to/project
 `--force` 只替换失效符号链接与空目录。`--check` 只报告
 `planned` / `unchanged` / `conflict`，不创建任何内容。缺少项目配置、找不到工具链
 文档或不支持符号链接时报错并退出 1。
+
+## 19. VSCode / VSCodium 扩展
+
+0.2.5-Snapshot4 新增。`editors/vscode/` 是带零 npm 依赖 LSP 客户端
+（`src/lsp-client.js`、`src/extension.js`）的 VSCode 扩展：启动 `larkin lsp`，
+发送 `initialize` / `initialized` 与 `larkin` 设置，回放已打开文档，并把诊断、
+片段补全、hover、跳转、文档/工作区符号、签名帮助与折叠映射到 VSCode 提供者。
+TextMate 语法覆盖 Larkin、`.vas` 与配置 DSL。设置项（`larkin.lsp.command`、
+`larkin.lsp.args`、`larkin.toolchainRoot`、`larkin.projectRoot`、`larkin.lang`、
+`larkin.light` 等）见[扩展 README](../../editors/vscode/README.md)。
+不需要 npm 包；编译器不随扩展打包。

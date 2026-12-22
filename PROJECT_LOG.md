@@ -946,3 +946,42 @@ recompiles once as designed.
   `tests/integration/test_snapshot3.py` (4 tests) cover the environment
   defaults, doclink planner, zip registration and end-to-end `std::zip` /
   `larkin doc` / `LARKIN_PROJECT` from another working directory.
+
+## Phase 19 — v0.2.5-Snapshot4: VSCode extension (LSP client + highlighting)
+
+Version `0.2.5-Snapshot4` (`larkin/__init__.py`, `larkin/project.py`,
+`stdlib/std/sys.lk`, docs); PEP 440 `0.2.5.dev4` in `pyproject.toml`;
+`LK-SPEC-0.2.5-S4` in the ISO/IEC-style specification. The incremental cache
+key changes once as designed.
+
+* **Extension** (`editors/vscode/`): `package.json` declares three languages
+  (`larkin`, `vas`, `larkinconfig`), three TextMate grammars, language
+  configurations, activation events, two commands
+  (`larkin.restartServer`, `larkin.serverStatus`) and nine settings.
+  `dependencies` / `devDependencies` are empty: `src/lsp-client.js` implements
+  JSON-RPC `Content-Length` framing with `node:child_process`, and
+  `src/extension.js` bridges it to the VSCode API.
+* **Starting the LSP**: the client spawns `larkin lsp` (configurable command +
+  args), sends `initialize` with `snippetSupport` and workspace folders, then
+  `initialized` / `workspace/didChangeConfiguration`, and replays open
+  documents. Incremental `didChange`, `didOpen`, `didSave`, `didClose` and a
+  `larkin` diagnostic collection are wired up. Completion (snippets), hover,
+  definition, document/workspace symbols, signature help and folding ranges
+  are registered as VSCode providers. `larkin.toolchainRoot` /
+  `larkin.projectRoot` inject Snapshot3's `LARKIN_ROOT` / `LARKIN_PROJECT`;
+  any `larkin.*` setting change restarts the server; stderr goes to the
+  `Larkin Language Server` output channel.
+* **Highlighting**: `source.larkin` covers `#`/`//`/`///`/`/* */` comments,
+  `#cfg`/`#let` directives, strings, numeric literals, all keywords
+  (`async`/`await`, `move`, `team`/`together`/`share`, `guard`, `defer`,
+  `finally`, ...), types/subcategories, builtins, `&mut`, `::<T>` and
+  operators; `source.vas` covers opcodes/`CALL_LK`, registers, labels and
+  immediates; `source.larkinconfig` covers keys, `task <name>`, strings and
+  punctuation. Regex grammars share the documented nested-block-comment limit.
+* **Docs and tests**: bilingual `cli.md` §19 and `version/v0.2.5.md` §12
+  (12.1–12.4), FAQ, README, `editors/vscode/README.md` (English + 中文),
+  project-config/specification version strings; `check-docs.py` remains at 60
+  files. `editors/vscode/scripts/smoke.js` drives the real server through the
+  bundled client; `tests/unit/test_snapshot4.py` (12 tests) and
+  `tests/integration/test_snapshot4.py` (3 tests) plus a `node --check` /
+  smoke stage in `ci/run-tests.sh` guard the assets.

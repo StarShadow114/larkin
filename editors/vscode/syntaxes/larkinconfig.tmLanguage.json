@@ -1,0 +1,69 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Larkin Config DSL",
+  "scopeName": "source.larkinconfig",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#task"
+    },
+    {
+      "include": "#keys"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#values"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.larkinconfig",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.larkinconfig",
+          "match": "(?://|#).*$"
+        }
+      ]
+    },
+    "task": {
+      "name": "meta.task.larkinconfig",
+      "match": "\\b(task)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.larkinconfig"
+        },
+        "2": {
+          "name": "entity.name.function.larkinconfig"
+        }
+      }
+    },
+    "keys": {
+      "name": "variable.other.key.larkinconfig",
+      "match": "^\\s*([A-Za-z_][\\w.-]*)\\s*(?==|\\{)"
+    },
+    "strings": {
+      "name": "string.quoted.double.larkinconfig",
+      "begin": "\"",
+      "end": "\""
+    },
+    "values": {
+      "name": "constant.language.larkinconfig",
+      "match": "\\b(?:true|false|null|nil|\\d+(?:\\.\\d+)?)\\b"
+    },
+    "punctuation": {
+      "name": "punctuation.separator.larkinconfig",
+      "match": "[=\\{\\}\\[\\],]"
+    }
+  }
+}

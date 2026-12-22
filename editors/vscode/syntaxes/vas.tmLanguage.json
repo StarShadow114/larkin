@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "VirtualASM",
+  "scopeName": "source.vas",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#labels"
+    },
+    {
+      "include": "#instructions"
+    },
+    {
+      "include": "#registers"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#strings"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.vas",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.line.vas",
+          "match": "(?://|#|;).*$"
+        }
+      ]
+    },
+    "labels": {
+      "name": "entity.name.label.vas",
+      "match": "^\\s*([A-Za-z_]\\w*):"
+    },
+    "instructions": {
+      "name": "keyword.opcode.vas",
+      "match": "\\b(?:MOVI|ADD|SUB|MUL|DIV|MOD|AND|OR|XOR|NOT|SHL|SHR|LOAD|STORE|JMP|JZ|JNZ|CALL|RET|HALT|NOP|PUSH|POP|CMP|SET|IN|OUT|INT|IRET|CALL_LK|PRIV|MOV|LEA|TRAP)\\b"
+    },
+    "registers": {
+      "name": "variable.other.register.vas",
+      "match": "\\b(?:r[0-9]|r1[0-5]|sp|pc|fp)\\b"
+    },
+    "numbers": {
+      "name": "constant.numeric.vas",
+      "match": "\\b(?:0[xX][0-9a-fA-F]+|[-+]?\\d+)\\b"
+    },
+    "strings": {
+      "name": "string.quoted.double.vas",
+      "begin": "\"",
+      "end": "\""
+    }
+  }
+}
