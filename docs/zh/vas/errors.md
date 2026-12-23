@@ -29,7 +29,7 @@ fn main() -> Void {
 }
 ```
 
-* `VASM` 错误码是 VirtualASM 库错误码，不是编译器消息表错误码。编译器诊断目录（149 个
+* `VASM` 错误码是 VirtualASM 库错误码，不是编译器消息表错误码。编译器诊断目录（152 个
   `E`/`W`/`R` 码）见 [../error-codes.md](../error-codes.md)；`VASM*` 不会由解析器、检查器或
   字节码虚拟机抛出。
 

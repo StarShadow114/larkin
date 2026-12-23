@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.5-Snapshot4** (the current snapshot on
+This page describes Larkin **0.2.5-PreRelease1** (the current snapshot on
 `develop`; `main` is still the last formal release 0.2.4). For
 release-by-release
 changes see [What's new in v0.2.5](version/v0.2.5.md),
@@ -75,10 +75,10 @@ these work:
 |---|---|
 | raw pointers / manual memory management | not implemented; managed `&x` / `*p` pointers only |
 | dynamic traits / trait objects (`dyn Trait`) | not implemented; static dispatch only; `E3020` |
-| trait bounds (`[T: Show]`) and `where` clauses | not implemented; `E3027` |
-| string interpolation | not implemented |
+| trait bounds (`[T: Show]`) and `where` clauses | implemented in 0.2.5-PreRelease1; missing `impl` is `E3030` |
+| string interpolation | implemented in 0.2.5-PreRelease1 as `$"...{expr}..."` |
 | method/function overloading by type | not implemented |
-| default or named arguments | not implemented |
+| default arguments | implemented in 0.2.5-PreRelease1 (`= expr`); named arguments still not implemented |
 | implicit numeric conversions | intentionally rejected; `E3002` |
 | multi-line flow YAML collections | not supported by the config parser; **E0611** |
 | machine-code native compilation | not implemented; `native` is a zipapp |
@@ -150,7 +150,8 @@ The following are **implemented** and must not be listed as limitations:
   formal-release batches get an editor wrap-up, and `.lkc` / `.lkconfig` /
   `.config.lks` add the Larkin config DSL with `larkin config`. The 0.2.4
   leftovers (`sys::version()` and the R0014 wording) are fixed. The catalog
-  stays at 149 codes. Snapshot 2 adds the multithreading enhancements,
+  stays at 149 codes through Snapshot 4; PreRelease1 adds `E3030`–`E3032`
+  and reaches 152 codes. Snapshot 2 adds the multithreading enhancements,
   `async`/`await` with `std::future`, the deterministic `std::sched` for
   FakeOS kernels, the `examples/syntax-all` and `examples/network-all`
   conformance projects and the ISO/IEC-style
@@ -166,7 +167,7 @@ The following are **implemented** and must not be listed as limitations:
   Base64 binary payloads and zip-slip-safe extraction. No new diagnostic codes.
   See [v0.2.5](version/v0.2.5.md) §11.
 
-* **v0.2.5-Snapshot4** (current) — a VSCode / VSCodium extension
+* **v0.2.5-PreRelease1** (current) — a VSCode / VSCodium extension
   (`editors/vscode/`): a zero-npm-dependency LSP client that launches
   `larkin lsp` and exposes diagnostics, snippet completion, hover,
   go-to-definition, document/workspace symbols, signature help and folding,

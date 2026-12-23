@@ -1,10 +1,10 @@
 # Larkin for VSCode
 
-Larkin language support for VSCode / VSCodium (0.2.5-Snapshot4): a bundled,
+Larkin language support for VSCode / VSCodium (0.2.5-PreRelease1): a bundled,
 dependency-free LSP client plus TextMate syntax highlighting for Larkin
 sources, VirtualASM assembly and the Larkin config DSL.
 
-> **中文**：VSCode / VSCodium 的 Larkin 扩展（0.2.5-Snapshot4）。自带零 npm
+> **中文**：VSCode / VSCodium 的 Larkin 扩展（0.2.5-PreRelease1）。自带零 npm
 > 依赖的 LSP 客户端，负责启动 `larkin lsp` 并接管补全、诊断、跳转；另带
 > Larkin、VirtualASM 与配置 DSL 的 TextMate 高亮。
 
@@ -100,7 +100,9 @@ Three TextMate grammars are contributed:
   documentation comments, `#cfg` / `#let` directives, raw/triple/single/double
   quoted strings, hex/binary/decimal/float literals, control and declaration
   keywords (including `async` / `await`, `move`, `team` / `together` / `share`,
-  `guard`, `defer`, `finally`), word operators, primitive types and
+  `guard`, `defer`, `finally`, `const` / `static` / `switch` / `case` /
+  `default` / `where`), word operators, interpolated `$"...{expr}..."` strings,
+  primitive types and
   `Type::Subcategory`, builtins, `&mut` borrows, `::<T>` turbofish, function
   names, attributes and operators.
 * **`source.vas`** (`.vas`): opcodes (including `CALL_LK`), `r0`–`r15` / `sp` /
@@ -114,7 +116,9 @@ block comments are beyond what a regex grammar can express; the first `*/`
 closes the region.
 
 **中文**：高亮覆盖 0.2.4/0.2.5 新增语法（`async`/`await`、`move`、`&mut`、
-`::<T>`、文档注释），并补齐 `.vas` 与 `.lkc` 文件类型。跳转、补全与诊断由
+`::<T>`、文档注释），并补齐 `.vas` 与 `.lkc` 文件类型。预发布 1 追加
+`const`/`static`/`switch`/`case`/`default`/`where` 关键字与 `$"..."` 插值
+区域，`{}` 内表达式按普通语法着色。跳转、补全与诊断由
 同一个 `larkin lsp` 进程提供，不需要另外安装扩展。
 
 ## 5. Verification / 验证

@@ -6,7 +6,8 @@ error[E3005]: Wrong number of arguments: expected 2
   |
   = explanation:
     The call supplies a different number of arguments than the function declares.
-    Every parameter must be given; default arguments are not part of Larkin.
+    Trailing parameters with a default value may be omitted; every parameter
+    without a default must still be given.
   = help:
     Pass exactly the declared arguments:
       fn add(a: Int, b: Int) -> Int { a + b }

@@ -31,7 +31,7 @@ CONFIG = '''
 # comment
 config {
     name = "dsl-demo"
-    version = "0.2.5-Snapshot4"
+    version = "0.2.5-PreRelease1"
     entry = "src/main.lk"
     lang = "en"
     authors = ["me", "you"]

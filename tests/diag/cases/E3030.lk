@@ -1,0 +1,4 @@
+// E3030 trait bound not satisfied: Int does not implement Show.
+trait Show { fn show(self) -> Str }
+fn display[T: Show](v: T) -> Str { str(v) }
+fn main() -> Void { print(display(3)) }

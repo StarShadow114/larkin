@@ -1321,16 +1321,17 @@ fn answer() -> Int {
 ### E3027 · unsupported feature
 
 ```larkin
-fn print_all[T: Show](items: [T]) -> Void {}   // trait bounds are not implemented
+fn identity[T](x: T) -> T { x }
+let g = identity          // uninstantiated generic function value
 ```
 
 ```larkin
-fn print_all(items: [Int]) -> Void {
-    for i in 0..len(items) {
-        println(str(items[i]))
-    }
-}
+fn identity[T](x: T) -> T { x }
+let value = identity::<Int>(1)
 ```
+
+Trait bounds (`[T: Show]`) and `where` clauses are implemented in
+0.2.5-PreRelease1 (see §13); a missing implementation reports E3030 instead.
 
 ### E3028 · runtime type test is not supported for this type
 
@@ -2335,8 +2336,62 @@ VirtualASM — the embedded virtual assembly used by the `vas` extension package
 and the FakeOS demo — has its own error codes, `VASM101`–`VASM105` (assembly)
 and `VASM201`–`VASM212` (runtime), all with messages beginning `line N: `. They
 are **library** codes of the VirtualASM subsystem, not compiler diagnostics, so
-they are not part of the 149-code `E`/`W`/`R` catalog above and are not emitted
+they are not part of the 152-code `E`/`W`/`R` catalog above and are not emitted
 by the parser, checker or bytecode VM. From Larkin they surface as catchable
 `CustomError(E, "VASMxxx", "line N: ...")` values; from Python as
 `larkin.vas.VasError`. The complete reference is
 [vas/errors.md](vas/errors.md).
+
+## 13. Pre-release 1 diagnostics (E3030–E3032)
+
+The 0.2.5-PreRelease1 language extensions add three bilingual codes; the
+catalog grows from 149 to 152 codes.
+
+### E3030 — Trait bound not satisfied
+
+Trigger: calling a generic function whose `[T: Show]` or `where` bound is not
+implemented by the substituted type argument.
+
+```larkin
+trait Show { fn show(self) -> Str }
+fn display[T: Show](x: T) -> Str { str(x) }
+fn main() -> Void { print(display(3)) }   // E3030: Int must implement Show
+```
+
+Fix: add `impl Show for Foo { ... }` and call `display(Foo { ... })`, or remove
+the bound. Associated-type bounds (`U::Output: Debug`) are parsed and exported
+in the interface but are not checked yet (specification clause 19.3).
+
+### E3031 — compile-time constant expression required
+
+Trigger: a `const` initializer or a default argument value that calls a
+function, reads another binding or uses a block. Only literals and unary
+operators on literals are allowed; the constant value is stored in the module
+interface so importing modules can supply omitted arguments.
+
+```larkin
+const X: Int = 1 + 1                                // E3031
+fn f(x: Int, y: Int = 1 + 1) -> Int { x + y }      // E3031
+const MAX: Int = 1024                               // OK
+fn g(x: Int, y: Int = 10) -> Int { x + y }         // OK
+```
+
+Fix: write a literal, or declare `static` / `let` for computed values.
+
+### E3032 — mutable static requires a `&mut` borrow
+
+Trigger: assigning through the plain name of a `static mut` binding.
+
+```larkin
+static mut COUNTER: Int = 0
+fn main() -> Void { COUNTER = 5 }   // E3032
+```
+
+Fix: take an exclusive borrow and write through the pointer:
+
+```larkin
+let p = &mut COUNTER
+*p = 5
+```
+
+The existing borrow-conflict codes `E4001`–`E4006` apply to the pointer.

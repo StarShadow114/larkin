@@ -35,7 +35,8 @@
   "export" "as" "from" "true" "false" "nil" "lazy" "try" "except"
   "finally" "raise" "with" "class" "newtype" "type" "super" "believe"
   "and" "or" "not" "do" "until" "guard" "defer" "is"
-  "team" "together" "share" "move"
+  "team" "together" "share" "move" "async" "await"
+  "const" "static" "switch" "case" "default" "where"
 ] @keyword
 
 ; ---------------------------------------------------------------------------
@@ -109,3 +110,12 @@
 ; ---------------------------------------------------------------------------
 ["(" ")" "[" "]" "{" "}"] @punctuation.bracket
 ["," ";" ":" "::" "."] @punctuation.delimiter
+
+; 0.2.5-PreRelease1 syntax (inert until a matching grammar is installed).
+(interpolated_string) @string
+(interpolation "{" @punctuation.bracket "}" @punctuation.bracket)
+(switch_expression "switch" @keyword "case" @keyword "default" @keyword)
+(storage_declaration "const" @keyword "static" @keyword)
+(where_clause "where" @keyword)
+(type_bound (type_identifier) @type)
+(typed_empty_array (type_identifier) @type)

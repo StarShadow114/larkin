@@ -74,6 +74,46 @@
     "strings": {
       "patterns": [
         {
+          "name": "string.interpolated.larkin",
+          "begin": "\\$\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.larkin",
+              "match": "\\\\."
+            },
+            {
+              "name": "meta.interpolation.larkin",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.larkin"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.larkin"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#keywords"
+                },
+                {
+                  "include": "#types"
+                },
+                {
+                  "include": "#numbers"
+                },
+                {
+                  "include": "#operators"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.larkin",
           "begin": "\"",
           "end": "\"",
@@ -114,11 +154,11 @@
       "patterns": [
         {
           "name": "keyword.control.larkin",
-          "match": "\\b(?:if|else|match|while|for|in|do|until|break|continue|return|try|except|finally|guard|defer|with|yield)\\b"
+          "match": "\\b(?:if|else|match|while|for|in|do|until|break|continue|return|try|except|finally|guard|defer|with|switch|case|default)\\b"
         },
         {
           "name": "keyword.declaration.larkin",
-          "match": "\\b(?:fn|let|mut|lazy|import|export|from|as|class|struct|enum|trait|impl|type|mod|team|together|share|move)\\b"
+          "match": "\\b(?:fn|let|mut|lazy|import|export|from|as|class|struct|enum|trait|impl|type|mod|team|together|share|move|const|static)\\b"
         },
         {
           "name": "keyword.control.async.larkin",
@@ -135,6 +175,10 @@
         {
           "name": "support.function.attribute.larkin",
           "match": "@[A-Za-z_]\\w*"
+        },
+        {
+          "name": "keyword.operator.bounds.larkin",
+          "match": "\\bwhere\\b"
         }
       ]
     },

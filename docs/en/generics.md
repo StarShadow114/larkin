@@ -150,38 +150,44 @@ impl Show for Box[Int] {
 ```
 
 An `impl` block must live in the module that declares the type, otherwise it is
-**E3025**. Trait bounds on type parameters are still not supported (section 4).
+**E3025**. Function type parameters may carry trait bounds (section 4).
 
-## 4. No trait bounds — explicitly not implemented
+## 4. Trait bounds (0.2.5-PreRelease1)
 
-Larkin has **no trait bounds**. You cannot write:
+A function's type-parameter list may constrain its parameters:
 
 ```larkin
-fn print_all[T: Show](items: [T]) -> Void {   // error E3027
-    for i in 0..len(items) {
-        println(items[i].show())
-    }
+fn print_all[T: Show](items: [T]) -> Void {
+    for i in 0..len(items) { println(items[i].show()) }
 }
 ```
 
-and there is no `where` clause. Generic bodies are checked as written, so a
-generic function may only use operations that are valid for **every** `T` — which
-in practice means passing values around, storing them in structures, comparing
-them structurally, and calling non-generic functions that accept them. To call a
-trait method on a generic value you must know its concrete type; the usual
-workaround in Larkin's subset is to write a small non-generic wrapper function
-for each concrete type, or to take the concrete type directly.
+Bounds may also be added in a `where` clause before the body, and combined
+with `+`:
 
-This is a deliberate limitation of the implemented subset, not an oversight:
+```larkin
+fn format[T](x: T) -> Str where T: Show + Eq { str(x) }
+```
 
-* no bounds (`[T: Show]`) — **E3027**;
-* no `where` clauses — **E3027**;
-* no `impl Trait` in argument/return position — **E3027**;
-* no dynamic dispatch on a type parameter — **E3020** for trait-as-type attempts.
+When the function is instantiated (including via `::<...>`), the checker
+substitutes the actual type arguments and verifies that an
+`impl Trait for Type` block exists for every bound. A missing implementation
+is **E3030**; monomorphisation and `FnSig` interfaces are otherwise unchanged.
+Associated-type bounds (`U::Output: Debug`) are parsed and exported in the
+interface but are not checked yet (specification clause 19.3).
 
-Dynamic trait objects (`dyn Trait`) do not exist either. Traits are always
-statically dispatched: a method call is resolved from the receiver's concrete
-type at compile time.
+Bounds are function-only: `struct S[T: Foo]` is **E1012**. Generic bodies are
+still checked as written, so a bound does not make a trait method callable on
+an unconstrained value — the bound is a call-site requirement, not a new
+dispatch mechanism. Deliberately still absent:
+
+* `impl Trait` in argument/return position — **E3027**;
+* dynamic trait objects (`dyn Trait`) — **E3020** for trait-as-type attempts;
+* generic classes and method overloading by type — **E3027**.
+
+Traits remain statically dispatched: method calls are resolved at compile time
+from the receiver's concrete type. See [language-reference.md](language-reference.md)
+§27.1 and specification clauses 11 and 19.3.
 
 ## 5. Generic arity and inference
 
@@ -242,7 +248,7 @@ rebuilt from the new template at link time.
 | type parameters on `impl` blocks (`impl Box[T]`) | yes |
 | generic methods (`fn map[U](...)`) | yes |
 | method type arguments (`value.map[Str](...)`) | yes |
-| trait bounds / `where` | no — **E3027** |
+| trait bounds / `where` | yes — **E3030** for a missing impl |
 | `impl Trait`, `dyn Trait` | no — **E3027** / **E3020** |
 | generic function values `f::<Int>` (turbofish) | yes |
 | uninstantiated generic function values (`let g = f`) | no — **E3027** |

@@ -68,3 +68,8 @@ true
 5
 false
 message
+pr1 128 15
+main::Point(1, 2)
+two or three
+128
+1

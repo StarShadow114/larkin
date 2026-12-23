@@ -43,6 +43,9 @@ KEYWORDS: frozenset[str] = frozenset(
         "move",
         # v0.2.5-Snapshot2: task-based asynchronous expressions.
         "async", "await",
+        # v0.2.5-PreRelease1: compile-time constants, static storage,
+        # C-style switch and trait bounds.
+        "const", "static", "switch", "case", "default", "where",
     }
 )
 

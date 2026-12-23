@@ -177,7 +177,7 @@ class ImportIntegrationTests(Phase2Base):
             "    println(str(abs2(-4)))\n"
             "    println(shout(\"hey\"))\n"
             "    println(str(twice(5)))\n"
-            "    println(path::where())\n"
+            "    println(path::tower())\n"
             "    println(dir::dirname())\n"
             "}\n",
             files={
@@ -196,7 +196,7 @@ class ImportIntegrationTests(Phase2Base):
                     "export fn shout(text: Str) -> Str { text + \"!\" }\n"
                 ),
                 "src/dot/path.lk": (
-                    "export fn where() -> Str { \"dot path\" }\n"
+                    "export fn tower() -> Str { \"dot path\" }\n"
                 ),
                 "src/dot/dir/mod.lk": (
                     "export fn dirname() -> Str { \"directory module\" }\n"

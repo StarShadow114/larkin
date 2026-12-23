@@ -1,0 +1,3 @@
+// E3032 static mut requires a &mut borrow before writing.
+static mut COUNTER: Int = 0
+fn main() -> Void { COUNTER = 5 }

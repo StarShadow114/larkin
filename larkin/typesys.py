@@ -630,6 +630,10 @@ class FnSig:
     #: True for class/team methods callable as ``Class::fn(...)`` (their body
     #: does not use ``self``/``super`` and they are not ``init``).
     static: bool = False
+    #: 0.2.5-PreRelease1 default argument values, aligned with ``params``.
+    #: Only compile-time constants are stored (JSON scalars or ``None`` for
+    #: "no default"), so interfaces need no expression serialisation.
+    defaults: tuple[Any, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -644,6 +648,7 @@ class FnSig:
             ),
             "trait_name": self.trait_name,
             "static": self.static,
+            "defaults": list(self.defaults),
         }
 
     @classmethod
@@ -670,6 +675,8 @@ class FnSig:
             trait_name=obj.get("trait_name")
             if isinstance(obj.get("trait_name"), str) else None,
             static=bool(obj.get("static", False)),
+            defaults=tuple(obj.get("defaults", ()))
+            if isinstance(obj.get("defaults"), list) else (),
         )
 
 
@@ -1051,6 +1058,7 @@ def fn_sig(
     is_method: bool = False,
     receiver_type: Type | None = None,
     trait_name: str | None = None,
+    defaults: Iterable[Any] = (),
 ) -> FnSig:
     """Convenience constructor mirroring the source declaration order."""
     return FnSig(
@@ -1061,6 +1069,7 @@ def fn_sig(
         is_method=is_method,
         receiver_type=receiver_type,
         trait_name=trait_name,
+        defaults=tuple(defaults),
     )
 
 

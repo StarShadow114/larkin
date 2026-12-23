@@ -1,0 +1,18 @@
+error[E3030]: Trait bound not satisfied: `Int` must implement `Show`
+  --> <file>:4:27
+  |
+4 | fn main() -> Void { print(display(3)) }
+  |                           ^~~~~~~~~~
+  |
+  = explanation:
+    A generic function declares a bound such as `[T: Show]` or
+    `where T: Show + Eq`.  When the function is called (or instantiated with
+    `::<...>`), the checker substitutes the actual type argument and verifies
+    that an `impl Trait for Type` block exists for every bound.  A missing
+    implementation is a compile-time error, not a runtime dispatch.
+  = help:
+    Add the implementation, or call the function with a type that implements
+    the trait:
+      impl Show for Foo { fn show(self) -> Str { ... } }
+
+aborting due to 1 error(s)

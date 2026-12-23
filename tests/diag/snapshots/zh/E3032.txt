@@ -1,0 +1,15 @@
+error[E3032]: 可变静态量 `COUNTER` 需要 `&mut` 借用
+  --> <file>:3:21
+  |
+3 | fn main() -> Void { COUNTER = 5 }
+  |                     ^~~~~~~
+  |
+  = explanation:
+    `static mut` 绑定具有静态存储期，被所有线程共享；直接用名字写入会绕过借用
+    检查器。应当先取独占借用，再通过指针写入。
+  = help:
+    先取可变借用：
+      let p = &mut COUNTER
+      *p = 1
+
+因 1 个错误而中止

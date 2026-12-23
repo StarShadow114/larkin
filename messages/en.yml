@@ -629,7 +629,8 @@ E3005:
   title: "Wrong number of arguments: expected {n}"
   explain: |
     The call supplies a different number of arguments than the function declares.
-    Every parameter must be given; default arguments are not part of Larkin.
+    Trailing parameters with a default value may be omitted; every parameter
+    without a default must still be given.
   help: |
     Pass exactly the declared arguments:
       fn add(a: Int, b: Int) -> Int { a + b }
@@ -831,8 +832,9 @@ E3023:
     An empty array literal contains no element that could reveal its element
     type. The checker cannot invent one, so the binding must state it.
   help: |
-    Annotate the array type:
+    Annotate the array type, or construct a typed empty array:
       let items: [Int] = []
+      let others = [Int]()
 
 E3024:
   title: "Pattern type mismatch: expected `{expected}`, found `{found}`"
@@ -874,12 +876,14 @@ E3027:
   title: "Unsupported feature"
   explain: |
     The construct is not part of the implemented Larkin subset. Examples include
-    trait bounds (`[T: Show]`), `where` clauses, dynamic trait objects, and an
-    uninstantiated generic function value (`let g = f`). Lambdas, closures,
-    `f::<Int>` values and the E4xxx borrow/ownership rules are implemented in
-    0.2.4; those features are deliberately not listed here.
+    dynamic trait objects (`dyn Trait`), an uninstantiated generic function value
+    (`let g = f`), generic classes, method overloading by type, named arguments
+    and native machine-code compilation. Lambdas, closures, `f::<Int>` values
+    and the E4xxx borrow/ownership rules are implemented in 0.2.4; trait bounds,
+    `where` clauses, string interpolation, default arguments, `const` / `static`
+    storage, `switch` and typed empty arrays are implemented in 0.2.5-PreRelease1.
   help: |
-    Restructure with the supported features: plain generic parameters, static
+    Restructure with the supported features: bounded generic parameters, static
     trait dispatch through `impl`, named functions, anonymous functions and
     explicitly instantiated generic function values.
 
@@ -914,6 +918,43 @@ E3029:
       let pair: (Int, Str) = (1, "one")
       println(str(pair.0))
       println(pair.1)
+
+E3030:
+  title: "Trait bound not satisfied: `{type}` must implement `{trait}`"
+  explain: |
+    A generic function declares a bound such as `[T: Show]` or
+    `where T: Show + Eq`.  When the function is called (or instantiated with
+    `::<...>`), the checker substitutes the actual type argument and verifies
+    that an `impl Trait for Type` block exists for every bound.  A missing
+    implementation is a compile-time error, not a runtime dispatch.
+  help: |
+    Add the implementation, or call the function with a type that implements
+    the trait:
+      impl Show for Foo { fn show(self) -> Str { ... } }
+
+E3031:
+  title: "Compile-time constant expression required"
+  explain: |
+    A `const` initializer and a default argument value must be computable
+    before the entry function runs, so they may only use literals and unary
+    operators on literals. The value is stored as a JSON scalar in the module
+    interface, which is how an importing module can supply the default. Use
+    `static` or `let` for values computed by calls, blocks or other bindings.
+  help: |
+    Write a literal initializer, or use `static` / `let` for computed values:
+      const MAX: Int = 1024
+      fn connect(host: Str, port: Int = 8080) -> Void { ... }
+
+E3032:
+  title: "Mutable static `{name}` requires a `&mut` borrow"
+  explain: |
+    A `static mut` binding has static storage duration and is shared by every
+    thread, so writing it through the plain name would bypass the borrow
+    checker. Take an exclusive borrow and write through the pointer instead.
+  help: |
+    Take a mutable borrow first:
+      let p = &mut COUNTER
+      *p = 1
 
 E5001:
   title: "Module `{module}` not found"

@@ -1305,16 +1305,17 @@ fn answer() -> Int {
 ### E3027 · 不支持的特性
 
 ```larkin
-fn print_all[T: Show](items: [T]) -> Void {}   // 特质约束未实现
+fn identity[T](x: T) -> T { x }
+let g = identity          // 未实例化的泛型函数值
 ```
 
 ```larkin
-fn print_all(items: [Int]) -> Void {
-    for i in 0..len(items) {
-        println(str(items[i]))
-    }
-}
+fn identity[T](x: T) -> T { x }
+let value = identity::<Int>(1)
 ```
+
+特质约束（`[T: Show]`）与 `where` 子句已在 0.2.5-PreRelease1 实现（见 §13）；
+缺少实现时改报 E3030。
 
 ### E3028 · 不支持对该类型做运行时类型判断
 
@@ -2290,7 +2291,56 @@ lmm install --venv /tmp/larkin-venv     # 可写的环境目录
 
 VirtualASM——`vas` 扩展包与 FakeOS 演示所使用的嵌入式虚拟汇编——拥有自己的错误码：
 `VASM101`–`VASM105`（汇编）与 `VASM201`–`VASM212`（运行时），消息都以 `line N: ` 开头。
-它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 149 个 `E`/`W`/`R`
+它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 152 个 `E`/`W`/`R`
 码的目录，也不会由解析器、检查器或字节码虚拟机抛出。在 Larkin 中它们表现为可捕获的
 `CustomError(E, "VASMxxx", "line N: ...")`；在 Python 中为 `larkin.vas.VasError`。完整参考见
 [vas/errors.md](vas/errors.md)。
+
+## 13. 预发布 1 诊断（E3030–E3032）
+
+0.2.5-PreRelease1 的语言扩展新增三个双语码，目录从 149 个增至 152 个。
+
+### E3030 — 特质约束未满足
+
+触发：调用泛型函数时，代入的类型实参没有实现 `[T: Show]` 或 `where` 中声明的约束。
+
+```larkin
+trait Show { fn show(self) -> Str }
+fn display[T: Show](x: T) -> Str { str(x) }
+fn main() -> Void { print(display(3)) }   // E3030：Int 必须实现 Show
+```
+
+修复：补上 `impl Show for Foo { ... }` 并以 `display(Foo { ... })` 调用，或去掉约束。
+关联类型约束（`U::Output: Debug`）可被解析并导出到接口，但暂不检查（规范第 19.3 条）。
+
+### E3031 — 必须是编译期常量表达式
+
+触发：`const` 初值或默认参数值调用了函数、读取其它绑定或使用了块。仅允许字面量及对
+字面量的一元运算；常量值会存入模块接口，供导入方补全省略的实参。
+
+```larkin
+const X: Int = 1 + 1                                // E3031
+fn f(x: Int, y: Int = 1 + 1) -> Int { x + y }      // E3031
+const MAX: Int = 1024                               // 正确
+fn g(x: Int, y: Int = 10) -> Int { x + y }         // 正确
+```
+
+修复：写成字面量；需要计算的值改用 `static` 或 `let`。
+
+### E3032 — 可变静态量需要 `&mut` 借用
+
+触发：直接用名字给 `static mut` 绑定赋值。
+
+```larkin
+static mut COUNTER: Int = 0
+fn main() -> Void { COUNTER = 5 }   // E3032
+```
+
+修复：先取独占借用，再通过指针写入：
+
+```larkin
+let p = &mut COUNTER
+*p = 5
+```
+
+已有的借用冲突码 `E4001`–`E4006` 同样作用于该指针。

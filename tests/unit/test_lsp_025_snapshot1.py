@@ -43,7 +43,7 @@ class CrossModuleProject(unittest.TestCase):
         (self.root / "project.yml").write_text(
             program("""
                 name: demo
-                version: 0.2.5-Snapshot4
+                version: 0.2.5-PreRelease1
                 entry: src/main.lk
                 dependencies:
                   http:

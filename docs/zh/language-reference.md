@@ -731,7 +731,8 @@ impl Square {
 * `impl Trait for Type` 必须实现特质的所有方法（**E3019**），并且必须位于声明 `Type`
   的模块中（**E3025**）。
 * `impl Type` 声明固有方法。
-* 特质采用静态派发；不存在 `dyn Trait`（**E3020**），也不支持特质约束（**E3027**）。
+* 特质采用静态派发；不存在 `dyn Trait`（**E3020**）。函数类型参数可带特质约束与
+  `where` 子句（v0.2.5-PreRelease1，§27.1；缺少实现报 **E3030**）。
 * `self` 是接收者，只在方法中可用（**E2017**）。
 
 ### 7.5 类与 team
@@ -877,18 +878,18 @@ match 规则：
 
 * 原始指针 / 手动内存管理 —— 受管理指针（`&x`、`*p`、`&T`）、借用与所有权已在 v0.2.4
   实现（第 25 节），但指针永远不是整数，也不存在手动分配接口；
-* 特质约束（`[T: Show]`）与 `where` 子句，以及**未实例化**的泛型函数值
-  （`let g = f`；**E3027**）——`f::<Int>` 已支持（见第 24 节）；
+* **未实例化**的泛型函数值（`let g = f`；**E3027**）——`f::<Int>` 已支持（见第 24 节）；
 * 动态特质对象（`dyn Trait`），以及一般意义上的特质对象（把特质当作类型会报 **E3020**）；
-* 按参数类型重载方法/函数；
-* 默认参数、具名参数或可变参数函数；
-* 字符串插值、`async`/`await`；
+* 按参数类型重载方法/函数、泛型类；
+* 具名参数或可变参数函数；
 * 自定义运算符、隐式转换；
 * 在函数内部声明模块（一个文件就是一个模块）。
 
 `try`/`except`/`finally`/`raise`/`with`（v0.2）、class 与 `Long`、宏与 `std::thread`，
 以及 v0.2.4 新增的静态类调用、team、`together`/`share`、匿名函数、turbofish 泛型函数值
-与借用/所有权检查器已经实现，**不在**这份清单中。当前权威的未实现清单见 [faq.md](faq.md)。
+与借用/所有权检查器、`async`/`await`，以及 v0.2.5-PreRelease1 新增的特质约束、
+`where`、`const`/`static`、`switch`、字符串插值、默认参数与带类型空数组都已实现，
+**不在**这份清单中。当前权威的未实现清单见 [faq.md](faq.md)。
 
 
 ## 12. 模块级绑定与 `lazy`
@@ -1692,3 +1693,83 @@ fn main() -> Void {
   `race`、`cancel`、`count`、`pending` 与 `stats`。结果是不透明的 `Any` 值。
 
 规范性要求见[语言规范](specification.md)第 7.7、14.2 与 14.3 条。
+
+## 27. 预发布 1 语法（v0.2.5-PreRelease1）
+
+§3.1 新增六个关键字：`const`、`static`、`switch`、`case`、`default` 与
+`where`，编辑器侧（Vim、Tree-sitter、VSCode TextMate、LSP 补全/hover）同步。
+规范第 19 章是本批次的规范性条款。
+
+### 27.1 特质约束与 `where`
+
+```larkin
+fn display[T: Show](x: T) -> Str where T: Show + Eq { str(x) }
+```
+
+约束挂在 `FnDecl` 上（AST 的 `TypeBound` 节点），在单态化代入后检查：每条约束
+都必须存在 `impl Trait for Type` 块，否则报 `E3030`。`U::Output: Debug` 可解析
+并导出到接口，但暂不检查。约束仅限函数；`struct S[T: Foo]` 仍报 `E1012`。
+
+### 27.2 存储期
+
+```larkin
+const MAX: Int = 1024
+static SEED: Int = 42
+static mut COUNTER: Int = 0
+
+fn main() -> Void {
+    let p = &mut COUNTER
+    *p = MAX
+}
+```
+
+`const` 初值只允许字面量及对字面量的一元运算（否则 `E3031`）。`static mut`
+不能用名字直接赋值（`E3032`）；应取 `&mut` 借用并按 §25 的 E4xxx 规则通过
+指针写入。
+
+### 27.3 `switch` 表达式
+
+```larkin
+switch x {
+    case 1: print("one")
+    case 2, 3: print("two or three")
+    default: print("other")
+}
+```
+
+脱糖为 `match` 分支：每个 `case` 值一条，`default` 为通配分支。`:` 与 `=>`
+都可分隔分支体；`match` 本身不变。
+
+### 27.4 字符串插值
+
+```larkin
+let name = "world"
+print($"hello {name}, sum = {1 + 2}")
+```
+
+每个 `{expr}` 按普通表达式重新解析，经 `str` 转换后与字面量片段拼接。`$`
+本就是标点，未新增 token 类型。花括号可嵌套；未匹配的 `{` 报 `E1007`。
+
+### 27.5 默认参数
+
+```larkin
+fn connect(host: Str, port: Int = 8080) -> Void { ... }
+connect("localhost")            // port = 8080
+```
+
+默认值必须是编译期常量表达式（否则报 `E3031`）；常量值存入模块接口的
+`FnSig.defaults`，在调用点还原为字面量，因此跨模块调用同样可用。带默认值的形参
+不得排在无默认值形参之前。具名参数仍未实现。
+
+### 27.6 带类型空数组
+
+```larkin
+let xs: [Int] = []     // 合法，此前就支持
+let ys = []            // E3023
+let mut zs = [Int]()  // 新增：带类型空数组
+push(zs, 7)
+```
+
+`[Int]()` 复用 `[ ]` 类型实参语法，并把元素类型作为检查器标注挂在空
+`ArrayLit` 上。不做从后续 `push` 反推类型的延迟推断；`E3023` 的修复文本
+现已给出该写法。

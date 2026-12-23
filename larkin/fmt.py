@@ -31,7 +31,8 @@ from .tokens import PUNCTUATION, Token
 __all__ = ["FormatResult", "format_source", "format_file"]
 
 _TOP_LEVEL_DECLARATIONS = frozenset(
-    {"fn", "struct", "enum", "trait", "impl", "import", "export", "class", "team"}
+    {"fn", "struct", "enum", "trait", "impl", "import", "export", "class", "team",
+     "const", "static"}
 )
 _AMBIGUOUS_UNARY = frozenset({"-", "+", "&", "*"})
 _VALUE_ENDING_KINDS = frozenset(

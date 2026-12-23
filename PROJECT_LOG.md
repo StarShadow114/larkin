@@ -985,3 +985,87 @@ key changes once as designed.
   bundled client; `tests/unit/test_snapshot4.py` (12 tests) and
   `tests/integration/test_snapshot4.py` (3 tests) plus a `node --check` /
   smoke stage in `ci/run-tests.sh` guard the assets.
+
+## Phase 20 — v0.2.5-PreRelease1: the promised language extensions
+
+Version `0.2.5-PreRelease1` (`larkin/__init__.py`, `larkin/project.py`,
+`stdlib/std/sys.lk`, docs); PEP 440 `0.2.5rc1` in `pyproject.toml`;
+`LK-SPEC-0.2.5-PR1` in the ISO/IEC-style specification. The
+`compiler_version` cache key invalidates the incremental cache once, as for
+every version bump. This is the batch announced by the teaser video.
+
+* **Six reserved words**: `const`, `static`, `switch`, `case`, `default`,
+  `where` join `tokens.KEYWORDS` and the LSP keyword tables. `$` was already
+  punctuation, so string interpolation needs no new token kind.
+* **Trait bounds**: `_parse_type_params_with_bounds` handles `[T: Show + Eq]`,
+  `_parse_where_clause` handles `where U::Output: Debug`; bounds are
+  `ast.TypeBound` nodes on `FnDecl`, recorded in the checker's `fn_bounds`
+  registry. `_check_trait_bounds` + `_implements_trait` verify an
+  `impl Trait for Type` block exists after substitution; missing impl is
+  `E3030`. Monomorphisation and `FnSig` are unchanged. Bounds are
+  function-only (`struct S[T: Foo]` remains `E1012`).
+* **Storage durations**: `_parse_storage_decl` builds `GlobalDecl` with
+  `storage="const"|"static"`. A const initializer must be a literal or unary
+  literal (`E3031`); `static mut` cannot be assigned by plain name (`E3032`)
+  and requires `&mut` + pointer write. `_TOP_LEVEL_DECLARATIONS` in the
+  formatter gains `const` / `static`.
+* **`switch`**: desugars to `ast.MatchExpr` arms (one per `case` value,
+  `default` to wildcard), so checker, codegen and formatter need no new
+  nodes. Both `:` and `=>` separate the body.
+* **String interpolation**: `$"..."` parses `{expr}` chunks with the normal
+  expression parser and desugars to `StrLit` + `Call(str, expr)` concatenated
+  with `+`; nested literal braces are balanced, unmatched `{` is `E1007`.
+* **Default arguments**: `ast.Param.default` + `_static_call` appending
+  deep copies of omitted trailing defaults before arity/type checking.
+* **Typed empty arrays**: `[Int]()` speculative parse produces an empty
+  `ArrayLit` with an `element_type` annotation consumed by `_check_array`;
+  bare `[]` still `E3023`, whose fix text now mentions `[Int]()`.
+* **Diagnostics**: `E3030`–`E3032` added bilingually (catalog 149 → 152);
+  `E3027` wording now lists only genuinely unsupported features;
+  `ci/check-messages.py` range `(3001, 3032)`; `docs/ARCHITECTURE.md` §9 and
+  bilingual `error-codes.md` §13 updated.
+* **Editors**: Vim syntax groups `larkinStorage`/`larkinSwitch`/
+  `larkinWhere`/`larkinInterpolation`, Tree-sitter queries, VSCode TextMate
+  keywords + `string.interpolated.larkin` with an interpolation region,
+  LSP keyword help and 7 new snippets (`switch`, `const`, `static mut`,
+  `where`, `$"..."`, `[Int]()`, default-parameter `fn`).
+* **Docs and tests**: ISO/IEC-style specification clause 19 (generated from
+  `tools/gen_specification.py`), bilingual `version/v0.2.5.md` §13
+  (13.1–13.7, "See also" → §14), `language-reference.md` §27 (27.1–27.6),
+  FAQ table rows, README, content/stdlib/vas error catalog counts.
+  `examples/syntax-all` exercises the whole batch and `expected.txt` gains
+  six deterministic lines. New `tests/unit/test_prerelease1.py` (21 tests)
+  and `tests/integration/test_prerelease1.py` (6 tests) cover parsing,
+  assets, compilation and bilingual diagnostics. `check-docs.py` remains at
+  60 files; `check-messages.py` at 152 codes.
+
+Deliberate non-goals: `dyn Trait`, generic classes, method overloading by
+type, named arguments, `unsafe`, multiple inheritance, `goto`/`union`, and
+native machine-code compilation (route A is unchanged).
+
+### Phase 20 follow-up — cross-module defaults and documentation consistency
+
+* **Cross-module default arguments**: `FnSig` gains a `defaults` tuple of
+  JSON scalars (aligned with `params`, `None` = no default), serialised in
+  `Interface.to_json`. `_build_interface` now forwards `signature.defaults`
+  through `fn_sig`, so an importing module's `_static_call` can rebuild the
+  omitted literal from the interface; the interface hash changes accordingly.
+  Default expressions must be compile-time constants (`_is_const_expr` +
+  `_const_value`), otherwise `E3031`. `E3005` wording no longer claims
+  "default arguments are not part of Larkin".
+* **Diagnostics**: `E3031` is now "Compile-time constant expression required"
+  (covers `const` and default arguments); `E3005` mentions omittable trailing
+  defaults. Four snapshots regenerated; new diag cases `E3030`–`E3032` and
+  `snapshots/index.json` entries added. The snapshot test canonicalises the
+  checkout root so runtime stack traces compare identically anywhere.
+* **Documentation sweep**: `generics.md` §4 rewritten as "Trait bounds"
+  (bilingual), summary table rows, `language-reference.md` §7.4/§11/§27.5,
+  `error-codes.md` E3027/E3031 sections, `ARCHITECTURE.md` §9,
+  `specification.md` clauses 1/6.5/19 (via `tools/gen_specification.py`),
+  `version/v0.2.5.md` §13.5 and `error-codes.md` §13 all now agree that
+  bounds, `where`, interpolation, storage keywords, `switch`, typed empty
+  arrays and defaults are implemented; only `dyn Trait`, generic classes,
+  overloading, named arguments, `unsafe` and native code remain excluded.
+* **Tests**: `tests/unit/test_prerelease1.py` gains `FnSigDefaultsTests`
+  (JSON round trip, helper, interface hash) and the integration suite gains
+  cross-module defaults and non-constant default (`E3031`) cases.

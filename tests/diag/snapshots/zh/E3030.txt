@@ -1,0 +1,15 @@
+error[E3030]: 特质约束未满足：`Int` 必须实现 `Show`
+  --> <file>:4:27
+  |
+4 | fn main() -> Void { print(display(3)) }
+  |                           ^~~~~~~~~~
+  |
+  = explanation:
+    泛型函数可以声明 `[T: Show]` 或 `where T: Show + Eq` 这样的约束。调用（或用
+    `::<...>` 显式实例化）时，检查器会代入实际类型实参，并逐条确认存在对应的
+    `impl Trait for Type` 块。缺少实现是编译期错误，而不是运行时派发。
+  = help:
+    补上实现，或换用已实现该特质的类型来调用：
+      impl Show for Foo { fn show(self) -> Str { ... } }
+
+因 1 个错误而中止

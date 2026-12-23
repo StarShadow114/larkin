@@ -618,7 +618,7 @@ segments, empty segments and NUL characters are rejected; `extract` additionally
 refuses any entry that would escape its destination directory (zip-slip
 protection). Writing the same name twice appends a new entry: readers see the
 last one, and `entries` reports the name once. Errors are catchable `R0012`
-errors (`R0015` for invalid Base64), and the catalog stays at 149 codes.
+errors (`R0015` for invalid Base64), and the catalog stays at 149 codes through Snapshot 4 (152 in PreRelease1).
 
 ```larkin
 import std::zip

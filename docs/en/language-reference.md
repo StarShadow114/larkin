@@ -775,8 +775,9 @@ impl Square {
 * `impl Trait for Type` must implement every trait method (**E3019**); it must
   live in the module that declares `Type` (**E3025**).
 * `impl Type` declares inherent methods.
-* Traits are statically dispatched; there is no `dyn Trait` (**E3020**) and no
-  trait bounds (**E3027**).
+* Traits are statically dispatched; there is no `dyn Trait` (**E3020**).
+  Function type parameters may carry trait bounds and `where` clauses
+  (v0.2.5-PreRelease1, §27.1; missing implementations are **E3030**).
 * `self` is the receiver, only available in methods (**E2017**).
 
 ### 7.5 Classes and teams
@@ -937,20 +938,22 @@ report **E3027**:
 * raw pointers / manual memory management — managed pointers (`&x`, `*p`, `&T`),
   borrows and ownership are implemented in v0.2.4 (section 25), but the pointer
   is never an integer and no manual allocation API exists;
-* trait bounds (`[T: Show]`) and `where` clauses, and *uninstantiated* generic
-  function values (`let g = f`; **E3027**) — `f::<Int>` is supported (section 24);
+* *uninstantiated* generic function values (`let g = f`; **E3027**) —
+  `f::<Int>` is supported (section 24);
 * dynamic trait objects (`dyn Trait`), trait objects in general (**E3020** for a
   trait used as a type);
-* method or function overloading by argument type;
-* default arguments, named arguments or variadic functions;
-* string interpolation, `async`/`await`;
+* method or function overloading by argument type, generic classes;
+* named arguments or variadic functions;
 * user-defined operators, implicit conversions;
 * modules declared inside functions (a file *is* a module).
 
 `try`/`except`/`finally`/`raise`/`with` (v0.2), classes and `Long`, macros,
 `std::thread`, and the v0.2.4 additions (static class calls, teams,
 `together`/`share`, anonymous functions, turbofish generic values and the
-borrow/ownership checker) are implemented and are **not** on this list. See
+borrow/ownership checker) are implemented and are **not** on this list.
+`async`/`await` and the v0.2.5-PreRelease1 additions (trait bounds, `where`,
+`const`/`static`, `switch`, string interpolation, default arguments and typed
+empty arrays) are implemented too. See
 [faq.md](faq.md) for the current, authoritative limitations table.
 
 
@@ -1827,3 +1830,89 @@ fn main() -> Void {
 
 See the [language specification](specification.md) clauses 7.7, 14.2 and 14.3
 for the normative requirements.
+
+## 27. PreRelease 1 syntax (v0.2.5-PreRelease1)
+
+Six keywords join §3.1: `const`, `static`, `switch`, `case`, `default` and
+`where`. All six are editor-visible (Vim, Tree-sitter, VSCode TextMate, LSP
+completion/hover). Specification clause 19 is normative for this batch.
+
+### 27.1 Trait bounds and `where`
+
+```larkin
+fn display[T: Show](x: T) -> Str where T: Show + Eq { str(x) }
+```
+
+Bounds are attached to the `FnDecl` (AST `TypeBound` nodes) and checked after
+monomorphisation substitution: an `impl Trait for Type` block must exist for
+every bound, otherwise `E3030`. `U::Output: Debug` is parsed and exported in
+the interface but not checked. Bounds are function-only; `struct S[T: Foo]`
+remains `E1012`.
+
+### 27.2 Storage durations
+
+```larkin
+const MAX: Int = 1024
+static SEED: Int = 42
+static mut COUNTER: Int = 0
+
+fn main() -> Void {
+    let p = &mut COUNTER
+    *p = MAX
+}
+```
+
+`const` initializers may only use literals and unary operators on literals
+(`E3031` otherwise). A `static mut` may not be assigned by plain name
+(`E3032`); take a `&mut` borrow and write through the pointer with the E4xxx
+rules from §25.
+
+### 27.3 `switch` expressions
+
+```larkin
+switch x {
+    case 1: print("one")
+    case 2, 3: print("two or three")
+    default: print("other")
+}
+```
+
+Desugars to `match` arms: one per `case` value, `default` to a wildcard arm.
+Both `:` and `=>` separate the body; `match` is unchanged.
+
+### 27.4 String interpolation
+
+```larkin
+let name = "world"
+print($"hello {name}, sum = {1 + 2}")
+```
+
+Each `{expr}` is re-parsed as an ordinary expression, converted with `str`,
+and concatenated with the literal parts. `$` was already punctuation, so no
+new token kind was added. Braces nest; an unmatched `{` is `E1007`.
+
+### 27.5 Default arguments
+
+```larkin
+fn connect(host: Str, port: Int = 8080) -> Void { ... }
+connect("localhost")            // port = 8080
+```
+
+Defaults are compile-time constant expressions (`E3031` otherwise); the
+value is stored in `FnSig.defaults` in the module interface and turned back
+into a literal at the call site, so defaults work across modules too. A
+parameter with a default may not precede one without a default. Named
+arguments are still not implemented.
+
+### 27.6 Typed empty arrays
+
+```larkin
+let xs: [Int] = []     // OK, already legal
+let ys = []            // E3023
+let mut zs = [Int]()  // new: typed empty array
+push(zs, 7)
+```
+
+`[Int]()` reuses the `[ ]` type-argument syntax and carries the element type
+as a checker annotation on the empty `ArrayLit`. No delayed inference from a
+later `push` is performed; the `E3023` fix text now mentions this spelling.

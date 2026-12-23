@@ -20,6 +20,7 @@ Design notes
 
 from __future__ import annotations
 
+
 import dataclasses
 import sys
 from dataclasses import dataclass, field
@@ -351,6 +352,17 @@ _BUILTIN_NAMES = frozenset(
         "_vas_step_limit",
     }
 )
+
+def _trait_name(type_expr: Any) -> str:
+    """Render a bound trait type expression as a comparable name."""
+    if type_expr is None:
+        return ""
+    name = getattr(type_expr, "name", None)
+    if name:
+        qualifier = getattr(type_expr, "qualifier", None) or []
+        return "::".join([*qualifier, name])
+    return type_to_str(type_expr)
+
 
 _BUILTIN_ARITY: dict[str, tuple[int, int]] = {
     "print": (1, 1),
@@ -935,6 +947,12 @@ class Checker:
         self.class_sigs: dict[str, ClassSig] = {}
         self._signing_classes: set[str] = set()
         self.decl_sigs: dict[int, FnSig] = {}
+        #: v0.2.5-PreRelease1 default-argument constant values, keyed by
+        #: qualified function name (aligned with ``FnSig.params``); ``None``
+        #: means the parameter has no default.
+        self.default_args: dict[str, list[Any]] = {}
+        #: Trait bounds declared by ``[T: Show]`` / ``where`` clauses.
+        self.fn_bounds: dict[str, list[tuple[str, list[str]]]] = {}
         self.deprecated: dict[str, str | None] = {}
         self.used_functions: set[str] = set()
         self._lambda_counter: int = 0
@@ -1434,6 +1452,22 @@ class Checker:
         self.decl_sigs[id(decl)] = self._build_fn_sig(decl)
 
     def _build_fn_sig(self, decl: ast.FnDecl) -> FnSig:
+        defaults: list[Any] = []
+        for param in decl.params:
+            if param.name == "self":
+                continue
+            if param.default is None:
+                defaults.append(None)
+            elif self._is_const_expr(param.default):
+                defaults.append(self._const_value(param.default))
+            else:
+                self.bag.add("E3031", param.default.span)
+                defaults.append(None)
+        self.default_args[decl.qualified_name] = defaults
+        self.fn_bounds[decl.qualified_name] = [
+            (bound.param, [_trait_name(t) for t in bound.traits])
+            for bound in getattr(decl, "bounds", []) or []
+        ]
         return FnSig(
             name=decl.name,
             type_params=tuple(decl.type_params or ()),
@@ -1443,6 +1477,7 @@ class Checker:
             receiver_type=getattr(decl, "receiver_type", None),
             trait_name=getattr(decl, "trait_name", None),
             static=bool(getattr(decl, "is_static", False)),
+            defaults=tuple(self.default_args.get(decl.qualified_name, [])),
         )
 
     def _fn_sig(self, decl: ast.FnDecl) -> FnSig:
@@ -2517,6 +2552,55 @@ class Checker:
                             qualify(self.module_path, decl.name),
                         )
 
+    def _const_value(self, node: ast.Expr) -> Any:
+        """Evaluate a ``const`` default expression to a JSON scalar."""
+        if isinstance(node, ast.IntLit):
+            return node.value
+        if isinstance(node, ast.FloatLit):
+            return node.value
+        if isinstance(node, ast.BoolLit):
+            return node.value
+        if isinstance(node, ast.StrLit):
+            return node.value
+        if isinstance(node, ast.CharLit):
+            return node.value
+        if isinstance(node, ast.NilLit):
+            return None
+        if isinstance(node, ast.Unary):
+            value = self._const_value(node.operand)
+            if node.op == "-":
+                return -value
+            if node.op == "+":
+                return +value
+            if node.op == "~":
+                return ~value
+            if node.op == "not":
+                return not value
+        return None
+
+    def _const_default_node(self, value: Any, span: Any) -> ast.Expr | None:
+        """Turn a serialized default back into a literal AST node."""
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return ast.BoolLit(value, span)
+        if isinstance(value, int):
+            return ast.IntLit(value, span)
+        if isinstance(value, float):
+            return ast.FloatLit(value, span)
+        if isinstance(value, str):
+            return ast.StrLit(value, span)
+        return None
+
+    def _is_const_expr(self, node: ast.Expr) -> bool:
+        """A ``const`` initializer must be a literal or a unary literal."""
+        if isinstance(node, (ast.IntLit, ast.FloatLit, ast.BoolLit,
+                             ast.CharLit, ast.StrLit, ast.NilLit)):
+            return True
+        if isinstance(node, ast.Unary) and node.op in ("-", "+", "~", "not"):
+            return self._is_const_expr(node.operand)
+        return False
+
     def _check_global(self, decl: ast.GlobalDecl) -> None:
         if decl.type is not None:
             annotation = self._resolve_type(decl.type, {})
@@ -2530,6 +2614,8 @@ class Checker:
                 return
             self.global_types.setdefault(decl.name, annotation)
             return
+        if decl.storage == "const" and not self._is_const_expr(decl.init):
+            self.bag.add("E3031", decl.init.span)
         init_type = self._check_expr(decl.init)
         if annotation is not None and not isinstance(init_type, ErrorType):
             self._assignable_or_subcategory_error(
@@ -2861,6 +2947,8 @@ class Checker:
             if global_decl is not None:
                 target.binding_kind = "global"
                 target.global_name = qualify(self.module_path, target.name)
+                if global_decl.storage == "static" and global_decl.mutable:
+                    self.bag.add("E3032", target.span, name=target.name)
                 if not global_decl.mutable:
                     self.bag.add("E2005", target.span, name=target.name)
                 return self._annotate(
@@ -3095,6 +3183,10 @@ class Checker:
 
     def _check_array(self, node: ast.ArrayLit, expected: Type | None) -> Type:
         if not node.items:
+            element_type = getattr(node, "element_type", None)
+            if element_type is not None:
+                resolved = self._resolve_type(element_type, self.type_params)
+                return self._annotate(node, ArrayType(resolved))
             if isinstance(expected, ArrayType):
                 return self._annotate(node, expected)
             if isinstance(expected, ErrorType):
@@ -3959,6 +4051,16 @@ class Checker:
         mapping: dict[str, Type] = {}
         type_params = tuple(signature.type_params)
         explicit_ok = True
+        defaults = signature.defaults or tuple(
+            self.default_args.get(qualified, [])
+        )
+        if defaults and len(node.args) < len(signature.params):
+            for index in range(len(node.args), len(signature.params)):
+                value = defaults[index] if index < len(defaults) else None
+                literal = self._const_default_node(value, node.span)
+                if literal is None:
+                    break
+                node.args.append(literal)
         if node.type_args is not None:
             explicit = [
                 self._resolve_type(argument, self.type_params)
@@ -3991,6 +4093,7 @@ class Checker:
         mono_args, mono_key = self._finalize_mono(
             type_params, mapping, qualified, node
         )
+        self._check_trait_bounds(qualified, type_params, mapping, node)
         node.call_kind = "fn"
         node.target_name = qualified
         node.mono_args = mono_args
@@ -4036,6 +4139,52 @@ class Checker:
                 expected_type, actual, node.args[index].span, code="E3006"
             )
         return True
+
+    def _check_trait_bounds(
+        self,
+        qualified: str,
+        type_params: tuple[str, ...],
+        mapping: dict[str, Type],
+        node: ast.Call,
+    ) -> None:
+        """Verify ``[T: Show]`` / ``where`` bounds after substitution.
+
+        Bounds on associated types (``U::Output: Debug``) are parsed and
+        exported in the interface, but are deliberately not checked here:
+        Larkin has no associated-type projection in the type system yet.
+        """
+        for param, traits in self.fn_bounds.get(qualified, []) or []:
+            if param not in type_params:
+                continue
+            actual = mapping.get(param)
+            if actual is None or isinstance(actual, (ErrorType, TypeVar)):
+                continue
+            for trait in traits:
+                if trait and not self._implements_trait(actual, trait):
+                    self.bag.add(
+                        "E3030", node.span,
+                        type=type_to_str(actual), trait=trait,
+                    )
+
+    def _implements_trait(self, ty: Type, trait: str) -> bool:
+        """True when an ``impl Trait for Type`` block covers ``ty``."""
+        if isinstance(ty, (ErrorType, TypeVar)) or ty == ANY:
+            return True
+        base = ty
+        if isinstance(ty, SubType):
+            base = ty.base
+        name = getattr(base, "name", "")
+        if not name:
+            return False
+        wanted = short_name(trait)
+        for info in self.impls:
+            if info.trait_name is None:
+                continue
+            if short_name(info.trait_name) != wanted:
+                continue
+            if info.type_name and short_name(info.type_name) == short_name(name):
+                return True
+        return False
 
     def _finalize_mono(
         self,
@@ -5874,6 +6023,7 @@ class Checker:
                 signature.params,
                 signature.ret,
                 decl.type_params,
+                defaults=signature.defaults,
             )
         exported_structs = {
             name for name, decl in self.structs.items()

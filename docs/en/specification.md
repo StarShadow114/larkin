@@ -1,5 +1,5 @@
 # Larkin Language Specification
-**Reference**: LK-SPEC-0.2.5-S4. **Edition**: 0.2.5-Snapshot4.
+**Reference**: LK-SPEC-0.2.5-PR1. **Edition**: 0.2.5-PreRelease1.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -24,7 +24,9 @@ This edition incorporates, by normative reference, all language batches up to
 v0.2.4 and the two v0.2.5 snapshots: cross-module language-server navigation,
 the configuration DSL, the standard-library YAML and network extensions,
 multithreading enhancements, task-based asynchronous execution, the deterministic
-scheduler, and the two conformance example projects.
+scheduler, and the two conformance example projects, and the v0.2.5-PreRelease1 language
+extensions (string interpolation, default arguments, trait bounds, `const` /
+`static` storage, `switch` and typed empty arrays).
 
 ## Introduction
 The specification is organised as numbered clauses followed by annexes. Clauses
@@ -52,10 +54,11 @@ This specification defines:
   the normative set of standard-library modules.
 
 This specification does not define machine-code native compilation, dynamic
-trait objects, trait bounds or `where` clauses, string interpolation, method or
-function overloading, default or named arguments, or implicit numeric
-conversions. These are outside the scope of this edition and are listed as
-intentional limitations in `faq.md`.
+trait objects, method or function overloading, generic classes, named
+arguments, `unsafe` blocks or implicit numeric conversions. These are outside
+the scope of this edition and are listed as intentional limitations in
+`faq.md`. Clause 19 defines trait bounds, `where` clauses, string
+interpolation and default arguments.
 
 ## 2 Normative references
 The following documents are indispensable for the application of this
@@ -65,7 +68,7 @@ specification. For dated references, only the edition cited applies.
   module graph and error-code catalog.
 * `VASM_SPEC.md` — VirtualASM instruction set, registers, interrupts and
   VASM2xx error codes.
-* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 149
+* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 152
   codes.
 * `docs/en/language-reference.md`, `docs/en/type-system.md`,
   `docs/en/generics.md`, `docs/en/brackets.md`, `docs/en/modules.md` —
@@ -151,7 +154,8 @@ The reserved keywords shall be: `fn`, `let`, `mut`, `if`, `else`, `while`, `for`
 `match`, `import`, `export`, `as`, `from`, `true`, `false`, `nil`, `lazy`,
 `try`, `except`, `finally`, `raise`, `with`, `class`, `newtype`, `type`,
 `super`, `believe`, `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`,
-`team`, `together`, `share`, `move`, `async`, `await`. Type keywords shall be
+`team`, `together`, `share`, `move`, `async`, `await`, `const`,
+`static`, `switch`, `case`, `default`, `where`. Type keywords shall be
 capitalised and case-sensitive: `Int`, `Float`, `Bool`, `Char`, `Str`, `Void`,
 `Any`, `Long`, `Error`.
 
@@ -231,7 +235,8 @@ use `is`, `is not`, `not is`.
 ### 6.5 Traits and implementations
 Traits shall use static dispatch. `impl Trait for Type` shall provide a trait
 implementation; `impl Type` shall provide inherent methods. Dynamic trait
-objects and trait bounds are outside the scope of this edition (E3020, E3027).
+objects are outside the scope of this edition (E3020); function type-parameter
+bounds and `where` clauses are defined in clause 19.3 (E3030).
 
 ### 6.6 Expression orientation
 Blocks, `if`, `match` and loops shall be expressions: the last expression of a
@@ -464,7 +469,7 @@ diagnostics. DSL syntax errors shall use E0603. `larkin config` shall provide
 Diagnostics shall carry a code, source excerpt with a coloured caret, an
 explanation, an actionable help text, jump hints to related locations and, for
 runtime errors, a call stack. `NO_COLOR`, `--color` and `--lang` shall be
-honoured. The message catalogue shall contain 149 codes; DSL syntax errors and
+honoured. The message catalogue shall contain 152 codes; DSL syntax errors and
 configuration errors shall reuse existing codes rather than add new ones.
 
 Incremental compilation shall key each unit by module, compiler version,
@@ -498,12 +503,53 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-Snapshot4`.
+the edition string `0.2.5-PreRelease1`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
 against them without external network access. `examples/syntax-all` shall be a
 normative syntax conformance test covering the constructs of clauses 5 to 15.
+
+## 19 Pre-release language extensions (0.2.5-PreRelease1)
+19.1 **String interpolation.** A `$"..."` string may contain `{expr}`
+interpolations; each expression shall be converted with `str` and concatenated
+with the literal parts. Literal braces may be nested; an unmatched `{` is a
+syntax error (`E1007`).
+
+19.2 **Default arguments.** A parameter may carry `= expr`. When a call omits
+trailing arguments, the checker shall append copies of the default expressions
+before arity and type checking. Defaults shall be compile-time constant
+expressions (literals and unary operators on literals); a non-constant default
+shall be `E3031`. The constant value shall be stored in the module interface so
+an importing module can supply the omitted argument. Parameters without
+defaults shall precede those with defaults.
+
+19.3 **Trait bounds.** A function's type-parameter list may declare
+`[T: Show + Eq]` and a `where` clause may add further bounds before the body.
+On instantiation the checker shall substitute the actual type arguments and
+verify an `impl Trait for Type` block exists for each bound; a missing
+implementation shall be `E3030`. Monomorphisation and the `FnSig` interface are
+unchanged. Bounds on associated types are parsed and exported but not checked.
+
+19.4 **Storage durations.** `const NAME: T = literal` is a compile-time
+constant; a non-constant initializer shall be `E3031` (the same code applies
+to default argument values). `static NAME: T = expr`
+and `static mut NAME: T = expr` have static storage duration; assigning through
+the plain name of a `static mut` shall be `E3032` and requires a `&mut` borrow
+and a pointer write instead.
+
+19.5 **`switch` expressions.** `switch subject { case v: body ... default: body }`
+shall desugar to `match` arms (one arm per `case` value, `default` to a
+wildcard arm). Exhaustiveness, typing and code generation are those of `match`.
+
+19.6 **Typed empty arrays.** `[T]()` shall construct an empty array whose
+element type is `T`, reusing the generic type-argument syntax; `let xs = []`
+without context remains `E3023`. Delayed inference from a later `push` shall
+not be performed.
+
+19.7 **Reserved words.** `const`, `static`, `switch`, `case`, `default` and
+`where` are reserved keywords (clause 5.1) and shall be reflected in the
+editor syntax, completion and hover assets.
 
 ## Annex A (normative) Grammar summary
 ```text
@@ -544,7 +590,7 @@ E40xx  borrow checker and ownership  W0xxx  warnings
 R00xx  runtime errors                VASM2xx  VirtualASM machine errors
 ```
 
-The catalogue shall contain exactly 149 codes. New syntax in this edition shall
+The catalogue shall contain exactly 152 codes. New syntax in this edition shall
 reuse existing ranges (`E1002` for a malformed `async`, `E3007` for awaiting a
 non-`Int`, `E0603` for DSL syntax, `R0017` for concurrency failures) and shall
 not extend the catalogue.
@@ -559,11 +605,14 @@ not extend the catalogue.
 0.2.4-fix1  editor completion and highlighting maintenance
 0.2.5-S1    cross-module LSP, std::yml, network extension, config DSL
 0.2.5-S2    threads, async/await, std::sched, conformance examples, this spec
+0.2.5-S3    LARKIN_ROOT/PROJECT, larkin doc, std::zip
+0.2.5-S4    VSCode extension and TextMate highlighting
+0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
 ```
 
-Version strings shall be `0.2.5-Snapshot4` in `larkin/__init__.py`,
+Version strings shall be `0.2.5-PreRelease1` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5.dev4` in `pyproject.toml`.
+form `0.2.5rc1` in `pyproject.toml`.
 
 ## Annex D (informative) Relationship to the guides
 This specification is a standards-style rewrite of the documentation set. The

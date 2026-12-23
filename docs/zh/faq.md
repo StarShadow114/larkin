@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.5-Snapshot4**（`develop` 上的当前快照；`main` 仍停留在上一个
+本页描述 Larkin **0.2.5-PreRelease1**（`develop` 上的当前快照；`main` 仍停留在上一个
 正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
@@ -59,10 +59,10 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 |---|---|
 | 原始指针 / 手动内存管理 | 未实现；只有受管理的 `&x` / `*p` 指针 |
 | 动态特质 / 特质对象（`dyn Trait`） | 未实现；只有静态派发；`E3020` |
-| 特质约束（`[T: Show]`）与 `where` 子句 | 未实现；`E3027` |
-| 字符串插值 | 未实现 |
+| 特质约束（`[T: Show]`）与 `where` 子句 | 0.2.5-PreRelease1 已实现；缺少 `impl` 报 `E3030` |
+| 字符串插值 | 0.2.5-PreRelease1 已实现：`$"...{expr}..."` |
 | 按类型重载方法/函数 | 未实现 |
-| 默认参数或具名参数 | 未实现 |
+| 默认参数 | 0.2.5-PreRelease1 已实现（`= expr`）；具名参数仍未实现 |
 | 隐式数值转换 | 有意拒绝；`E3002` |
 | 跨多行的流式 YAML 集合 | 配置解析器不支持；**E0611** |
 | 机器码本地编译 | 未实现；`native` 是 zipapp |
@@ -116,7 +116,8 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   大幅扩展（HTTP 动词、URL 工具、DNS、TCP 地址/轮询辅助与 UDP）。0.2.4 三批正式版
   功能完成编辑器收尾，`.lkc` / `.lkconfig` / `.config.lks` 带来 Larkin 配置 DSL
   与 `larkin config`。0.2.4 遗留项
-  （`sys::version()` 与 R0014 文案）已修复。错误码目录仍为 149 个。快照 2
+  （`sys::version()` 与 R0014 文案）已修复。到快照 4 错误码目录仍为 149 个；
+  预发布 1 新增 `E3030`–`E3032`，达到 152 个。快照 2
   增加多线程增强、`async`/`await` 与 `std::future`、给 FakeOS 内核用的确定性
   `std::sched`、`examples/syntax-all` 与 `examples/network-all` 一致性项目，
   以及 ISO/IEC 风格的[语言规范](specification.md)。见
@@ -129,7 +130,7 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   Base64，解压带 zip-slip 防护。未新增诊断码。见
   [v0.2.5 新特性](version/v0.2.5.md) 第 11 节。
 
-* **v0.2.5-Snapshot4**（当前）—— VSCode / VSCodium 扩展
+* **v0.2.5-PreRelease1**（当前）—— VSCode / VSCodium 扩展
   （`editors/vscode/`）：零 npm 依赖的 LSP 客户端，启动 `larkin lsp` 并接管
   诊断、片段补全、hover、跳转、文档/工作区符号、签名帮助与折叠；另有
   `.lk`/`.lks`、`.vas`、`.lkc`/`.config.lks` 的 TextMate 高亮。设置项包括

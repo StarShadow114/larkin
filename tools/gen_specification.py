@@ -23,7 +23,7 @@ def sec(level: int, en: str, body_en: str, zh: str, body_zh: str) -> None:
 sec(1,
     "Larkin Language Specification",
     """
-**Reference**: LK-SPEC-0.2.5-S2. **Edition**: 0.2.5-Snapshot2.
+**Reference**: LK-SPEC-0.2.5-PR1. **Edition**: 0.2.5-PreRelease1.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -35,7 +35,7 @@ specification differ, this specification is authoritative.
 """,
     "Larkin 语言规范",
     """
-**编号**：LK-SPEC-0.2.5-S2。**版本**：0.2.5-Snapshot2。
+**编号**：LK-SPEC-0.2.5-PR1。**版本**：0.2.5-PreRelease1。
 **状态**：语言、工具链与运行时的规范性规范。
 
 本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
@@ -60,7 +60,9 @@ This edition incorporates, by normative reference, all language batches up to
 v0.2.4 and the two v0.2.5 snapshots: cross-module language-server navigation,
 the configuration DSL, the standard-library YAML and network extensions,
 multithreading enhancements, task-based asynchronous execution, the deterministic
-scheduler, and the two conformance example projects.
+scheduler, and the two conformance example projects, and the v0.2.5-PreRelease1 language
+extensions (string interpolation, default arguments, trait bounds, `const` /
+`static` storage, `switch` and typed empty arrays).
 """,
     "前言",
     """
@@ -73,7 +75,8 @@ Larkin 是一门静态类型、面向系统编程的语言，具备可选类型�
 
 本版以规范性引用方式纳入 v0.2.4 之前的全部语言批次以及 v0.2.5 的两个快照：
 跨模块语言服务器导航、配置 DSL、标准库 YAML 与网络扩展、多线程增强、基于任务的
-异步执行、确定性调度器，以及两个一致性示例项目。
+异步执行、确定性调度器、两个一致性示例项目，以及 v0.2.5-PreRelease1 的语言扩展
+（字符串插值、默认参数、特质约束、`const` / `static` 存储期、`switch` 与带类型空数组）。
 """)
 
 sec(2,
@@ -117,10 +120,11 @@ This specification defines:
   the normative set of standard-library modules.
 
 This specification does not define machine-code native compilation, dynamic
-trait objects, trait bounds or `where` clauses, string interpolation, method or
-function overloading, default or named arguments, or implicit numeric
-conversions. These are outside the scope of this edition and are listed as
-intentional limitations in `faq.md`.
+trait objects, method or function overloading, generic classes, named
+arguments, `unsafe` blocks or implicit numeric conversions. These are outside
+the scope of this edition and are listed as intentional limitations in
+`faq.md`. Clause 19 defines trait bounds, `where` clauses, string
+interpolation and default arguments.
 """, "1 范围", """
 本规范规定：
 
@@ -130,9 +134,9 @@ intentional limitations in `faq.md`.
 * Larkin 配置 DSL 与 `larkin config` 命令；
 * 诊断模型、增量编译模型、VirtualASM 接口以及标准库模块的规范性集合。
 
-本规范不规定机器码原生编译、动态 trait 对象、trait 约束与 `where` 子句、
-字符串插值、方法或函数重载、默认或具名参数、隐式数值转换。上述内容不在本版
-范围内，并在 `faq.md` 中列为有意保留的限制。
+本规范不规定机器码原生编译、动态 trait 对象、方法或函数重载、泛型类、具名参数、
+`unsafe` 块与隐式数值转换。上述内容不在本版范围内，并在 `faq.md` 中列为有意
+保留的限制；第 19 章规定特质约束、`where` 子句、字符串插值与默认参数。
 """)
 
 sec(2, "2 Normative references", """
@@ -143,7 +147,7 @@ specification. For dated references, only the edition cited applies.
   module graph and error-code catalog.
 * `VASM_SPEC.md` — VirtualASM instruction set, registers, interrupts and
   VASM2xx error codes.
-* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 149
+* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 152
   codes.
 * `docs/en/language-reference.md`, `docs/en/type-system.md`,
   `docs/en/generics.md`, `docs/en/brackets.md`, `docs/en/modules.md` —
@@ -157,7 +161,7 @@ reference shall prevail.
 
 * `docs/ARCHITECTURE.md` —— 编译器流水线、AST 标注、字节码 ISA、模块图与错误码目录。
 * `VASM_SPEC.md` —— VirtualASM 指令集、寄存器、中断与 VASM2xx 错误码。
-* `messages/en.yml`、`messages/zh.yml` —— 全部 149 个码的规范性诊断文本。
+* `messages/en.yml`、`messages/zh.yml` —— 全部 152 个码的规范性诊断文本。
 * `docs/zh/language-reference.md`、`docs/zh/type-system.md`、
   `docs/zh/generics.md`、`docs/zh/brackets.md`、`docs/zh/modules.md` ——
   描述本规范所定义构造的资料性指南。
@@ -293,7 +297,8 @@ The reserved keywords shall be: `fn`, `let`, `mut`, `if`, `else`, `while`, `for`
 `match`, `import`, `export`, `as`, `from`, `true`, `false`, `nil`, `lazy`,
 `try`, `except`, `finally`, `raise`, `with`, `class`, `newtype`, `type`,
 `super`, `believe`, `and`, `or`, `not`, `do`, `until`, `guard`, `defer`, `is`,
-`team`, `together`, `share`, `move`, `async`, `await`. Type keywords shall be
+`team`, `together`, `share`, `move`, `async`, `await`, `const`,
+`static`, `switch`, `case`, `default`, `where`. Type keywords shall be
 capitalised and case-sensitive: `Int`, `Float`, `Bool`, `Char`, `Str`, `Void`,
 `Any`, `Long`, `Error`.
 
@@ -305,7 +310,8 @@ token of its own: the lexer emits `::` followed by `<`.
 `export`、`as`、`from`、`true`、`false`、`nil`、`lazy`、`try`、`except`、`finally`、
 `raise`、`with`、`class`、`newtype`、`type`、`super`、`believe`、`and`、`or`、
 `not`、`do`、`until`、`guard`、`defer`、`is`、`team`、`together`、`share`、`move`、
-`async`、`await`。类型关键字应大写且区分大小写：`Int`、`Float`、`Bool`、`Char`、
+`async`、`await`、`const`、`static`、`switch`、`case`、`default`、
+`where`。类型关键字应大写且区分大小写：`Int`、`Float`、`Bool`、`Char`、
 `Str`、`Void`、`Any`、`Long`、`Error`。
 
 `repeat` 应为普通标识符而非关键字。`::<` 不应是独立记号：词法分析器依次产生
@@ -442,10 +448,12 @@ use `is`, `is not`, `not is`.
 sec(3, "6.5 Traits and implementations", """
 Traits shall use static dispatch. `impl Trait for Type` shall provide a trait
 implementation; `impl Type` shall provide inherent methods. Dynamic trait
-objects and trait bounds are outside the scope of this edition (E3020, E3027).
+objects are outside the scope of this edition (E3020); function type-parameter
+bounds and `where` clauses are defined in clause 19.3 (E3030).
 """, "6.5 trait 与实现", """
 trait 应使用静态分派。`impl Trait for Type` 提供 trait 实现；`impl Type` 提供
-固有方法。动态 trait 对象与 trait 约束不在本版范围内（E3020、E3027）。
+固有方法。动态 trait 对象不在本版范围内（E3020）；函数类型参数约束与 `where`
+子句由第 19.3 条规定（E3030）。
 """)
 
 sec(3, "6.6 Expression orientation", """
@@ -861,7 +869,7 @@ sec(2, "16 Diagnostics and incremental compilation", """
 Diagnostics shall carry a code, source excerpt with a coloured caret, an
 explanation, an actionable help text, jump hints to related locations and, for
 runtime errors, a call stack. `NO_COLOR`, `--color` and `--lang` shall be
-honoured. The message catalogue shall contain 149 codes; DSL syntax errors and
+honoured. The message catalogue shall contain 152 codes; DSL syntax errors and
 configuration errors shall reuse existing codes rather than add new ones.
 
 Incremental compilation shall key each unit by module, compiler version,
@@ -873,7 +881,7 @@ configuration-only and shall not touch the compiler or the cache.
 """, "16 诊断与增量编译", """
 诊断应携带码、带彩色插入符的源码片段、解释、可操作的帮助文本、指向相关位置的
 跳转提示，运行时错误还应带调用栈。应遵循 `NO_COLOR`、`--color` 与 `--lang`。
-消息目录应包含 149 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
+消息目录应包含 152 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
 
 增量编译应以模块、编译器版本、优化级别、调试信息、目标、目标三元组、源码哈希
 与直接依赖的接口哈希作为每个单元的键。缓存应使用带陈旧锁恢复的进程间锁，容忍
@@ -915,7 +923,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-Snapshot2`.
+the edition string `0.2.5-PreRelease1`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -930,7 +938,7 @@ normative syntax conformance test covering the constructs of clauses 5 to 15.
 `std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
 与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
 UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
-字符串 `0.2.5-Snapshot2`。
+字符串 `0.2.5-PreRelease1`。
 
 `examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
 访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
@@ -938,6 +946,76 @@ UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应�
 """)
 
 # ---------------------------------------------------------------- annexes
+sec(2, "19 Pre-release language extensions (0.2.5-PreRelease1)", """
+19.1 **String interpolation.** A `$"..."` string may contain `{expr}`
+interpolations; each expression shall be converted with `str` and concatenated
+with the literal parts. Literal braces may be nested; an unmatched `{` is a
+syntax error (`E1007`).
+
+19.2 **Default arguments.** A parameter may carry `= expr`. When a call omits
+trailing arguments, the checker shall append copies of the default expressions
+before arity and type checking. Defaults shall be compile-time constant
+expressions (literals and unary operators on literals); a non-constant default
+shall be `E3031`. The constant value shall be stored in the module interface so
+an importing module can supply the omitted argument. Parameters without
+defaults shall precede those with defaults.
+
+19.3 **Trait bounds.** A function's type-parameter list may declare
+`[T: Show + Eq]` and a `where` clause may add further bounds before the body.
+On instantiation the checker shall substitute the actual type arguments and
+verify an `impl Trait for Type` block exists for each bound; a missing
+implementation shall be `E3030`. Monomorphisation and the `FnSig` interface are
+unchanged. Bounds on associated types are parsed and exported but not checked.
+
+19.4 **Storage durations.** `const NAME: T = literal` is a compile-time
+constant; a non-constant initializer shall be `E3031` (the same code applies
+to default argument values). `static NAME: T = expr`
+and `static mut NAME: T = expr` have static storage duration; assigning through
+the plain name of a `static mut` shall be `E3032` and requires a `&mut` borrow
+and a pointer write instead.
+
+19.5 **`switch` expressions.** `switch subject { case v: body ... default: body }`
+shall desugar to `match` arms (one arm per `case` value, `default` to a
+wildcard arm). Exhaustiveness, typing and code generation are those of `match`.
+
+19.6 **Typed empty arrays.** `[T]()` shall construct an empty array whose
+element type is `T`, reusing the generic type-argument syntax; `let xs = []`
+without context remains `E3023`. Delayed inference from a later `push` shall
+not be performed.
+
+19.7 **Reserved words.** `const`, `static`, `switch`, `case`, `default` and
+`where` are reserved keywords (clause 5.1) and shall be reflected in the
+editor syntax, completion and hover assets.
+""", "19 预发布语言扩展（0.2.5-PreRelease1）", """
+19.1 **字符串插值。** `$"..."` 字符串可包含 `{expr}` 插值；每个表达式应通过
+`str` 转换并与字面量片段拼接。字面量花括号可嵌套，未匹配的 `{` 是语法错误
+（`E1007`）。
+
+19.2 **默认参数。** 形参可带 `= expr`。调用省略尾部实参时，检查器应在元数与
+类型检查前补入默认表达式的副本。默认值应为字面量或常量表达式；无默认值的形参
+应排在有默认值的形参之前。
+
+19.3 **特质约束。** 函数的类型参数表可声明 `[T: Show + Eq]`，函数体前可有
+`where` 子句追加约束。实例化时检查器应代入实际类型实参，并逐条确认存在
+`impl Trait for Type` 块；缺少实现应为 `E3030`。单态化与 `FnSig` 接口不变。
+关联类型上的约束可被解析并导出，但不做检查。
+
+19.4 **存储期。** `const NAME: T = literal` 是编译期常量；非常量初值应为
+`E3031`（默认参数值复用同一码）。`static NAME: T = expr` 与
+`static mut NAME: T = expr` 具有静态存储期；
+直接用名字给 `static mut` 赋值应为 `E3032`，需改用 `&mut` 借用与指针写入。
+
+19.5 **`switch` 表达式。** `switch subject { case v: body ... default: body }`
+应脱糖为 `match` 分支（每个 `case` 值一条，`default` 为通配分支）。穷尽性、
+类型检查与代码生成沿用 `match`。
+
+19.6 **带类型空数组。** `[T]()` 应构造元素类型为 `T` 的空数组，复用泛型类型实参
+语法；无上下文的 `let xs = []` 仍为 `E3023`。不应从后续 `push` 做延迟推断。
+
+19.7 **保留字。** `const`、`static`、`switch`、`case`、`default` 与 `where` 是
+保留关键字（第 5.1 条），并应在编辑器语法、补全与 hover 资产中体现。
+""")
+
 sec(2, "Annex A (normative) Grammar summary", """
 ```text
 file        := item*
@@ -1004,7 +1082,7 @@ E40xx  borrow checker and ownership  W0xxx  warnings
 R00xx  runtime errors                VASM2xx  VirtualASM machine errors
 ```
 
-The catalogue shall contain exactly 149 codes. New syntax in this edition shall
+The catalogue shall contain exactly 152 codes. New syntax in this edition shall
 reuse existing ranges (`E1002` for a malformed `async`, `E3007` for awaiting a
 non-`Int`, `E0603` for DSL syntax, `R0017` for concurrency failures) and shall
 not extend the catalogue.
@@ -1019,9 +1097,9 @@ E40xx  借用检查与所有权             W0xxx  警告
 R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
 ```
 
-目录应恰好包含 149 个码。本版新增语法应复用既有区间（`async` 格式错误用
+目录应恰好包含 152 个码。本版新增语法应复用既有区间（`async` 格式错误用
 `E1002`、等待非 `Int` 用 `E3007`、DSL 语法用 `E0603`、并发失败用 `R0017`），
-且不应扩充目录。
+且不应把目录扩充到特质约束与存储期规则引入的 `E3030`–`E3032` 之外。
 """)
 
 sec(2, "Annex C (informative) Edition mapping", """
@@ -1034,11 +1112,14 @@ sec(2, "Annex C (informative) Edition mapping", """
 0.2.4-fix1  editor completion and highlighting maintenance
 0.2.5-S1    cross-module LSP, std::yml, network extension, config DSL
 0.2.5-S2    threads, async/await, std::sched, conformance examples, this spec
+0.2.5-S3    LARKIN_ROOT/PROJECT, larkin doc, std::zip
+0.2.5-S4    VSCode extension and TextMate highlighting
+0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
 ```
 
-Version strings shall be `0.2.5-Snapshot2` in `larkin/__init__.py`,
+Version strings shall be `0.2.5-PreRelease1` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5.dev2` in `pyproject.toml`.
+form `0.2.5rc1` in `pyproject.toml`.
 """, "附录 C（资料性）版本对应", """
 ```text
 0.2         基础语言、try/except、类、指针、宏、标准库
@@ -1049,10 +1130,13 @@ form `0.2.5.dev2` in `pyproject.toml`.
 0.2.4-fix1  编辑器补全与高亮维护
 0.2.5-S1    跨模块 LSP、std::yml、网络扩展、配置 DSL
 0.2.5-S2    多线程、async/await、std::sched、一致性示例、本规范
+0.2.5-S3    LARKIN_ROOT/PROJECT、larkin doc、std::zip
+0.2.5-S4    VSCode 扩展与 TextMate 高亮
+0.2.5-PR1   插值、默认参数、特质约束、const/static、switch、[Int]()
 ```
 
 版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
-文档中应为 `0.2.5-Snapshot2`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5.dev2`。
+文档中应为 `0.2.5-PreRelease1`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc1`。
 """)
 
 sec(2, "Annex D (informative) Relationship to the guides", """

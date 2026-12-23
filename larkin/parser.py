@@ -78,7 +78,7 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "true", "false", "nil",
         "if", "while", "for", "loop", "match", "return", "break", "continue",
         "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
-        "believe", "do", "not", "together", "share",
+        "believe", "do", "not", "together", "share", "switch", "$", "const", "static",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
     }
 )
@@ -440,6 +440,8 @@ class Parser:
             decl = self._parse_from_import(start)
         elif self.at("let") or self.at("mut"):
             decl = self._parse_global(attrs, doc, exported, start, lazy=False)
+        elif self.at("const") or self.at("static"):
+            decl = self._parse_storage_decl(attrs, doc, exported, start)
         else:
             if not self.at("EOF"):
                 self._error("E1002", self.current.span, found=self._found())
@@ -575,7 +577,7 @@ class Parser:
             name_token = self.advance()
         else:
             name_token = self._expect_ident("function name")
-        type_params = self._parse_type_params()
+        type_params, bounds = self._parse_type_params_with_bounds()
         params = self._parse_params()
         # Allow a line break before `->` or the body.
         self._skip_newline_before("->", "{")
@@ -585,6 +587,8 @@ class Parser:
             self._skip_newlines()
             ret = self._parse_type()
             self._skip_newline_before("{")
+        if self.at("where"):
+            bounds.extend(self._parse_where_clause())
         body: ast.Block | None = None
         if self.at("{"):
             body = self._parse_block()
@@ -606,13 +610,26 @@ class Parser:
             doc,
             exported,
             span,
+            bounds,
         )
 
     def _parse_type_params(self) -> list[str]:
+        names, bounds = self._parse_type_params_with_bounds()
+        # Trait bounds are function-only in 0.2.5-PreRelease1.
+        for bound in bounds:
+            self._error("E1012", bound.span)
+        return names
+
+    def _parse_type_params_with_bounds(
+        self,
+    ) -> tuple[list[str], list[ast.TypeBound]]:
+        """``[T: Show + Eq, U]``; also used by structs/enums/impls (bounds
+        are only meaningful on function declarations)."""
         if not self.at("["):
-            return []
+            return [], []
         open_token = self.advance()
         names: list[str] = []
+        bounds: list[ast.TypeBound] = []
         seen: set[str] = set()
         bad = False
         while not self.at("]") and not self.at("EOF"):
@@ -624,6 +641,21 @@ class Parser:
                 else:
                     seen.add(token.text)
                     names.append(token.text)
+                if self.at(":"):
+                    self.advance()
+                    self._skip_newlines()
+                    traits = [self._parse_type()]
+                    while self.at("+"):
+                        self.advance()
+                        self._skip_newlines()
+                        traits.append(self._parse_type())
+                    bounds.append(
+                        ast.TypeBound(
+                            token.text,
+                            traits,
+                            merge_spans(token.span, traits[-1].span) or token.span,
+                        )
+                    )
             else:
                 self._error("E1012", self.current.span)
                 bad = True
@@ -655,7 +687,41 @@ class Parser:
             self._error(
                 "E1012", merge_spans(open_token.span, close.span) or open_token.span
             )
-        return names
+        return names, bounds
+
+    def _parse_where_clause(self) -> list[ast.TypeBound]:
+        """``where T: Show + Eq, U::Output: Debug`` before the body."""
+        self.advance()  # where
+        self._skip_newlines()
+        bounds: list[ast.TypeBound] = []
+        while not self.at("{") and not self.at("EOF"):
+            start = self.current.span
+            name_token = self._expect_ident("bounds parameter")
+            parts = [self._ident_text(name_token)]
+            while self.at("::"):
+                self.advance()
+                parts.append(self._ident_text(self._expect_ident("bounds parameter")))
+            if not self.at(":"):
+                self._error("E1001", self.current.span, expected="`:`", found=self._found())
+                break
+            self.advance()
+            self._skip_newlines()
+            traits = [self._parse_type()]
+            while self.at("+"):
+                self.advance()
+                self._skip_newlines()
+                traits.append(self._parse_type())
+            bounds.append(
+                ast.TypeBound("::".join(parts), traits,
+                              merge_spans(start, traits[-1].span) or start)
+            )
+            if self.at(","):
+                self.advance()
+                self._skip_newlines()
+                continue
+            break
+        self._skip_newline_before("{")
+        return bounds
 
     def _parse_params(self) -> list[ast.Param]:
         if not self.at("("):
@@ -672,8 +738,15 @@ class Parser:
                 self.advance()
                 self._skip_newlines()
                 param_type = self._parse_type()
+            default: ast.Expr | None = None
+            if self.at("="):
+                self.advance()
+                self._skip_newlines()
+                default = self._parse_expr()
             span = merge_spans(start, self._prev_span()) or start
-            params.append(ast.Param(self._ident_text(name_token), param_type, span))
+            params.append(
+                ast.Param(self._ident_text(name_token), param_type, span, default)
+            )
             if self.index == before:
                 break
             if self.at(","):
@@ -1567,7 +1640,12 @@ class Parser:
         if token.kind == "(":
             return self._parse_paren_expr()
         if token.kind == "[":
+            typed_empty = self._try_parse_array_new()
+            if typed_empty is not None:
+                return typed_empty
             return self._parse_array_lit()
+        if token.kind == "$":
+            return self._parse_interpolated_str()
         if token.kind == "{":
             return self._parse_block()
         if token.kind == "if":
@@ -1582,6 +1660,8 @@ class Parser:
             return self._parse_do_while()
         if token.kind == "match":
             return self._parse_match()
+        if token.kind == "switch":
+            return self._parse_switch()
         if token.kind == "try":
             return self._parse_try()
         if token.kind == "raise":
@@ -1632,6 +1712,191 @@ class Parser:
         self._error("E1003", token.span, found=self._found())
         self.advance()
         return ast.NilLit(token.span)
+
+    # -- v0.2.5-PreRelease1 syntax -------------------------------------
+    def _parse_storage_decl(
+        self,
+        attrs: list[ast.Attr],
+        doc: str | None,
+        exported: bool,
+        start: Span,
+    ) -> ast.GlobalDecl:
+        """``const NAME: T = literal`` / ``static [mut] NAME: T = expr``."""
+        keyword = self.advance()
+        kind = keyword.kind
+        mutable = False
+        if kind == "static" and self.at("mut"):
+            self.advance()
+            mutable = True
+        self._skip_newlines()
+        name_token = self._expect_ident("storage name")
+        type_expr: ast.TypeExpr | None = None
+        if self.at(":"):
+            self.advance()
+            self._skip_newlines()
+            type_expr = self._parse_type()
+        if not self.at("="):
+            self._error("E1001", self.current.span, expected="`=`", found=self._found())
+            init: ast.Expr | None = None
+        else:
+            self.advance()
+            self._skip_newlines()
+            init = self._parse_expr()
+        span = merge_spans(start, self._prev_span()) or start
+        return ast.GlobalDecl(
+            self._ident_text(name_token), mutable, type_expr, init,
+            attrs, doc, exported, False, span, storage=kind,
+        )
+
+    def _parse_switch(self) -> ast.MatchExpr:
+        """``switch subject { case v: body ... default: body }`` desugars to
+        an ordinary ``match`` so the checker, codegen and formatter need no
+        new node kinds."""
+        start = self.advance()  # switch
+        subject = self._parse_condition()
+        if not self.at("{"):
+            self._error("E1001", self.current.span, expected="`{`", found=self._found())
+            span = merge_spans(start.span, self._prev_span()) or start.span
+            return ast.MatchExpr(subject, [], span)
+        self.advance()
+        self._skip_newlines()
+        arms: list[ast.MatchArm] = []
+        while not self.at("}") and not self.at("EOF"):
+            before = self.index
+            if self.at("case"):
+                self.advance()
+                self._skip_newlines()
+                patterns = [self._parse_pattern()]
+                while self.at(","):
+                    self.advance()
+                    self._skip_newlines()
+                    patterns.append(self._parse_pattern())
+                if self.at(":") or self.at("=>"):
+                    self.advance()
+                elif not self.at("{"):
+                    self._error("E1001", self.current.span, expected="`:`", found=self._found())
+                self._skip_newlines()
+                body = self._parse_expr()
+                for pattern in patterns:
+                    arms.append(
+                        ast.MatchArm(
+                            pattern, None, body,
+                            merge_spans(pattern.span, body.span) or pattern.span,
+                        )
+                    )
+            elif self.at("default"):
+                token = self.advance()
+                if self.at(":") or self.at("=>"):
+                    self.advance()
+                self._skip_newlines()
+                body = self._parse_expr()
+                arms.append(
+                    ast.MatchArm(
+                        ast.WildcardPat(token.span), None, body,
+                        merge_spans(token.span, body.span) or token.span,
+                    )
+                )
+            else:
+                self._error("E1002", self.current.span, found=self._found())
+                self._sync({"NEWLINE", ";", "}", "case", "default"})
+            if self.at(";") or self.at("NEWLINE"):
+                self._skip_newlines()
+            if self.index == before:
+                self.advance()
+        close = self.current
+        if self.at("}"):
+            self.advance()
+        else:
+            self._error("E1007", start.span, ch="{")
+        span = merge_spans(start.span, close.span) or start.span
+        return ast.MatchExpr(subject, arms, span)
+
+    def _parse_interpolated_str(self) -> ast.Expr:
+        """``$"text {expr} text"`` -> ``"text " + str(expr) + " text"``."""
+        dollar = self.advance()  # $
+        if not self.at("STR"):
+            self._error("E1001", self.current.span, expected="string literal", found=self._found())
+            return ast.NilLit(dollar.span)
+        token = self.advance()
+        span = merge_spans(dollar.span, token.span) or dollar.span
+        text = token.value if isinstance(token.value, str) else ""
+        chunks: list[tuple[str, str]] = []  # ("lit" | "expr", content)
+        pos = 0
+        while pos < len(text):
+            opening = text.find("{", pos)
+            if opening < 0:
+                chunks.append(("lit", text[pos:]))
+                break
+            if opening > pos:
+                chunks.append(("lit", text[pos:opening]))
+            depth = 1
+            end = opening + 1
+            while end < len(text) and depth:
+                if text[end] == "{":
+                    depth += 1
+                elif text[end] == "}":
+                    depth -= 1
+                end += 1
+            if depth:
+                self._error("E1007", span, ch="{")
+                break
+            chunks.append(("expr", text[opening + 1:end - 1]))
+            pos = end
+        result: ast.Expr | None = None
+        for kind, content in chunks:
+            part: ast.Expr
+            if kind == "lit":
+                if not content:
+                    continue
+                part = ast.StrLit(content, span)
+            else:
+                if not content.strip():
+                    self._error("E1003", span, found=self._found())
+                    continue
+                sub_bag = DiagnosticBag()
+                tokens = tokenize(content, self.file, sub_bag)
+                sub = Parser(tokens, self.file, self.module_path, sub_bag)
+                inner = sub._parse_expr()
+                for diagnostic in sub_bag.diagnostics:
+                    self.bag.diagnostics.append(diagnostic)
+                part = ast.Call(ast.Var("str", span), [inner], None, span)
+            result = part if result is None else ast.Binary("+", result, part, span)
+        return result if result is not None else ast.StrLit("", span)
+
+    def _try_parse_array_new(self) -> ast.ArrayLit | None:
+        """``[Int]()`` -> an empty array literal with a known element type.
+
+        Speculative: on failure the index is restored and no diagnostics are
+        emitted, so ordinary ``[expr, ...]`` literals are unaffected.
+        """
+        saved = self.index
+        saved_bag = self.bag
+        sub_bag = DiagnosticBag()
+        self.bag = sub_bag
+        try:
+            self.advance()  # [
+            element = self._parse_type()
+            if not self.at("]"):
+                raise ValueError("not an array type")
+            self.advance()
+            if not self.at("("):
+                raise ValueError("missing call")
+            self.advance()
+            if not self.at(")"):
+                raise ValueError("arguments are not supported")
+            close = self.advance()
+            if sub_bag.diagnostics:
+                raise ValueError("diagnostics in speculative parse")
+            span = merge_spans(self.tokens[saved].span, close.span) or close.span
+            node = ast.ArrayLit([], span)
+            node.element_type = element  # type: ignore[attr-defined]
+            node.typed_empty = True  # type: ignore[attr-defined]
+            return node
+        except (ValueError, IndexError):
+            self.index = saved
+            return None
+        finally:
+            self.bag = saved_bag
 
     def _parse_paren_expr(self) -> ast.Expr:
         open_token = self.advance()  # (

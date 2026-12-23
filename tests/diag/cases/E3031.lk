@@ -1,0 +1,3 @@
+// E3031 const initializer must be a literal or unary literal.
+const X: Int = 1 + 1
+fn main() -> Void { }

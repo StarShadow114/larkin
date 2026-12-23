@@ -1,0 +1,16 @@
+error[E3032]: Mutable static `COUNTER` requires a `&mut` borrow
+  --> <file>:3:21
+  |
+3 | fn main() -> Void { COUNTER = 5 }
+  |                     ^~~~~~~
+  |
+  = explanation:
+    A `static mut` binding has static storage duration and is shared by every
+    thread, so writing it through the plain name would bypass the borrow
+    checker. Take an exclusive borrow and write through the pointer instead.
+  = help:
+    Take a mutable borrow first:
+      let p = &mut COUNTER
+      *p = 1
+
+aborting due to 1 error(s)

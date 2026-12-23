@@ -44,7 +44,7 @@ commands:
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics and the `debug` UI. `auto` is the default and colourises only on a TTY; `NO_COLOR` and `TERM=dumb` disable it. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-Snapshot4`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-PreRelease1`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
@@ -409,7 +409,7 @@ Errors (no project config, missing toolchain docs, symlinks unsupported) exit 1.
 
 ## 19. VSCode / VSCodium extension
 
-0.2.5-Snapshot4. `editors/vscode/` is a VSCode extension with a
+0.2.5-PreRelease1. `editors/vscode/` is a VSCode extension with a
 dependency-free LSP client (`src/lsp-client.js`, `src/extension.js`): it starts
 `larkin lsp`, sends `initialize` / `initialized` and the `larkin` settings,
 replays open documents, and maps diagnostics, snippet-aware completion, hover,

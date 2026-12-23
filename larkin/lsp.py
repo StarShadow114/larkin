@@ -323,7 +323,7 @@ _KEYWORDS = (
     "from", "guard", "if", "impl", "import", "in", "is", "lazy", "let",
     "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
     "move", "return", "share", "struct", "super", "team", "together", "trait",
-    "async", "await",
+    "async", "await", "const", "static", "switch", "case", "default", "where",
     "true", "try", "type", "until", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
@@ -368,7 +368,7 @@ _KEYWORD_HELP: dict[str, str] = {
     "export": "Expose a declaration to importing modules.",
     "false": "Boolean literal `false`.",
     "finally": "Cleanup block that always runs after a `try` (including on `return`, `break` and `continue`).",
-    "fn": "Declares a function: `fn name(args) -> Ret { ... }`. In expression position `fn(x: Int) -> Int { ... }` is an anonymous function (lambda) capturing free locals by value; `fn(Int) -> Int` is a function type.",
+    "fn": "Declares a function: `fn name(args) -> Ret { ... }`. In expression position `fn(x: Int) -> Int { ... }` is an anonymous function (lambda) capturing free locals by value; `fn(Int) -> Int` is a function type. `fn f[T: Show]` and `where T: Show` constrain type parameters (0.2.5-PreRelease1).",
     "for": "Iterate over an array, string or range: `for x in xs { ... }`; `for (a, b) in pairs` destructures tuples.",
     "from": "Import names from a module: `from a::b import x`.",
     "guard": "Guard statement: `guard cond else { ... }` exits the enclosing scope when the condition is false; the `else` block must leave the scope (`return`, `raise`, `break` or `continue`, or an `if`/`match` whose branches all exit).",
@@ -384,6 +384,12 @@ _KEYWORD_HELP: dict[str, str] = {
     "move": "Transfer ownership of a local binding: `let y = move x`. Ownership is a static rule; the original name cannot be read, written, borrowed or moved again until a new `let` rebinds it (E4006).",
 
     "async": ("async f(args)", "Admit a named function call as a task and evaluate to an `Int` task handle; `std::future` drives the scheduler (0.2.5-Snapshot2)."),
+    "const": "Compile-time constant: `const NAME: T = literal`; the initializer must be a literal or a constant reference (0.2.5-PreRelease1).",
+    "static": "Static storage duration: `static NAME: T = expr`, or `static mut NAME: T = expr`; `static mut` access is gated by `&mut` borrows (0.2.5-PreRelease1).",
+    "switch": "C-style branch: `switch x { case 1: ... default: ... }`; desugars to `match` (0.2.5-PreRelease1).",
+    "case": "One `switch` value arm; `case 2, 3:` expands to several `match` arms (0.2.5-PreRelease1).",
+    "default": "The wildcard arm of a `switch` expression; desugars to `_` in `match`.",
+    "where": "Trait-bound clause: `fn f[T](x: T) -> Void where T: Show + Eq { ... }` (0.2.5-PreRelease1).",
     "await": ("await task", "Wait for an `async` task handle and yield its result as an `Any`; pumps the scheduler while waiting (0.2.5-Snapshot2)."),
     "mut": "Declare a mutable binding, e.g. `let mut x = 0`. `&mut x` borrows it mutably (exclusive access until the enclosing block ends).",
     "newtype": "Declare a distinct nominal type: `newtype Meters = Float`.",
@@ -491,6 +497,22 @@ _SYNTAX_SNIPPETS: tuple[tuple[str, str, str, str], ...] = (
     ("together { share ... }", "together",
      "together { share ${1:a}; share ${2:b} }",
      "Evaluate two or more share expressions into a tuple (0.2.4-PreRelease1)."),
+    ("switch ... case ... default", "switch",
+     "switch ${1:x} {\n    case ${2:1}: ${3:print(\"one\")}\n    default: $0\n}",
+     "C-style switch; desugars to match (0.2.5-PreRelease1)."),
+    ("const NAME: T = ...", "const", "const ${1:MAX}: ${2:Int} = ${3:1024}",
+     "Compile-time constant with a literal initializer."),
+    ("static mut NAME: T = ...", "static", "static mut ${1:COUNTER}: ${2:Int} = ${3:0}",
+     "Mutable static storage; access is gated by &mut borrows."),
+    ("fn f[T: Show] ... where ...", "where",
+     "fn ${1:f}[${2:T}: ${3:Show}](${4:x}: ${2:T}) -> ${5:Void} where ${2:T}: ${3:Show} {\n    $0\n}",
+     "Trait bounds in the parameter list and a where clause."),
+    ("$\"...{expr}...\"", "$", "$\"${1:hello} {${2:name}}\"",
+     "String interpolation; {expr} is converted with str()."),
+    ("[Int]()", "[Int]", "[${1:Int}]()",
+     "Typed empty array without a binding annotation."),
+    ("fn f(a, b = 10)", "fn", "fn ${1:f}(${2:a}: ${3:Int}, ${4:b}: ${3:Int} = ${5:10}) -> ${6:Void} {\n    $0\n}",
+     "Optional parameter with a default value."),
 )
 
 

@@ -1,5 +1,5 @@
 'use strict';
-// End-to-end smoke test for the bundled VSCode LSP client (0.2.5-Snapshot4).
+// End-to-end smoke test for the bundled VSCode LSP client (0.2.5-PreRelease1).
 //
 // Starts the real `larkin lsp` server with the same JSON-RPC framing used by
 // src/extension.js, runs initialize/initialized/didOpen, requests completion,

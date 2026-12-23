@@ -11,8 +11,8 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-Snapshot4**
-> (the first snapshot of the 0.2.5 cycle on `develop`; `main` is still the last
+> are the reference implementation. The current version is **v0.2.5-PreRelease1**
+> (the first pre-release of the 0.2.5 cycle on `develop`; `main` is still the last
 > formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
 > for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
 > previous release. Features that are intentionally not implemented
@@ -252,7 +252,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   diagnostic catalog stays at 149 codes. See
   [What's new in v0.2.5](docs/en/version/v0.2.5.md#11-snapshot-3-location-independent-startup-larkin-doc-and-stdzip).
 
-* **v0.2.5-Snapshot4 (current snapshot)**: a VSCode / VSCodium extension in
+* **v0.2.5-Snapshot4: VSCode extension**: a VSCode / VSCodium extension in
   `editors/vscode/` — a dependency-free LSP client that starts `larkin lsp`
   and bridges diagnostics, snippets, completion, hover, definitions, symbols,
   signature help and folding ranges, plus TextMate highlighting for Larkin,
@@ -260,6 +260,17 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   `LARKIN_ROOT` / `LARKIN_PROJECT` from Snapshot3. See
   [VSCode extension](editors/vscode/README.md) and
   [What's new in v0.2.5](docs/en/version/v0.2.5.md#12-snapshot-4-vscode-extension-lsp-client-and-textmate-highlighting).
+
+* **v0.2.5-PreRelease1 (current pre-release)**: the teaser's language batch —
+  `$"hello {name}"` string interpolation, default arguments (`b: Int = 10`),
+  trait bounds (`[T: Show]`, `where T: Show + Eq`) with `E3030`, `const` /
+  `static` / `static mut` storage (`E3031`/`E3032`), C-style `switch` /
+  `case` / `default` desugared to `match`, and `[Int]()` typed empty arrays.
+  Six new keywords across the lexer, Vim/Tree-sitter/TextMate highlighting
+  and LSP completion/hover; the bilingual diagnostic catalogue grows to 152
+  codes and the ISO/IEC-style specification gains clause 19. See
+  [§13 of What's new in v0.2.5](docs/en/version/v0.2.5.md#13-prerelease-1-the-promised-language-extensions-025-prerelease1),
+  [FAQ](docs/en/faq.md) and [language reference §27](docs/en/language-reference.md).
 
 ## Documentation
 
@@ -326,10 +337,10 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 149 codes present in en + zh
-python3 tools/check-docs.py              # 54 docs, symmetric, links, codes
+python3 ci/check-messages.py             # 152 codes present in en + zh
+python3 tools/check-docs.py              # 60 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
-python3 tests/run_examples.py            # 10 example projects, byte-exact output
+python3 tests/run_examples.py            # 30 example projects, byte-exact output
 ```
 
 Individual suites:
@@ -353,7 +364,7 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
 The archive contains the complete repository **including `.git`** (requested
 for delivery) and excludes only build outputs, incremental caches and
 `__pycache__`, `.larkin-venv` and package caches. Inspect it with
-`unzip -l larkin-0.2.5-Snapshot4.zip | head`.
+`unzip -l larkin-0.2.5-PreRelease1.zip | head`.
 
 ## Engineering conventions
 

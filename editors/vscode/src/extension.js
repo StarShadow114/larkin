@@ -1,5 +1,5 @@
 'use strict';
-// Larkin language support for VSCode (0.2.5-Snapshot4).
+// Larkin language support for VSCode (0.2.5-PreRelease1).
 //
 // Starts `larkin lsp` as a child process and bridges it to VSCode through a
 // small JSON-RPC client (src/lsp-client.js). No npm dependencies: the

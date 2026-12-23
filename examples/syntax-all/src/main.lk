@@ -21,6 +21,15 @@ type Score = Int
 newtype Meters = Int
 lazy fn lazy_answer() -> Int { 42 }
 
+// -- PreRelease 1: storage durations, bounds and default arguments --------
+const LIMIT: Int = 128
+
+static mut PR_COUNTER: Int = 0
+
+fn defaulted(x: Int, y: Int = 10) -> Int { x + y }
+
+fn show_bounded[T: Describe](v: T) -> Str where T: Describe { str(v) }
+
 #cfg(target: "linux")
 fn platform() -> Str { return "linux" }
 
@@ -230,6 +239,21 @@ line""")
     let channel = thread::channel(2)
     channel.send("message")
     println(str(channel.try_recv()))
+
+    // -- PreRelease 1: interpolation, defaults, bounds, switch, storage ---
+    println($"pr1 {LIMIT} {defaulted(5)}")
+    println(str(show_bounded(Point { x: 1, y: 2 })))
+    switch 2 {
+        case 1: println("one")
+        case 2, 3: println("two or three")
+        default: println("other")
+    }
+    let counter_ref = &mut PR_COUNTER
+    *counter_ref = LIMIT
+    println(str(*counter_ref))
+    let mut empty = [Int]()
+    push(empty, 7)
+    println(str(len(empty)))
 }
 
 struct Foo {

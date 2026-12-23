@@ -1,0 +1,18 @@
+error[E3031]: Compile-time constant expression required
+  --> <file>:2:16
+  |
+2 | const X: Int = 1 + 1
+  |                ^~~~~
+  |
+  = explanation:
+    A `const` initializer and a default argument value must be computable
+    before the entry function runs, so they may only use literals and unary
+    operators on literals. The value is stored as a JSON scalar in the module
+    interface, which is how an importing module can supply the default. Use
+    `static` or `let` for values computed by calls, blocks or other bindings.
+  = help:
+    Write a literal initializer, or use `static` / `let` for computed values:
+      const MAX: Int = 1024
+      fn connect(host: Str, port: Int = 8080) -> Void { ... }
+
+aborting due to 1 error(s)

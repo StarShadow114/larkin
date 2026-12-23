@@ -19,7 +19,7 @@ from .span import Span
 
 __all__ = [
     "Node", "Decl", "Expr", "Stmt", "Pattern", "TypeExpr",
-    "Program", "Module", "FnDecl", "Param", "StructDecl", "FieldDecl",
+    "Program", "Module", "FnDecl", "Param", "TypeBound", "StructDecl", "FieldDecl",
     "EnumDecl", "VariantDecl", "TraitDecl", "ImplDecl", "ImportDecl",
     "ImportName", "Attr", "Directive",
     "Block", "LetStmt", "DestructureStmt", "Assign", "WhileExpr",
@@ -126,10 +126,24 @@ class Directive(Node):
 
 @dataclass
 class Param(Node):
-    """Function parameter. ``name == "self"`` marks a method receiver."""
+    """Function parameter. ``name == "self"`` marks a method receiver.
+
+    ``default`` is the v0.2.5-PreRelease1 optional-parameter value;  a
+    parameter without a default must come before every one with a default.
+    """
 
     name: str
     type: TypeExpr | None
+    span: Span
+    default: Expr | None = None
+
+
+@dataclass
+class TypeBound(Node):
+    """``T: Show + Eq`` in a type-parameter list or a ``where`` clause."""
+
+    param: str
+    traits: list[TypeExpr]
     span: Span
 
 
@@ -147,6 +161,8 @@ class FnDecl(Decl):
     doc: str | None
     exported: bool
     span: Span
+    #: v0.2.5-PreRelease1 trait bounds from ``[T: Show]`` and ``where``.
+    bounds: list[TypeBound] = field(default_factory=list)
 
 
 @dataclass
@@ -166,6 +182,8 @@ class GlobalDecl(Decl):
     exported: bool
     lazy: bool
     span: Span
+    #: ``"const"`` / ``"static"`` for v0.2.5-PreRelease1 storage kinds.
+    storage: str | None = None
 
 
 @dataclass

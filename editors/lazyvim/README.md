@@ -1,6 +1,6 @@
 # Larkin for LazyVim
 
-> VSCode / VSCodium users: see [editors/vscode/README.md](../vscode/README.md) (0.2.5-Snapshot4). / Neovim
+> VSCode / VSCodium users: see [editors/vscode/README.md](../vscode/README.md) (0.2.5-PreRelease1). / Neovim
 
 This directory is the official editor extension for the Larkin language.  It
 contains a [LazyVim](https://www.lazyvim.org/) plugin spec that starts the
@@ -304,6 +304,21 @@ lists. The ISO/IEC-style specification lives in
 [docs/en/specification.md](../../docs/en/specification.md); the syntax and
 network conformance examples live in `examples/syntax-all` and
 `examples/network-all`.
+
+### 5.6 PreRelease 1 syntax support
+
+The 0.2.5-PreRelease1 language extensions are covered by the same three
+assets: `const`, `static`, `switch`, `case`, `default` and `where` are in
+`syntax/larkin.vim` (groups `larkinStorage` → `StorageClass`, `larkinSwitch`
+→ `Conditional`, `larkinWhere` → `Keyword`), the Tree-sitter query and the
+LSP keyword completion/hover tables. `$"...{expr}..."` gets the
+`larkinInterpolation` region with `larkinInterpolationExpr` for the braces.
+Snippet templates cover `switch`, `const`, `static mut`, `where`,
+interpolation, `[Int]()` and default parameters (only when `snippetSupport`
+is advertised). Hover help for `fn` mentions bounds and default arguments;
+the three new diagnostics `E3030`–`E3032` come through the normal pipeline.
+See [language reference §27](../../docs/en/language-reference.md) and
+[specification clause 19](../../docs/en/specification.md).
 
 ### 5.4 Larkin config DSL and 0.2.4 editor wrap-up
 

@@ -299,7 +299,7 @@ Defaults (also documented in docs/{en,zh}/project-config.md):
 
 ```yaml
 name: my-project            # default: directory name
-version: 0.2.5-Snapshot4
+version: 0.2.5-PreRelease1
 authors: []                 # default []
 description: ""             # default ""
 lang: en                    # en|zh, default en
@@ -432,7 +432,9 @@ E3020 trait used as type · E3021 not a struct · E3022 invalid cast ·
 E3023 empty array needs annotation · E3024 pattern type mismatch ·
 E3025 impl for foreign type · E3026 missing return value · E3027 unsupported
 feature · E3028 runtime type test not supported for target type · E3029 tuple
-index out of range.
+index out of range.  *0.2.5-PreRelease1*: E3030 trait bound not satisfied ·
+E3031 const initializer is not a compile-time constant · E3032 mutable static
+requires a `&mut` borrow (catalog 149 -> 152).
 
 **Ownership E4xxx** (v0.2.4): E4001 mutable borrow conflicts with an active
 borrow · E4002 shared borrow of a mutably borrowed value · E4003 use of a
@@ -546,9 +548,10 @@ internal error. `--lang` beats project.yml beats `LARKIN_LANG` beats locale.
    division by zero is R0003 (Int) / IEEE inf (Float).
 8. Top-level declarations are order-independent (two-pass resolution);
    duplicate definitions are E2004.
-9. Traits are statically dispatched; there is no `dyn Trait`. Impls must be in
-   the module that declares the type (E3025). Trait bounds are not part of the
-   syntax (E3027 if attempted).
+9. Traits are statically dispatched; there is no `dyn Trait` (E3020). Impls
+   must be in the module that declares the type (E3025). Function type
+   parameters may carry trait bounds / `where` clauses (v0.2.5-PreRelease1);
+   a missing implementation is E3030, and bounds on a `struct` are E1012.
 10. `@test` functions are collected by `larkin test`; `@inline`/`@deprecated`
     are accepted (`@deprecated(msg)` triggers W0006 at call sites); unknown
     attributes are W0602.

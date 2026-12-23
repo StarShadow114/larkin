@@ -1,0 +1,16 @@
+error[E3031]: 必须是编译期常量表达式
+  --> <file>:2:16
+  |
+2 | const X: Int = 1 + 1
+  |                ^~~~~
+  |
+  = explanation:
+    `const` 初值与默认参数值都必须在入口函数运行前求出，因此只能使用字面量及
+    对字面量的一元运算。该值以 JSON 标量形式存入模块接口，导入方据此补全省略的
+    实参。需要由调用、块或其它绑定计算的值请改用 `static` 或 `let`。
+  = help:
+    写成字面量初值，或对计算值改用 `static` / `let`：
+      const MAX: Int = 1024
+      fn connect(host: Str, port: Int = 8080) -> Void { ... }
+
+因 1 个错误而中止
