@@ -113,6 +113,8 @@ jobs:
           g++ --version | head -1
       - name: Install QEMU user-mode emulators
         run: |
+          set +e
+          {
           missing=0
           for q in qemu-aarch64-static qemu-arm-static qemu-i386-static qemu-x86_64-static; do
             command -v "$q" >/dev/null 2>&1 || missing=1
@@ -124,8 +126,23 @@ jobs:
           for q in qemu-aarch64-static qemu-arm-static qemu-i386-static qemu-x86_64-static; do
             command -v "$q"
           done
+          } > /tmp/qemu-install.log 2>&1
+          rc=$?
+          cat /tmp/qemu-install.log
+          if [ "$rc" -ne 0 ]; then
+            tail -20 /tmp/qemu-install.log | sed 's/^/::error::qemu: /'
+          fi
+          exit "$rc"
       - name: Build the C++ compiler line
-        run: ./cpp/build.sh
+        run: |
+          set +e
+          ./cpp/build.sh > /tmp/cpp-build.log 2>&1
+          rc=$?
+          cat /tmp/cpp-build.log
+          if [ "$rc" -ne 0 ]; then
+            tail -25 /tmp/cpp-build.log | sed 's/^/::error::build: /'
+          fi
+          exit "$rc"
       - name: Report host architecture and compiler version
         run: |
           uname -m
