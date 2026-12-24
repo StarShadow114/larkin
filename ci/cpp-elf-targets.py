@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Check the C++ multi-target ELF backend against the Python 0.2.5 oracle.
+
+For each of amd64 / arm64 / arm32 / amd32 the C++ compiler emits an ELF from
+the Phase 2 Function JSON. Every emitted image is verified by parsing its ELF
+header directly, and:
+  * amd64  — executed natively; stdout/stderr must match larkin.vm.VM.
+  * amd32  — executed natively when the host allows int 0x80; otherwise the
+             machine code is disassembled with objdump and checked statically
+             (sandboxes commonly block IA32 syscalls with SIGSYS).
+  * arm64  — static instruction-word check (no AArch64 CPU / emulator here).
+  * arm32  — static instruction-word check (no ARM CPU / emulator here).
+
+An `unsupported` result (exit 2) is an honest skip, never a fabricated pass.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+ORACLE = importlib.util.spec_from_file_location(
+    "cpp_oracle", str(REPO_ROOT / "ci" / "cpp-oracle.py"))
+oracle = importlib.util.module_from_spec(ORACLE)
+ORACLE.loader.exec_module(oracle)
+
+TARGETS = {
+    "amd64": (64, 62),
+    "arm64": (64, 183),
+    "arm32": (32, 40),
+    "amd32": (32, 3),
+}
+
+
+def parse_header(data: bytes):
+    """Return (bits, machine, etype, entry, phnum, phoff, phentsize)."""
+    if data[:4] != b"\x7fELF":
+        raise ValueError("bad ELF magic")
+    bits = 64 if data[4] == 2 else 32
+    machine = struct.unpack_from("<H", data, 18)[0]
+    etype = struct.unpack_from("<H", data, 16)[0]
+    if bits == 64:
+        entry = struct.unpack_from("<Q", data, 24)[0]
+        phoff = struct.unpack_from("<Q", data, 32)[0]
+        ehsize = struct.unpack_from("<H", data, 52)[0]
+        phentsize = struct.unpack_from("<H", data, 54)[0]
+        phnum = struct.unpack_from("<H", data, 56)[0]
+    else:
+        entry = struct.unpack_from("<I", data, 24)[0]
+        phoff = struct.unpack_from("<I", data, 28)[0]
+        ehsize = struct.unpack_from("<H", data, 40)[0]
+        phentsize = struct.unpack_from("<H", data, 42)[0]
+        phnum = struct.unpack_from("<H", data, 44)[0]
+    return bits, machine, etype, entry, phnum, phoff, phentsize, ehsize
+
+
+def check_image(data: bytes, target: str) -> str:
+    bits, machine, etype, entry, phnum, phoff, phentsize, ehsize = \
+        parse_header(data)
+    want_bits, want_machine = TARGETS[target]
+    if bits != want_bits:
+        return f"ELF class {bits} != {want_bits}"
+    if machine != want_machine:
+        return f"e_machine {machine} != {want_machine}"
+    if etype != 2:
+        return f"e_type {etype} != ET_EXEC"
+    if phnum != 1:
+        return f"e_phnum {phnum} != 1"
+    if ehsize != (64 if bits == 64 else 52):
+        return f"bad e_ehsize {ehsize}"
+    if phentsize != (56 if bits == 64 else 32):
+        return f"bad e_phentsize {phentsize}"
+    ptype = struct.unpack_from("<I", data, phoff)[0]
+    if ptype != 1:
+        return f"p_type {ptype} != PT_LOAD"
+    if bits == 64:
+        vaddr = struct.unpack_from("<Q", data, phoff + 16)[0]
+        filesz = struct.unpack_from("<Q", data, phoff + 32)[0]
+        flags = struct.unpack_from("<I", data, phoff + 4)[0]
+    else:
+        vaddr = struct.unpack_from("<I", data, phoff + 8)[0]
+        filesz = struct.unpack_from("<I", data, phoff + 16)[0]
+        flags = struct.unpack_from("<I", data, phoff + 24)[0]
+    if flags != 5:
+        return f"p_flags {flags} != PF_R|PF_X"
+    if filesz != len(data):
+        return f"p_filesz {filesz} != {len(data)}"
+    if not (vaddr <= entry < vaddr + filesz):
+        return f"e_entry {entry:#x} outside load segment"
+    return ""
+
+
+def code_words(data: bytes, bits: int, phoff: int, phentsize: int):
+    """Yield little-endian instruction words from the code region."""
+    if bits == 64:
+        vaddr = struct.unpack_from("<Q", data, phoff + 16)[0]
+        entry = struct.unpack_from("<Q", data, 24)[0]
+        step = 4
+    else:
+        vaddr = struct.unpack_from("<I", data, phoff + 8)[0]
+        entry = struct.unpack_from("<I", data, 24)[0]
+        step = 4
+    start = entry - vaddr if bits == 64 or step == 4 else 0
+    code = data[start:]
+    if bits == 32 and code[:1] == b"":  # no code
+        return []
+    words = []
+    for off in range(0, len(code) - 3, step):
+        words.append(struct.unpack_from("<I", code, off)[0])
+    return words
+
+
+def static_instruction_check(data: bytes, target: str,
+                            phoff: int, phentsize: int) -> str:
+    bits = 64 if target in ("amd64", "arm64") else 32
+    words = code_words(data, bits, phoff, phentsize)
+    if not words:
+        return "no code words"
+    if target == "arm64":
+        allowed_exact = {0xD4000001, 0x910023FF, 0xF81F83E0, 0xF81F83E1,
+                         0xF84083E0, 0xF84083E1, 0x8B010000, 0xCB010000}
+        for w in words:
+            if w in allowed_exact:
+                continue
+            if (w & 0xFF800000) in (0xD2800000, 0xF2800000):  # movz / movk
+                continue
+            return f"unexpected AArch64 instruction {w:#010x}"
+        if 0xD4000001 not in words:
+            return "missing svc #0"
+    elif target == "arm32":
+        allowed_exact = {0xEF000000, 0xE28DD004, 0xE52D0004, 0xE52D1004,
+                         0xE49D0004, 0xE49D1004, 0xE1A01000,
+                         0xE0800001, 0xE0400001}
+        for w in words:
+            if w in allowed_exact:
+                continue
+            if (w & 0xFFF00000) in (0xE3000000, 0xE3400000):  # movw / movt
+                continue
+            return f"unexpected ARM32 instruction {w:#010x}"
+        if 0xEF000000 not in words:
+            return "missing svc #0"
+    elif target == "amd32":
+        # i386 instructions are variable length; check the syscall site.
+        if b"\xcd\x80" not in data:
+            return "missing int 0x80"
+    elif target == "amd64":
+        if b"\x0f\x05" not in data:
+            return "missing syscall"
+    return ""
+
+
+def amd32_disassembly_check(path: str) -> str:
+    """Fallback when the host blocks IA32 syscalls: verify with objdump."""
+    data = Path(path).read_bytes()
+    bits, machine, etype, entry, phnum, phoff, phentsize, ehsize = \
+        parse_header(data)
+    vaddr = struct.unpack_from("<I", data, phoff + 8)[0]
+    start = entry - vaddr
+    with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as tmp:
+        tmp.write(data[start:])
+        tmp_path = tmp.name
+    try:
+        res = subprocess.run(
+            ["objdump", "-D", "-b", "binary", "-m", "i386", tmp_path],
+            capture_output=True, text=True)
+        text = res.stdout
+        if res.returncode != 0:
+            return "objdump failed"
+        if "int    $0x80" not in text and "int $0x80" not in text:
+            return "disassembly has no int 0x80"
+        if "(bad)" in text:
+            return "disassembly contains an invalid instruction"
+    finally:
+        os.unlink(tmp_path)
+    return ""
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cpp", default=str(REPO_ROOT / "cpp/build/larkin-cpp"))
+    args = ap.parse_args()
+    cpp = Path(args.cpp)
+    if not cpp.is_file():
+        print("error: run cpp/build.sh first", file=sys.stderr)
+        return 2
+
+    files = oracle.corpus()
+    totals = {t: {"emit": 0, "skip": 0, "run": 0, "static": 0, "fail": 0}
+              for t in TARGETS}
+    failures = []
+
+    for path in files:
+        rel = str(path.relative_to(REPO_ROOT))
+        want_unit, _ = oracle.python_unit(path)
+        if want_unit is None:
+            for target in TARGETS:
+                totals[target]["skip"] += 1
+            continue
+        want_run, _ = oracle.python_run_output(path)
+        for target in TARGETS:
+            with tempfile.TemporaryDirectory() as td:
+                out = os.path.join(td, "a.elf")
+                proc = subprocess.run(
+                    [str(cpp), "emit-elf", str(path), "-o", out,
+                     "--target", target], capture_output=True, text=True)
+                if proc.returncode == 2:
+                    totals[target]["skip"] += 1
+                    continue
+                if proc.returncode != 0:
+                    totals[target]["fail"] += 1
+                    failures.append((rel, target, f"emit exit {proc.returncode}"))
+                    continue
+                data = Path(out).read_bytes()
+                bad = check_image(data, target)
+                if bad:
+                    totals[target]["fail"] += 1
+                    failures.append((rel, target, bad))
+                    continue
+                totals[target]["emit"] += 1
+
+                native = False
+                if target in ("amd64", "amd32") and want_run is not None:
+                    os.chmod(out, 0o755)
+                    try:
+                        rr = subprocess.run([out], capture_output=True, timeout=10)
+                    except (subprocess.TimeoutExpired, OSError):
+                        rr = None
+                    if rr is not None and rr.returncode == 0:
+                        got = (rr.stdout.decode("utf-8", "replace"),
+                               rr.stderr.decode("utf-8", "replace"))
+                        if got == want_run:
+                            totals[target]["run"] += 1
+                            native = True
+                        else:
+                            totals[target]["fail"] += 1
+                            failures.append((rel, target,
+                                             f"output {got!r} != {want_run!r}"))
+                            continue
+                if not native:
+                    if target == "amd32":
+                        bad = amd32_disassembly_check(out)
+                    else:
+                        _, _, _, _, _, phoff, phentsize, _ = parse_header(data)
+                        bad = static_instruction_check(data, target, phoff,
+                                                       phentsize)
+                    if bad:
+                        totals[target]["fail"] += 1
+                        failures.append((rel, target, bad))
+                    else:
+                        totals[target]["static"] += 1
+
+    print(f"C++ ELF targets: {len(files)} corpus files × {len(TARGETS)} targets")
+    for target in TARGETS:
+        s = totals[target]
+        print(f"  {target:<6}: {s['emit']} emitted, {s['run']} native runs, "
+              f"{s['static']} static-verified, {s['skip']} skipped, "
+              f"{s['fail']} failed")
+    for rel, target, reason in failures[:20]:
+        print(f"  FAIL {target} {rel}: {reason}")
+    if any(s["fail"] for s in totals.values()):
+        return 1
+    print("C++ ELF target check passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

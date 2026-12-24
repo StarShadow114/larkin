@@ -7,6 +7,7 @@
 #include "larkin/checker.hpp"
 #include "larkin/codegen.hpp"
 #include "larkin/core.hpp"
+#include "larkin/elf.hpp"
 #include "larkin/lexer.hpp"
 #include "larkin/parser.hpp"
 
@@ -150,6 +151,42 @@ int cmd_dump_unit(const std::string& path) {
   return 0;
 }
 
+int cmd_emit_elf(const std::string& path, const std::string& out_path,
+                 const std::string& target) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
+  if (!u.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(u.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  larkin::ElfResult e = larkin::emit_elf(u.functions, "main", target);
+  if (!e.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(e.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty() ? f.module_path + ".elf" : out_path;
+  if (!larkin::write_file_bytes(out_file, e.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  Json j = Json::object();
+  j.add("output", Json::string(out_file));
+  j.add("target", Json::string(target));
+  j.add("format", Json::string(target == "arm32" || target == "amd32"
+                                   ? "ELF32 ET_EXEC" : "ELF64 ET_EXEC"));
+  j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
+  j.add("code_bytes", Json::integer(static_cast<int64_t>(e.code_size)));
+  j.add("rodata_bytes", Json::integer(static_cast<int64_t>(e.rodata_size)));
+  std::printf("%s\n", j.dump(2).c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(stderr,
       "larkin-cpp %s — C++ compiler line (Phase 2)\n"
@@ -157,7 +194,9 @@ void usage() {
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"
       "       larkin-cpp check FILE\n"
-      "       larkin-cpp dump-unit FILE\n",
+      "       larkin-cpp dump-unit FILE\n"
+      "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32]\n"
+      "       larkin-cpp emit-elf-targets\n",
       LARKIN_CPP_VERSION);
 }
 
@@ -170,6 +209,23 @@ int main(int argc, char** argv) {
     std::printf("larkin-cpp %s\n", LARKIN_CPP_VERSION);
     return 0;
   }
+  if (args[0] == "emit-elf-targets") {
+    Json arr = Json::array();
+    const char* names[] = {"amd64", "arm64", "arm32", "amd32"};
+    const char* machines[] = {"EM_X86_64", "EM_AARCH64", "EM_ARM", "EM_386"};
+    const char* classes[] = {"ELF64", "ELF64", "ELF32", "ELF32"};
+    for (int i = 0; i < 4; ++i) {
+      Json t = Json::object();
+      t.add("name", Json::string(names[i]));
+      t.add("class", Json::string(classes[i]));
+      t.add("machine", Json::string(machines[i]));
+      arr.push(std::move(t));
+    }
+    Json j = Json::object();
+    j.add("targets", std::move(arr));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 0;
+  }
   if (args[0] == "dump-tokens") {
     bool as_json = false;
     std::string path;
@@ -180,11 +236,18 @@ int main(int argc, char** argv) {
     if (path.empty()) { usage(); return 2; }
     return cmd_dump_tokens(path, as_json);
   }
-  if (args[0] == "dump-ast" || args[0] == "check" || args[0] == "dump-unit") {
+  if (args[0] == "dump-ast" || args[0] == "check" || args[0] == "dump-unit" ||
+      args[0] == "emit-elf") {
     if (args.size() < 2) { usage(); return 2; }
     if (args[0] == "dump-ast") return cmd_dump_ast(args[1]);
     if (args[0] == "check") return cmd_check(args[1]);
-    return cmd_dump_unit(args[1]);
+    if (args[0] == "dump-unit") return cmd_dump_unit(args[1]);
+    std::string out, target = "amd64";
+    for (size_t i = 2; i + 1 < args.size(); ++i) {
+      if (args[i] == "-o") out = args[i + 1];
+      if (args[i] == "--target") target = args[i + 1];
+    }
+    return cmd_emit_elf(args[1], out, target);
   }
   usage();
   return 2;

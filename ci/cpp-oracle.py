@@ -87,6 +87,31 @@ def python_unit(path: Path):
     return unit.to_json()["functions"], ""
 
 
+def python_run_output(path: Path):
+    """Capture (stdout, stderr) from running the Python 0.2.5 VM."""
+    import io
+
+    from larkin.codegen import link
+    from larkin.vm import VM
+
+    want_unit, reason = python_unit(path)
+    if want_unit is None:
+        return None, "unit unavailable"
+    from larkin.bytecode import UnitObject
+
+    unit = UnitObject.from_json({"module": path.stem, "functions": want_unit})
+    try:
+        bundle = link([unit], path.stem)
+    except Exception as exc:
+        return None, f"link failed: {type(exc).__name__}"
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        VM(bundle, stdout=out, stderr=err).run()
+    except Exception as exc:
+        return None, f"vm failed: {type(exc).__name__}"
+    return (out.getvalue(), err.getvalue()), ""
+
+
 def corpus() -> list[Path]:
     files: list[Path] = []
     for folder in ("examples", "stdlib", "tests/diag/cases", "demo", "libraries"):
@@ -122,6 +147,7 @@ def main() -> int:
     files = corpus()
     tok_ok = tok_fail = ast_ok = ast_skip = ast_fail = 0
     unit_ok = unit_skip = unit_fail = 0
+    elf_ok = elf_skip = elf_fail = 0
     failures: list[tuple[str, str, str]] = []
 
     for path in files:
@@ -211,6 +237,40 @@ def main() -> int:
             unit_fail += 1
             failures.append((rel, "unit", first_diff(normalise(want_unit), normalise(got_unit))))
 
+        # Phase 3: compile to a real ELF64 executable and run it natively.
+        want_run, _ = python_run_output(path)
+        if want_run is None:
+            elf_skip += 1
+            continue
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            elf_path = os.path.join(td, path.stem + ".elf")
+            er = subprocess.run([str(cpp), "emit-elf", str(path), "-o", elf_path],
+                                capture_output=True, text=True)
+            if er.returncode == 2:
+                elf_skip += 1
+                continue
+            if er.returncode != 0:
+                elf_fail += 1
+                failures.append((rel, "elf", f"emit exit {er.returncode}"))
+                continue
+            os.chmod(elf_path, 0o755)
+            try:
+                rr = subprocess.run([elf_path], capture_output=True, timeout=10)
+            except subprocess.TimeoutExpired:
+                elf_fail += 1
+                failures.append((rel, "elf", "timeout"))
+                continue
+            got = (rr.stdout.decode("utf-8", "replace"),
+                   rr.stderr.decode("utf-8", "replace"))
+        if got == want_run and rr.returncode == 0:
+            elf_ok += 1
+        else:
+            elf_fail += 1
+            failures.append((rel, "elf",
+                             f"output {got!r} != {want_run!r}, exit {rr.returncode}"))
+
     total = len(files)
     print(f"C++ oracle corpus: {total} file(s)")
     print(f"  dump-tokens : {tok_ok} match, {tok_fail} mismatch")
@@ -218,13 +278,15 @@ def main() -> int:
           f"{ast_fail} mismatch")
     print(f"  dump-unit   : {unit_ok} match, {unit_skip} skipped, "
           f"{unit_fail} mismatch")
+    print(f"  emit-elf    : {elf_ok} native runs match, {elf_skip} skipped, "
+          f"{elf_fail} mismatch")
     detail = ast_ok + ast_skip + ast_fail
     print(f"  ast coverage: {detail} file(s) examined")
     for rel, what, why in failures[:25]:
         print(f"  FAIL {what:7s} {rel}: {why}")
     if len(failures) > 25:
         print(f"  ... and {len(failures) - 25} more")
-    if tok_fail or ast_fail or unit_fail:
+    if tok_fail or ast_fail or unit_fail or elf_fail:
         return 1
     print("C++ oracle passed")
     return 0

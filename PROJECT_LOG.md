@@ -1197,11 +1197,11 @@ bilingual diagnostic renderer are all explicitly out of scope here.
 `cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
 now has 31 pages per language (62 symmetric files).
 
-## Phase 24 — 0.3.1-Snapshot1-Phase2: checker subset + bytecode backend
+## Phase 24 — 0.3.1-Snapshot1-Phase3: checker subset + bytecode backend
 
 Phase 2 of the route-change plan, keeping the same frozen Python 0.2.5
 oracle and the same restricted C++17 discipline. Version string:
-`larkin-cpp 0.3.1-Snapshot1-Phase2`.
+`larkin-cpp 0.3.1-Snapshot1-Phase3`.
 
 **New modules:** `cpp/include/larkin/checker.hpp` + `cpp/src/checker.cpp`
 reproduce the checker→codegen annotation contract (§3 of
@@ -1230,8 +1230,73 @@ Qualified calls, `Path`, field access, struct literals, type tests, safe
 casts, methods, exceptions, pattern matching, generics, contracts and the
 bilingual diagnostic renderer remain explicitly out of scope.
 
-**Result:** 214-file corpus — 210 token streams match, 126 AST dumps match,
-**54 bytecode units match, 72 skipped, 0 mismatches**; `C++ oracle passed`.
+**Result (Phase 2):** 214-file corpus — 210 token streams match, 126 AST
+dumps match, **54 bytecode units match, 72 skipped, 0 mismatches**;
+`C++ oracle passed`.
 Build is warning-clean; `tools/check-docs.py` passes (62 symmetric files).
-Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2
+Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2+3
 note, CMake and `ci/run-tests.sh` version strings.
+
+## Phase 25 — 0.3.1-Snapshot1-Phase3: multi-target ELF AOT backend
+
+Version string `larkin-cpp 0.3.1-Snapshot1-Phase3`. New modules
+`cpp/include/larkin/elf.hpp` + `cpp/src/elf.cpp` translate the Phase 2
+Function JSON into a **freestanding ELF executable for four Linux ABIs**,
+with no linker, assembler, libc, cross toolchain or third-party tool: ELF
+identification, file headers, `PT_LOAD` program header and every machine
+instruction are emitted byte by byte.
+
+| Target | ELF | Machine | ABI | Load address |
+|---|---|---|---|---|
+| `amd64` | ELF64 | `EM_X86_64` | `syscall` | `0x400000` |
+| `arm64` | ELF64 | `EM_AARCH64` | `svc #0` | `0x400000` |
+| `arm32` | ELF32 | `EM_ARM` | `svc #0` | `0x00010000` |
+| `amd32` | ELF32 | `EM_386` | `int 0x80` | `0x08048000` |
+
+**Machine-code model:** one `PF_R|PF_X` segment; rodata (NUL-terminated
+strings) before aligned code; `e_entry` at the first instruction. 8-byte
+(ELF32: 4-byte) value slots on the hardware stack, so `CONST` / `NIL` /
+`POP` / `DUP` / `SWAP` are `push`/`pop` sequences. String lengths are known
+at compile time, so `print` / `println` / `eprintln` become direct
+`SYS_write` calls (fd 1/2) plus a one-byte newline write; `RETURN` / `HALT`
+become the target's exit syscall. Integer, `Long`, `Char`, `Bool` and
+`Float` constants are constant-folded into text at compile time (no runtime
+integer formatter); `Long` keeps its arbitrary-precision decimal spelling.
+`ADD` / `SUB` emit real register-add/subtract instructions on every target.
+amd64 uses `movabs`/`syscall`; AArch64 `movz`/`movk` with
+`str xN, [sp, #-8]!` / `ldr xN, [sp], #8`; ARM32 `movw`/`movt` with
+`str r0, [sp, #-4]!` / `ldr r0, [sp], #4`; i386 `mov imm32` / `int 0x80`.
+Syscall numbers, argument registers and stack widths follow each ABI.
+
+**Subcommands:** `larkin-cpp emit-elf FILE [-o OUT]
+[--target amd64|arm64|arm32|amd32]` (default `amd64`, `<stem>.elf`),
+printing the output path, target, total/code/rodata byte counts and format;
+and `larkin-cpp emit-elf-targets` listing the four targets.
+
+**New check:** `ci/cpp-elf-targets.py` parses every emitted ELF header
+directly (class, machine, type, program header, entry inside the load
+segment), then verifies per target: `amd64` native run compared with
+`larkin.vm.VM`; `amd32` native run when the host allows `int 0x80`, else an
+`objdump` disassembly check of the syscall site (this sandbox blocks IA32
+syscalls with `SIGSYS`); `arm64` / `arm32` static whitelist check of every
+instruction word (no AArch64/ARM CPU or emulator here). Wired into
+`ci/run-tests.sh` and `.github/workflows/ci.yml`.
+
+**Verification:** `readelf -h` confirms all four headers — `ELF64 /
+Advanced Micro Devices X86-64` (entry `0x400090`), `ELF64 / AArch64`
+(`0x400090`), `ELF32 / ARM` (`0x10068`), `ELF32 / Intel 80386`
+(`0x8048068`). `examples/hello` prints `hello, larkin\n` from pure amd64
+machine code with no Python at run time. Oracle: **210 token streams, 126
+ASTs, 54 units, 18 native amd64 ELF runs match, 0 mismatches**; four-target
+check: **18 emitted images per target, 18 native runs, 54 statically
+verified images, 0 failures**; `C++ oracle passed` /
+`C++ ELF target check passed`.
+
+Explicitly out of scope (same `unsupported` marker): user-function and
+method calls, locals and control flow, runtime integer formatting, globals,
+classes, exceptions, contracts, monomorphisation, relocations and section
+headers, and the bare-metal target. This is a genuine AOT subset, not a
+launcher embedding the VM.
+
+Docs: bilingual `version/v0.3.1.md` §8, `cpp/README.md`, README Phases
+1–3 note, CMake and `ci/run-tests.sh` version strings.
