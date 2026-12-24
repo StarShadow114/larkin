@@ -1,0 +1,3 @@
+// @mode: run
+// R0018 contract violated by a contract_assert condition.
+fn main() -> Void { contract_assert 1 > 2 }

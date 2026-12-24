@@ -1,5 +1,5 @@
 # Larkin Language Specification
-**Reference**: LK-SPEC-0.2.5-PR1. **Edition**: 0.2.5-PreRelease1.
+**Reference**: LK-SPEC-0.2.5-PR2. **Edition**: 0.2.5-PreRelease2.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -68,7 +68,7 @@ specification. For dated references, only the edition cited applies.
   module graph and error-code catalog.
 * `VASM_SPEC.md` — VirtualASM instruction set, registers, interrupts and
   VASM2xx error codes.
-* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 152
+* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 155
   codes.
 * `docs/en/language-reference.md`, `docs/en/type-system.md`,
   `docs/en/generics.md`, `docs/en/brackets.md`, `docs/en/modules.md` —
@@ -469,7 +469,7 @@ diagnostics. DSL syntax errors shall use E0603. `larkin config` shall provide
 Diagnostics shall carry a code, source excerpt with a coloured caret, an
 explanation, an actionable help text, jump hints to related locations and, for
 runtime errors, a call stack. `NO_COLOR`, `--color` and `--lang` shall be
-honoured. The message catalogue shall contain 152 codes; DSL syntax errors and
+honoured. The message catalogue shall contain 155 codes; DSL syntax errors and
 configuration errors shall reuse existing codes rather than add new ones.
 
 Incremental compilation shall key each unit by module, compiler version,
@@ -503,7 +503,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-PreRelease1`.
+the edition string `0.2.5-PreRelease2`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -551,6 +551,52 @@ not be performed.
 `where` are reserved keywords (clause 5.1) and shall be reflected in the
 editor syntax, completion and hover assets.
 
+## 20 Contracts and instant programming (0.2.5-PreRelease2)
+20.1 **Declarative contracts.** A function signature may carry `pre { cond }`
+and `post { cond }` clauses before its body. Preconditions shall be checked on
+entry; postconditions shall be checked on normal exit and on every `return`,
+with `result` denoting the returned value. A `contract_assert cond` statement
+shall check an invariant inside a body. Conditions shall be `Bool`
+expressions; a clause containing a declaration shall be `E3034`.
+
+20.2 **Contract levels.** The level shall be `ignore`, `observe` or `enforce`
+(default `enforce`), selected by `--contract-level` or
+`LARKIN_CONTRACT_LEVEL`. `ignore` shall emit no assertion bytecode;
+`observe` shall record violations without terminating execution; `enforce`
+shall raise `R0018` on a false condition. The level shall be part of the
+incremental cache key (clause 16).
+
+20.3 **Prefix increment and decrement.** `++e` / `--e` shall desugar to
+`e = e + 1` / `e = e - 1`; `e` shall be an assignable place (local, index or
+field), otherwise `E3033`. The postfix form shall not be provided. Assignment
+to an immutable binding remains `E2005`.
+
+20.4 **Conditional expansion.** In statement position `[cond] stmt` and
+`[cond] { ... }` shall desugar to an `if` expression without an `else`
+branch; `cond` shall use the condition grammar of clause 7. This is the fifth
+meaning of `[ ]` in the speculative disambiguation of clause 5.4.
+
+20.5 **Implicit `for` bindings.** `for name in iterable` shall bind `name` as
+an immutable block-scoped binding whose type is the element type of the
+iterable; `for mut name in ...` shall bind it mutably. `while` shall not
+declare bindings. No language-level built-in mutable global `i` shall exist.
+`_` shall be a repeatable ignore placeholder in destructuring, parameters and
+loops.
+
+20.6 **Instant-programming environment.** `larkin repl` shall compile and
+execute submissions through the normal pipeline on a persistent virtual
+machine, keep declarations visible, echo trailing expressions, continue
+incomplete input and recover from a failing line without ending the session.
+
+20.7 **Context keywords and non-goals.** `contract_assert` is a reserved
+keyword (clause 5.1); `pre` and `post` are context keywords recognised on a
+function signature only, so that ordinary identifiers such as
+`export fn post(...)` remain valid. All three shall appear in the editor
+assets.
+Static reflection, `std::simd`, sender/receiver concurrency, profiles,
+`dyn Trait`, C-style three-clause `for`, `unsafe` and a native/LLVM backend
+are outside the scope of this edition; route A (clause 2) is unchanged.
+
 ## Annex A (normative) Grammar summary
 ```text
 file        := item*
@@ -590,7 +636,7 @@ E40xx  borrow checker and ownership  W0xxx  warnings
 R00xx  runtime errors                VASM2xx  VirtualASM machine errors
 ```
 
-The catalogue shall contain exactly 152 codes. New syntax in this edition shall
+The catalogue shall contain exactly 155 codes. New syntax in this edition shall
 reuse existing ranges (`E1002` for a malformed `async`, `E3007` for awaiting a
 non-`Int`, `E0603` for DSL syntax, `R0017` for concurrency failures) and shall
 not extend the catalogue.
@@ -608,11 +654,12 @@ not extend the catalogue.
 0.2.5-S3    LARKIN_ROOT/PROJECT, larkin doc, std::zip
 0.2.5-S4    VSCode extension and TextMate highlighting
 0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
+0.2.5-PR2   contracts, ++/--, [X] stmt, implicit for, _, larkin repl
 ```
 
-Version strings shall be `0.2.5-PreRelease1` in `larkin/__init__.py`,
+Version strings shall be `0.2.5-PreRelease2` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5rc1` in `pyproject.toml`.
+form `0.2.5rc2` in `pyproject.toml`.
 
 ## Annex D (informative) Relationship to the guides
 This specification is a standards-style rewrite of the documentation set. The

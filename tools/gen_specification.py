@@ -23,7 +23,7 @@ def sec(level: int, en: str, body_en: str, zh: str, body_zh: str) -> None:
 sec(1,
     "Larkin Language Specification",
     """
-**Reference**: LK-SPEC-0.2.5-PR1. **Edition**: 0.2.5-PreRelease1.
+**Reference**: LK-SPEC-0.2.5-PR2. **Edition**: 0.2.5-PreRelease2.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -35,7 +35,7 @@ specification differ, this specification is authoritative.
 """,
     "Larkin 语言规范",
     """
-**编号**：LK-SPEC-0.2.5-PR1。**版本**：0.2.5-PreRelease1。
+**编号**：LK-SPEC-0.2.5-PR2。**版本**：0.2.5-PreRelease2。
 **状态**：语言、工具链与运行时的规范性规范。
 
 本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
@@ -147,7 +147,7 @@ specification. For dated references, only the edition cited applies.
   module graph and error-code catalog.
 * `VASM_SPEC.md` — VirtualASM instruction set, registers, interrupts and
   VASM2xx error codes.
-* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 152
+* `messages/en.yml`, `messages/zh.yml` — normative diagnostic text for all 155
   codes.
 * `docs/en/language-reference.md`, `docs/en/type-system.md`,
   `docs/en/generics.md`, `docs/en/brackets.md`, `docs/en/modules.md` —
@@ -161,7 +161,7 @@ reference shall prevail.
 
 * `docs/ARCHITECTURE.md` —— 编译器流水线、AST 标注、字节码 ISA、模块图与错误码目录。
 * `VASM_SPEC.md` —— VirtualASM 指令集、寄存器、中断与 VASM2xx 错误码。
-* `messages/en.yml`、`messages/zh.yml` —— 全部 152 个码的规范性诊断文本。
+* `messages/en.yml`、`messages/zh.yml` —— 全部 155 个码的规范性诊断文本。
 * `docs/zh/language-reference.md`、`docs/zh/type-system.md`、
   `docs/zh/generics.md`、`docs/zh/brackets.md`、`docs/zh/modules.md` ——
   描述本规范所定义构造的资料性指南。
@@ -869,7 +869,7 @@ sec(2, "16 Diagnostics and incremental compilation", """
 Diagnostics shall carry a code, source excerpt with a coloured caret, an
 explanation, an actionable help text, jump hints to related locations and, for
 runtime errors, a call stack. `NO_COLOR`, `--color` and `--lang` shall be
-honoured. The message catalogue shall contain 152 codes; DSL syntax errors and
+honoured. The message catalogue shall contain 155 codes; DSL syntax errors and
 configuration errors shall reuse existing codes rather than add new ones.
 
 Incremental compilation shall key each unit by module, compiler version,
@@ -881,7 +881,7 @@ configuration-only and shall not touch the compiler or the cache.
 """, "16 诊断与增量编译", """
 诊断应携带码、带彩色插入符的源码片段、解释、可操作的帮助文本、指向相关位置的
 跳转提示，运行时错误还应带调用栈。应遵循 `NO_COLOR`、`--color` 与 `--lang`。
-消息目录应包含 152 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
+消息目录应包含 155 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
 
 增量编译应以模块、编译器版本、优化级别、调试信息、目标、目标三元组、源码哈希
 与直接依赖的接口哈希作为每个单元的键。缓存应使用带陈旧锁恢复的进程间锁，容忍
@@ -923,7 +923,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-PreRelease1`.
+the edition string `0.2.5-PreRelease2`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -938,7 +938,7 @@ normative syntax conformance test covering the constructs of clauses 5 to 15.
 `std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
 与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
 UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
-字符串 `0.2.5-PreRelease1`。
+字符串 `0.2.5-PreRelease2`。
 
 `examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
 访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
@@ -1016,6 +1016,86 @@ editor syntax, completion and hover assets.
 保留关键字（第 5.1 条），并应在编辑器语法、补全与 hover 资产中体现。
 """)
 
+sec(2, "20 Contracts and instant programming (0.2.5-PreRelease2)", """
+20.1 **Declarative contracts.** A function signature may carry `pre { cond }`
+and `post { cond }` clauses before its body. Preconditions shall be checked on
+entry; postconditions shall be checked on normal exit and on every `return`,
+with `result` denoting the returned value. A `contract_assert cond` statement
+shall check an invariant inside a body. Conditions shall be `Bool`
+expressions; a clause containing a declaration shall be `E3034`.
+
+20.2 **Contract levels.** The level shall be `ignore`, `observe` or `enforce`
+(default `enforce`), selected by `--contract-level` or
+`LARKIN_CONTRACT_LEVEL`. `ignore` shall emit no assertion bytecode;
+`observe` shall record violations without terminating execution; `enforce`
+shall raise `R0018` on a false condition. The level shall be part of the
+incremental cache key (clause 16).
+
+20.3 **Prefix increment and decrement.** `++e` / `--e` shall desugar to
+`e = e + 1` / `e = e - 1`; `e` shall be an assignable place (local, index or
+field), otherwise `E3033`. The postfix form shall not be provided. Assignment
+to an immutable binding remains `E2005`.
+
+20.4 **Conditional expansion.** In statement position `[cond] stmt` and
+`[cond] { ... }` shall desugar to an `if` expression without an `else`
+branch; `cond` shall use the condition grammar of clause 7. This is the fifth
+meaning of `[ ]` in the speculative disambiguation of clause 5.4.
+
+20.5 **Implicit `for` bindings.** `for name in iterable` shall bind `name` as
+an immutable block-scoped binding whose type is the element type of the
+iterable; `for mut name in ...` shall bind it mutably. `while` shall not
+declare bindings. No language-level built-in mutable global `i` shall exist.
+`_` shall be a repeatable ignore placeholder in destructuring, parameters and
+loops.
+
+20.6 **Instant-programming environment.** `larkin repl` shall compile and
+execute submissions through the normal pipeline on a persistent virtual
+machine, keep declarations visible, echo trailing expressions, continue
+incomplete input and recover from a failing line without ending the session.
+
+20.7 **Context keywords and non-goals.** `contract_assert` is a reserved
+keyword (clause 5.1); `pre` and `post` are context keywords recognised on a
+function signature only, so that ordinary identifiers such as
+`export fn post(...)` remain valid. All three shall appear in the editor
+assets.
+Static reflection, `std::simd`, sender/receiver concurrency, profiles,
+`dyn Trait`, C-style three-clause `for`, `unsafe` and a native/LLVM backend
+are outside the scope of this edition; route A (clause 2) is unchanged.
+""", "20 契约与即时编程（0.2.5-PreRelease2）", """
+20.1 **声明式契约。** 函数签名可在函数体前带 `pre { 条件 }` 与 `post { 条件 }`
+子句。前置条件应在入口检查；后置条件应在正常结束及每个 `return` 处检查，
+`result` 表示返回值。`contract_assert 条件` 语句用于检查函数体内部不变量。
+条件应为 `Bool` 表达式；子句中含声明应为 `E3034`。
+
+20.2 **契约级别。** 级别应为 `ignore`、`observe` 或 `enforce`（默认
+`enforce`），由 `--contract-level` 或 `LARKIN_CONTRACT_LEVEL` 选择。`ignore`
+不应生成断言字节码；`observe` 应记录违规而不终止执行；`enforce` 在条件为假时
+应抛出 `R0018`。该级别应参与增量缓存键（第 16 章）。
+
+20.3 **前缀自增自减。** `++e` / `--e` 应脱糖为 `e = e + 1` / `e = e - 1`；
+`e` 应为可赋值的位（局部绑定、索引或字段），否则为 `E3033`。不提供后缀形式。
+对不可变绑定赋值仍为 `E2005`。
+
+20.4 **条件展开。** 语句位置的 `[条件] 语句` 与 `[条件] { ... }` 应脱糖为无
+`else` 分支的 `if` 表达式；条件使用第 7 章的条件文法。这是第 5.4 条 `[ ]`
+推测消歧的第五种含义。
+
+20.5 **`for` 隐式绑定。** `for name in 可迭代对象` 应把 `name` 绑定为块级
+不可变绑定，类型取自可迭代对象的元素类型；`for mut name in ...` 绑定为可变。
+`while` 不声明绑定。不应存在语言内置的可变全局 `i`。`_` 是可在解构、参数与
+循环中重复使用的忽略占位符。
+
+20.6 **即时编程环境。** `larkin repl` 应通过正常编译流程在常驻虚拟机上编译并
+执行每次提交，保持声明可见、回显末尾表达式、续接不完整输入，并在单行出错后
+恢复而不终止会话。
+
+20.7 **上下文关键字与非目标。** `contract_assert` 是保留关键字
+（第 5.1 条）；`pre` 与 `post` 是仅在函数签名上识别的上下文关键字，因此
+`export fn post(...)` 这类普通标识符仍然合法。三者都应出现在编辑器资产中。静态反射、`std::simd`、
+sender/receiver 并发、profiles、`dyn Trait`、C 风格三段式 `for`、`unsafe`
+与原生/LLVM 后端均不在本版范围内；路线 A（第 2 章）不变。
+""")
+
 sec(2, "Annex A (normative) Grammar summary", """
 ```text
 file        := item*
@@ -1082,10 +1162,10 @@ E40xx  borrow checker and ownership  W0xxx  warnings
 R00xx  runtime errors                VASM2xx  VirtualASM machine errors
 ```
 
-The catalogue shall contain exactly 152 codes. New syntax in this edition shall
-reuse existing ranges (`E1002` for a malformed `async`, `E3007` for awaiting a
-non-`Int`, `E0603` for DSL syntax, `R0017` for concurrency failures) and shall
-not extend the catalogue.
+The catalogue shall contain exactly 155 codes. New syntax shall reuse existing
+ranges (`E1002` for a malformed `async`, `E3007` for awaiting a non-`Int`,
+`E0603` for DSL syntax, `R0017` for concurrency failures); this edition adds
+exactly three codes: `E3033`, `E3034` and `R0018` (clause 20).
 """, "附录 B（规范性）诊断码区间", """
 ```text
 E01xx  词法与解析错误               E02xx  控制流与错误种类错误
@@ -1097,9 +1177,9 @@ E40xx  借用检查与所有权             W0xxx  警告
 R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
 ```
 
-目录应恰好包含 152 个码。本版新增语法应复用既有区间（`async` 格式错误用
-`E1002`、等待非 `Int` 用 `E3007`、DSL 语法用 `E0603`、并发失败用 `R0017`），
-且不应把目录扩充到特质约束与存储期规则引入的 `E3030`–`E3032` 之外。
+目录应恰好包含 155 个码。新增语法应复用既有区间（`async` 格式错误用
+`E1002`、等待非 `Int` 用 `E3007`、DSL 语法用 `E0603`、并发失败用 `R0017`）；
+本版恰好新增三个码：`E3033`、`E3034` 与 `R0018`（第 20 章）。
 """)
 
 sec(2, "Annex C (informative) Edition mapping", """
@@ -1115,11 +1195,12 @@ sec(2, "Annex C (informative) Edition mapping", """
 0.2.5-S3    LARKIN_ROOT/PROJECT, larkin doc, std::zip
 0.2.5-S4    VSCode extension and TextMate highlighting
 0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
+0.2.5-PR2   contracts, ++/--, [X] stmt, implicit for, _, larkin repl
 ```
 
-Version strings shall be `0.2.5-PreRelease1` in `larkin/__init__.py`,
+Version strings shall be `0.2.5-PreRelease2` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5rc1` in `pyproject.toml`.
+form `0.2.5rc2` in `pyproject.toml`.
 """, "附录 C（资料性）版本对应", """
 ```text
 0.2         基础语言、try/except、类、指针、宏、标准库
@@ -1133,10 +1214,11 @@ form `0.2.5rc1` in `pyproject.toml`.
 0.2.5-S3    LARKIN_ROOT/PROJECT、larkin doc、std::zip
 0.2.5-S4    VSCode 扩展与 TextMate 高亮
 0.2.5-PR1   插值、默认参数、特质约束、const/static、switch、[Int]()
+0.2.5-PR2   契约、++/--、[X] 语句、隐式 for、_、larkin repl
 ```
 
 版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
-文档中应为 `0.2.5-PreRelease1`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc1`。
+文档中应为 `0.2.5-PreRelease2`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc2`。
 """)
 
 sec(2, "Annex D (informative) Relationship to the guides", """

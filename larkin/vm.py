@@ -45,6 +45,7 @@ from .bytecode import (
     OP_BITNOT,
     OP_BITOR,
     OP_BITXOR,
+    OP_ASSERT,
     OP_CALL,
     OP_CALL_METHOD,
     OP_CALL_VALUE,
@@ -1237,6 +1238,7 @@ class VM:
         argv: Sequence[str] | None = None,
         stdin: Any = None,
         debugger: Any = None,
+        contract_mode: str | None = None,
     ) -> None:
         self.bundle = bundle
         entry = bundle.get("entry") if isinstance(bundle, Mapping) else None
@@ -1284,6 +1286,13 @@ class VM:
             BUILTIN_PREFIX + name: getattr(self, "_builtin_" + name)
             for name in BUILTIN_ARITIES
         }
+        from .contracts import LEVELS, contract_level
+
+        self.contract_mode = (
+            contract_mode if contract_mode in LEVELS else contract_level()
+        )
+        #: ``(label, span)`` for every violation seen in observe mode.
+        self.contract_violations: list[tuple[str, Any]] = []
 
     # -- public API ----------------------------------------------------
     @property
@@ -2023,6 +2032,22 @@ class VM:
                     if type(value) is not int:
                         raise _data_type_error("bitwise not", value)
                     stack.append(~value)
+                elif op == OP_ASSERT:
+                    value = self._pop(frame)
+                    label = str(instruction[1])
+                    if type(value) is not bool:
+                        raise _data_type_error("assert", value)
+                    if not value:
+                        if self.contract_mode == "observe":
+                            self.contract_violations.append(
+                                (label, frame.function.span_at(ip))
+                            )
+                        elif self.contract_mode == "enforce":
+                            raise LarkinRuntimeError(
+                                "R0018",
+                                {"kind": label.split(":", 1)[0], "label": label},
+                                span=frame.function.span_at(ip),
+                            )
                 elif op == OP_RAISE:
                     value = self._pop(frame)
                     if not isinstance(value, ErrorVal):

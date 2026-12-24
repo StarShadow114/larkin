@@ -22,7 +22,7 @@ __all__ = [
     "Program", "Module", "FnDecl", "Param", "TypeBound", "StructDecl", "FieldDecl",
     "EnumDecl", "VariantDecl", "TraitDecl", "ImplDecl", "ImportDecl",
     "ImportName", "Attr", "Directive",
-    "Block", "LetStmt", "DestructureStmt", "Assign", "WhileExpr",
+    "Block", "LetStmt", "DestructureStmt", "Assign", "WhileExpr", "ContractAssert",
     "DoWhileExpr", "ForExpr", "LoopExpr", "GuardStmt", "DeferStmt",
     "BreakExpr", "ContinueExpr", "ReturnExpr", "IfExpr", "MatchExpr",
     "MatchArm", "IntLit", "FloatLit", "BoolLit", "CharLit", "StrLit",
@@ -163,6 +163,11 @@ class FnDecl(Decl):
     span: Span
     #: v0.2.5-PreRelease1 trait bounds from ``[T: Show]`` and ``where``.
     bounds: list[TypeBound] = field(default_factory=list)
+    #: v0.2.5-PreRelease2 declarative contracts.  ``pre`` conditions are
+    #: checked on entry, ``post`` on every exit (``result`` is an implicit
+    #: binding to the return value).
+    pre: list[Expr] = field(default_factory=list)
+    post: list[Expr] = field(default_factory=list)
 
 
 @dataclass
@@ -383,6 +388,8 @@ class ForExpr(Expr):
     body: Block
     span: Span
     pattern: Pattern | None = None
+    #: v0.2.5-PreRelease2: ``for mut name in ...`` binds a mutable loop var.
+    mutable: bool = False
 
 
 @dataclass
@@ -396,6 +403,20 @@ class DoWhileExpr(Expr):
     body: Block
     cond: Expr
     until: bool
+    span: Span
+
+
+@dataclass
+class ContractAssert(Expr):
+    """``contract_assert cond`` (v0.2.5-PreRelease2).
+
+    Desugared into the bytecode ``ASSERT`` primitive.  ``label`` identifies
+    the assertion in runtime diagnostics (``contract_assert`` or
+    ``pre:<fn>`` / ``post:<fn>`` for declarative contracts).
+    """
+
+    cond: Expr
+    label: str
     span: Span
 
 

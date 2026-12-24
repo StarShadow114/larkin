@@ -28,6 +28,9 @@ static mut PR_COUNTER: Int = 0
 
 fn defaulted(x: Int, y: Int = 10) -> Int { x + y }
 
+// -- PreRelease 2: declarative contracts ----------------------------------
+fn bounded(x: Int) -> Int pre { x > 0 } post { result > 0 } { return x }
+
 fn show_bounded[T: Describe](v: T) -> Str where T: Describe { str(v) }
 
 #cfg(target: "linux")
@@ -254,6 +257,21 @@ line""")
     let mut empty = [Int]()
     push(empty, 7)
     println(str(len(empty)))
+
+    // -- PreRelease 2: contracts, ++/--, [X] stmt, implicit for, _ -------
+    println(str(bounded(3)))
+    contract_assert LIMIT > 0
+    mut n = 0
+    ++n
+    --n
+    ++n
+    println(str(n))
+    [n > 0] println("expanded")
+    [n > 10] println("never")
+    for i in [1, 2, 3] { println(str(i)) }
+    for mut j in [7, 8] { ++j; println(str(j)) }
+    let (first, _) = (1, 2)
+    println(str(first))
 }
 
 struct Foo {

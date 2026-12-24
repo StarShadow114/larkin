@@ -196,6 +196,9 @@ class _FunctionCompiler:
         self.function_handlers: list[list[int]] = []
         self.beliefs: list[tuple[ast.Expr, ast.Expr]] = []
         self._in_belief = False
+        # v0.2.5-PreRelease2 declarative contracts.
+        self.contract_post: list[ast.Expr] = list(getattr(decl, "post", []))
+        self.contract_result_slot: int | None = None
 
     # -- symbol handling ----------------------------------------------
     def push_scope(self) -> None:
@@ -280,6 +283,10 @@ class _FunctionCompiler:
         self.push_scope()
         for param in self.decl.params:
             self.declare(param.name)
+        if self.contract_post:
+            self.contract_result_slot = self.declare("result")
+        for condition in getattr(self.decl, "pre", []):
+            self._emit_contract_check(condition, f"pre:{self.decl.name}")
         body = self.decl.body
         ret = getattr(self.decl, "ret_type", None)
         is_void = ret is None or (
@@ -291,6 +298,7 @@ class _FunctionCompiler:
             self.emit(bytecode.OP_RETURN, pops=1, pushes=0, span=self.decl.span)
         else:
             self.compile_block(body)
+            self._emit_post_contracts()
             if is_void:
                 self.emit(bytecode.OP_POP, pops=1, pushes=0, span=self.decl.span)
                 self.emit(bytecode.OP_NIL, span=self.decl.span)
@@ -307,6 +315,36 @@ class _FunctionCompiler:
             handlers=self.function_handlers,
             local_names=self.local_names,
         )
+
+    # -- v0.2.5-PreRelease2 contracts ---------------------------------
+    def _contract_level(self) -> str:
+        from .contracts import contract_level
+
+        return contract_level()
+
+    def _emit_contract_check(self, condition: ast.Expr, label: str) -> None:
+        if self._contract_level() == "ignore":
+            return
+        self.compile_expr(condition)
+        self.emit(bytecode.OP_ASSERT, label, pops=1, pushes=0,
+                  span=condition.span)
+
+    def _emit_post_contracts(self) -> None:
+        """Check post clauses against the value currently on the stack."""
+        if not self.contract_post or self._contract_level() == "ignore":
+            return
+        slot = self.contract_result_slot
+        assert slot is not None
+        self.emit(bytecode.OP_STORE_LOCAL, slot, pops=1, pushes=0,
+                  span=self.decl.span)
+        for condition in self.contract_post:
+            self._emit_contract_check(condition, f"post:{self.decl.name}")
+        self.emit(bytecode.OP_LOAD_LOCAL, slot, pops=0, pushes=1,
+                  span=self.decl.span)
+
+    def _gen_ContractAssert(self, node: ast.ContractAssert) -> None:
+        self._emit_contract_check(node.cond, node.label)
+        self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)
 
     # -- blocks / statements -------------------------------------------
     def compile_block(self, block: ast.Block, *, scoped: bool = True) -> None:
@@ -1522,6 +1560,7 @@ class _FunctionCompiler:
             self._emit_finally_cleanup(0)
             self.emit(bytecode.OP_LOAD_LOCAL, result_slot, pops=0, pushes=1,
                       span=node.span)
+        self._emit_post_contracts()
         self.emit(bytecode.OP_RETURN, pops=1, pushes=0, span=node.span)
         # Unreachable, but keeps the stack model well-typed.
         self.emit(bytecode.OP_NIL, pops=0, pushes=1, span=node.span)

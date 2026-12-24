@@ -1,5 +1,5 @@
 # Larkin 语言规范
-**编号**：LK-SPEC-0.2.5-PR1。**版本**：0.2.5-PreRelease1。
+**编号**：LK-SPEC-0.2.5-PR2。**版本**：0.2.5-PreRelease2。
 **状态**：语言、工具链与运行时的规范性规范。
 
 本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
@@ -47,7 +47,7 @@ Larkin 是一门静态类型、面向系统编程的语言，具备可选类型�
 
 * `docs/ARCHITECTURE.md` —— 编译器流水线、AST 标注、字节码 ISA、模块图与错误码目录。
 * `VASM_SPEC.md` —— VirtualASM 指令集、寄存器、中断与 VASM2xx 错误码。
-* `messages/en.yml`、`messages/zh.yml` —— 全部 152 个码的规范性诊断文本。
+* `messages/en.yml`、`messages/zh.yml` —— 全部 155 个码的规范性诊断文本。
 * `docs/zh/language-reference.md`、`docs/zh/type-system.md`、
   `docs/zh/generics.md`、`docs/zh/brackets.md`、`docs/zh/modules.md` ——
   描述本规范所定义构造的资料性指南。
@@ -368,7 +368,7 @@ E060x/W0601 诊断。DSL 语法错误应使用 E0603。`larkin config` 应提供
 ## 16 诊断与增量编译
 诊断应携带码、带彩色插入符的源码片段、解释、可操作的帮助文本、指向相关位置的
 跳转提示，运行时错误还应带调用栈。应遵循 `NO_COLOR`、`--color` 与 `--lang`。
-消息目录应包含 152 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
+消息目录应包含 155 个码；DSL 语法错误与配置错误应复用既有码而非新增码。
 
 增量编译应以模块、编译器版本、优化级别、调试信息、目标、目标三元组、源码哈希
 与直接依赖的接口哈希作为每个单元的键。缓存应使用带陈旧锁恢复的进程间锁，容忍
@@ -394,7 +394,7 @@ VirtualASM 应为内嵌虚拟汇编语言，具备含 `HLT` 与 `CALL_LK` 在内
 `std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
 与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
 UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
-字符串 `0.2.5-PreRelease1`。
+字符串 `0.2.5-PreRelease2`。
 
 `examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
 访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
@@ -428,6 +428,40 @@ UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应�
 
 19.7 **保留字。** `const`、`static`、`switch`、`case`、`default` 与 `where` 是
 保留关键字（第 5.1 条），并应在编辑器语法、补全与 hover 资产中体现。
+
+## 20 契约与即时编程（0.2.5-PreRelease2）
+20.1 **声明式契约。** 函数签名可在函数体前带 `pre { 条件 }` 与 `post { 条件 }`
+子句。前置条件应在入口检查；后置条件应在正常结束及每个 `return` 处检查，
+`result` 表示返回值。`contract_assert 条件` 语句用于检查函数体内部不变量。
+条件应为 `Bool` 表达式；子句中含声明应为 `E3034`。
+
+20.2 **契约级别。** 级别应为 `ignore`、`observe` 或 `enforce`（默认
+`enforce`），由 `--contract-level` 或 `LARKIN_CONTRACT_LEVEL` 选择。`ignore`
+不应生成断言字节码；`observe` 应记录违规而不终止执行；`enforce` 在条件为假时
+应抛出 `R0018`。该级别应参与增量缓存键（第 16 章）。
+
+20.3 **前缀自增自减。** `++e` / `--e` 应脱糖为 `e = e + 1` / `e = e - 1`；
+`e` 应为可赋值的位（局部绑定、索引或字段），否则为 `E3033`。不提供后缀形式。
+对不可变绑定赋值仍为 `E2005`。
+
+20.4 **条件展开。** 语句位置的 `[条件] 语句` 与 `[条件] { ... }` 应脱糖为无
+`else` 分支的 `if` 表达式；条件使用第 7 章的条件文法。这是第 5.4 条 `[ ]`
+推测消歧的第五种含义。
+
+20.5 **`for` 隐式绑定。** `for name in 可迭代对象` 应把 `name` 绑定为块级
+不可变绑定，类型取自可迭代对象的元素类型；`for mut name in ...` 绑定为可变。
+`while` 不声明绑定。不应存在语言内置的可变全局 `i`。`_` 是可在解构、参数与
+循环中重复使用的忽略占位符。
+
+20.6 **即时编程环境。** `larkin repl` 应通过正常编译流程在常驻虚拟机上编译并
+执行每次提交，保持声明可见、回显末尾表达式、续接不完整输入，并在单行出错后
+恢复而不终止会话。
+
+20.7 **上下文关键字与非目标。** `contract_assert` 是保留关键字
+（第 5.1 条）；`pre` 与 `post` 是仅在函数签名上识别的上下文关键字，因此
+`export fn post(...)` 这类普通标识符仍然合法。三者都应出现在编辑器资产中。静态反射、`std::simd`、
+sender/receiver 并发、profiles、`dyn Trait`、C 风格三段式 `for`、`unsafe`
+与原生/LLVM 后端均不在本版范围内；路线 A（第 2 章）不变。
 
 ## 附录 A（规范性）语法摘要
 ```text
@@ -467,7 +501,7 @@ E40xx  借用检查与所有权             W0xxx  警告
 R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
 ```
 
-目录应恰好包含 152 个码。本版新增语法应复用既有区间（`async` 格式错误用
+目录应恰好包含 155 个码。本版新增语法应复用既有区间（`async` 格式错误用
 `E1002`、等待非 `Int` 用 `E3007`、DSL 语法用 `E0603`、并发失败用 `R0017`），
 且不应把目录扩充到特质约束与存储期规则引入的 `E3030`–`E3032` 之外。
 
@@ -484,10 +518,11 @@ R00xx  运行时错误                   VASM2xx  VirtualASM 机器错误
 0.2.5-S3    LARKIN_ROOT/PROJECT、larkin doc、std::zip
 0.2.5-S4    VSCode 扩展与 TextMate 高亮
 0.2.5-PR1   插值、默认参数、特质约束、const/static、switch、[Int]()
+0.2.5-PR2   契约、++/--、[X] 语句、隐式 for、_、larkin repl
 ```
 
 版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
-文档中应为 `0.2.5-PreRelease1`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc1`。
+文档中应为 `0.2.5-PreRelease2`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc2`。
 
 ## 附录 D（资料性）与指南的关系
 本规范是文档体系的标准体例重写。学习语言时仍推荐按指南顺序阅读：

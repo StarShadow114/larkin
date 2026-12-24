@@ -120,6 +120,8 @@ OP_ADDR_FIELD = 78
 OP_TYPE_IS = 79
 OP_SAFE_CAST = 80
 OP_MAKE_CLOSURE = 81
+#: v0.2.5-PreRelease2 contract assertion; operand is a label string.
+OP_ASSERT = 82
 
 OPCODE_NAMES: dict[int, str] = {
     OP_HALT: "HALT",
@@ -204,6 +206,7 @@ OPCODE_NAMES: dict[int, str] = {
     OP_TYPE_IS: "TYPE_IS",
     OP_SAFE_CAST: "SAFE_CAST",
     OP_MAKE_CLOSURE: "MAKE_CLOSURE",
+    OP_ASSERT: "ASSERT",
 }
 
 #: Operand kinds per opcode, used by validation and the disassembler.
@@ -300,6 +303,7 @@ OPCODE_OPERANDS: dict[int, tuple[str, ...]] = {
     OP_TYPE_IS: ("type",),
     OP_SAFE_CAST: ("type",),
     OP_MAKE_CLOSURE: ("call", "u"),
+    OP_ASSERT: ("name",),
 }
 
 CAST_INT_TO_FLOAT = 0

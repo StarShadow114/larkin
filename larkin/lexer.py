@@ -364,7 +364,7 @@ class Lexer:
     def _number(self, line: int, col: int, offset: int) -> None:
         src = self.src
         start_i = src.i
-        if src.peek() == "0" and src.peek(1) in "xX":
+        if src.peek() == "0" and src.peek(1) in ("x", "X"):
             src.advance(); src.advance()
             digits: list[str] = []
             while not src.at_end() and (src.peek() in _HEX_DIGITS or src.peek() == "_"):
@@ -380,7 +380,7 @@ class Lexer:
                 self._check_int_range(value, line, col, offset)
             self._emit_number("INT", start_i, value, line, col, offset)
             return
-        if src.peek() == "0" and src.peek(1) in "bB":
+        if src.peek() == "0" and src.peek(1) in ("b", "B"):
             src.advance(); src.advance()
             digits = []
             while not src.at_end() and (src.peek() in _BIN_DIGITS or src.peek() == "_"):

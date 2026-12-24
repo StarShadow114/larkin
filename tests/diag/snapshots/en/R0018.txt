@@ -1,0 +1,16 @@
+error[R0018]: Contract violated (contract_assert): contract_assert
+  --> <file>:3:37
+  |
+3 | fn main() -> Void { contract_assert 1 > 2 }
+  |                                     ^
+  |
+  = explanation:
+    A `pre`, `post` or `contract_assert` condition evaluated to false while
+    contract enforcement was active. In `observe` mode violations are recorded
+    but do not stop execution; in `ignore` mode no assertion code is emitted.
+  = help:
+    Fix the caller or the function so the condition holds, or select a
+    different contract level with `--contract-level`.
+
+stack trace:
+  0  main::main at <file>:3:37

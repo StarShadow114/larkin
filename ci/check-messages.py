@@ -40,7 +40,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (2001, 2017),  # name resolution
         (2019, 2020),  # guard / defer (v0.2.3)
         (2021, 2024),  # static class calls / team / together (v0.2.4 pre-release)
-        (3001, 3032),  # type checking (v0.2.3 E3028-E3029; PR1 E3030-E3032)
+        (3001, 3034),  # type checking (PR1 E3030-E3032; PR2 E3033-E3034)
         (4001, 4006),  # borrow checker / ownership (v0.2.4)
         (501, 504),    # module/import resolution (phase 2)
         (701, 702),    # header definitions (phase 2)
@@ -60,7 +60,7 @@ CODE_RANGES: dict[str, list[tuple[int, int]]] = {
         (701, 702),    # header definition warnings (phase 2)
     ],
     "R": [
-        (1, 17),       # runtime (v0.2 adds R0009-R0015; v0.2.2 adds R0016-R0017)
+        (1, 18),       # runtime (v0.2.2 adds R0016-R0017; PR2 adds R0018)
     ],
 }
 

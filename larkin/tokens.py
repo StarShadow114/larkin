@@ -46,6 +46,10 @@ KEYWORDS: frozenset[str] = frozenset(
         # v0.2.5-PreRelease1: compile-time constants, static storage,
         # C-style switch and trait bounds.
         "const", "static", "switch", "case", "default", "where",
+        # v0.2.5-PreRelease2: assertion clause is reserved; `pre`/`post` are
+        # *context* keywords (only recognised on a function signature) so the
+        # standard library's `export fn post(...)` stays valid.
+        "contract_assert",
     }
 )
 
@@ -57,7 +61,7 @@ TYPE_KEYWORDS: frozenset[str] = frozenset(
 # Multi-character punctuation, longest first so maximal munch works.
 PUNCTUATION: tuple[str, ...] = (
     "...", "**", "==", "!=", "<=", ">=", "&&", "||",
-    "->", "=>", "::", "..", "+=", "-=", "*=", "/=", "%=", "<<", ">>",
+    "->", "=>", "::", "..", "++", "--", "+=", "-=", "*=", "/=", "%=", "<<", ">>",
     "+", "-", "*", "/", "%", "!", "=", "&", "|", "^", "~", "<", ">", "$",
     "(", ")", "[", "]", "{", "}", ":", ";", ",", "@", "#", ".", "?",
 )

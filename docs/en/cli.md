@@ -43,8 +43,9 @@ commands:
 | `--lang` | `en`, `zh` | Diagnostic language. Overrides `project.yml`, `LARKIN_LANG` and the locale. |
 | `--color` | `auto`, `always`, `never` | ANSI colour policy for diagnostics and the `debug` UI. `auto` is the default and colourises only on a TTY; `NO_COLOR` and `TERM=dumb` disable it. |
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
+| `--contract-level` | `ignore`, `observe`, `enforce` | Contract checking level (0.2.5-PreRelease2); defaults to `enforce`. Also readable as `LARKIN_CONTRACT_LEVEL`. |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-PreRelease1`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-PreRelease2`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error
@@ -268,6 +269,7 @@ uses exit code `1`: the command line was well-formed, the project was not.
 | `LARKIN_MESSAGES_DIR` | Alternate directory containing `en.yml` and `zh.yml` (used by tests and packaging). |
 | `LARKIN_ROOT` | Root of the Larkin toolchain checkout (0.2.5-Snapshot3). `bin/larkin` and `bin/lmm` use it instead of a fixed `~/codes/larkin` path; falls back to the launcher's own directory. `larkin doc` uses it to find the bundled `docs/` tree. |
 | `LARKIN_PROJECT` | Root of the user project (or a config file). Replaces the implicit `.` default of `path` for project-oriented subcommands, so `larkin check`, `config`, `task`, `doc`, ... work from any working directory. An explicit `path` argument always wins. |
+| `LARKIN_CONTRACT_LEVEL` | Contract level used when `--contract-level` is absent (0.2.5-PreRelease2); participates in the incremental cache key. |
 | `NO_COLOR` | If set to any value (including the empty string), ANSI colour is disabled even on a TTY. |
 | `TERM` | `TERM=dumb` disables colour in `auto` mode. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Locale used as the last language signal before falling back to English. |
@@ -419,3 +421,32 @@ Settings (`larkin.lsp.command`, `larkin.lsp.args`, `larkin.toolchainRoot`,
 `larkin.projectRoot`, `larkin.lang`, `larkin.light`, ...) are described in
 [the extension README](../../editors/vscode/README.md). No npm packages are
 required; the compiler is not bundled.
+
+## 20. `larkin repl` and contract levels (0.2.5-PreRelease2)
+
+```sh
+larkin repl [--contract-level ignore|observe|enforce]
+```
+
+Starts the instant-programming environment. Each submission is compiled with
+the normal pipeline and executed immediately; declarations (`let`, `mut`,
+`fn`, `const`, ...) become module-level bindings that stay visible for the
+whole session, and a trailing expression is echoed with `println(str(...))`.
+Incomplete input (unclosed braces, parentheses or brackets) continues on the
+next line, and an error on one line never terminates the session.
+
+Meta-commands: `:help`, `:quit` / `:q`, `:reset` (clear history), `:history`,
+`:dump` (show the source used for the next submission), `:load FILE` and
+`:contract LEVEL` (switch level at run time).
+
+Contract checking follows C++26-style levels:
+
+| Level | Behaviour |
+|---|---|
+| `ignore` | No `ASSERT` bytecode is emitted at all. |
+| `observe` | Violations are recorded in `VM.contract_violations`; execution continues. |
+| `enforce` | A false condition raises runtime diagnostic `R0018` (default). |
+
+The level is part of the incremental-cache key, so switching levels rebuilds
+affected units once, as expected. `pre` / `post` clauses on a function
+signature and `contract_assert` statements all share the same level.

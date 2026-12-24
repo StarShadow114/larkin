@@ -299,7 +299,7 @@ Defaults (also documented in docs/{en,zh}/project-config.md):
 
 ```yaml
 name: my-project            # default: directory name
-version: 0.2.5-PreRelease1
+version: 0.2.5-PreRelease2
 authors: []                 # default []
 description: ""             # default ""
 lang: en                    # en|zh, default en
@@ -434,7 +434,9 @@ E3025 impl for foreign type · E3026 missing return value · E3027 unsupported
 feature · E3028 runtime type test not supported for target type · E3029 tuple
 index out of range.  *0.2.5-PreRelease1*: E3030 trait bound not satisfied ·
 E3031 const initializer is not a compile-time constant · E3032 mutable static
-requires a `&mut` borrow (catalog 149 -> 152).
+requires a `&mut` borrow (catalog 149 -> 152).  *0.2.5-PreRelease2*: E3033
+prefix `++`/`--` needs an assignable target · E3034 a contract clause may
+only contain condition expressions (catalog 152 -> 154).
 
 **Ownership E4xxx** (v0.2.4): E4001 mutable borrow conflicts with an active
 borrow · E4002 shared borrow of a mutably borrowed value · E4003 use of a

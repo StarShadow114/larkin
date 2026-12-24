@@ -1916,3 +1916,66 @@ push(zs, 7)
 `[Int]()` reuses the `[ ]` type-argument syntax and carries the element type
 as a checker annotation on the empty `ArrayLit`. No delayed inference from a
 later `push` is performed; the `E3023` fix text now mentions this spelling.
+
+## 28. PreRelease 2 syntax (v0.2.5-PreRelease2)
+
+### 28.1 Declarative contracts
+
+```larkin
+fn divide(a: Int, b: Int) -> Int
+    pre { b != 0 }
+    post { result > 0 }
+{
+    a / b
+}
+```
+
+Clauses sit on the signature before the body. `pre` conditions are checked on
+entry; `post` conditions are checked on normal exit and on every `return`,
+with `result` bound to the returned value. `contract_assert cond` checks an
+invariant inside a body. Conditions must be `Bool` expressions; a clause with
+a declaration reports `E3034`. A false condition raises `R0018` unless the
+level is `observe` (record only) or `ignore` (no code emitted).
+
+### 28.2 Prefix increment and decrement
+
+```larkin
+mut i = 0
+++i                    // i = i + 1
+--i                    // i = i - 1
+let x = ++i            // expression value is the new value
+```
+
+Only the prefix form exists; the operand must be a local binding, an index or
+a field (`E3033` otherwise), and assigning to an immutable binding remains
+`E2005`.
+
+### 28.3 Conditional expansion
+
+```larkin
+[x > 0] println(7788)          // -> if x > 0 { println(7788) }
+[x > 0] { println("a"); println("b") }
+```
+
+`X` uses exactly the grammar of an `if` condition. The form desugars to an
+`IfExpr` with no `else` branch; `[ ]` speculative parsing gains a fifth
+meaning alongside indexing, slicing, literals and generic arguments.
+
+### 28.4 Implicit `for` bindings and `_`
+
+```larkin
+for i in [1, 2, 3] { println(i) }   // i: block-scoped, immutable
+for mut j in [1, 2, 3] { ++j }
+let (a, _) = pair
+fn ignore(_: Int, y: Int) -> Int { y }
+for _ in [1, 2] { println("x") }
+```
+
+`while` has no implicit declaration. There is no built-in global `i`: every
+loop variable is a normal block-scoped binding, so nesting and threads cannot
+interfere.
+
+### 28.5 `larkin repl`
+
+Instant-programming environment with persistent bindings, echoed trailing
+expressions, multi-line input and error recovery; see [cli.md](cli.md) §20.

@@ -2336,7 +2336,7 @@ VirtualASM — the embedded virtual assembly used by the `vas` extension package
 and the FakeOS demo — has its own error codes, `VASM101`–`VASM105` (assembly)
 and `VASM201`–`VASM212` (runtime), all with messages beginning `line N: `. They
 are **library** codes of the VirtualASM subsystem, not compiler diagnostics, so
-they are not part of the 152-code `E`/`W`/`R` catalog above and are not emitted
+they are not part of the 155-code `E`/`W`/`R` catalog above and are not emitted
 by the parser, checker or bytecode VM. From Larkin they surface as catchable
 `CustomError(E, "VASMxxx", "line N: ...")` values; from Python as
 `larkin.vas.VasError`. The complete reference is
@@ -2395,3 +2395,58 @@ let p = &mut COUNTER
 ```
 
 The existing borrow-conflict codes `E4001`–`E4006` apply to the pointer.
+
+## 14. Pre-release 2 diagnostics (E3033–E3034, R0018)
+
+The 0.2.5-PreRelease2 instant-programming batch adds two compile-time codes
+and one runtime code; the catalog grows from 152 to 155 codes.
+
+### E3033 — prefix `++` / `--` requires an assignable target
+
+Trigger: applying `++` or `--` to something that is not a place expression.
+
+```larkin
+fn main() -> Void { ++1 }   // E3033
+```
+
+The operators desugar to `i = i + 1` / `i = i - 1`, so the operand must be a
+local binding, an index or a field. Postfix `i++` is intentionally absent;
+assigning to an immutable binding reports `E2005` instead.
+
+Fix: declare a mutable binding and apply the operator to it:
+
+```larkin
+mut i = 0
+++i
+```
+
+### E3034 — a contract clause may only contain condition expressions
+
+Trigger: a `pre { ... }` or `post { ... }` clause containing a declaration or
+another non-expression statement.
+
+```larkin
+fn f(x: Int) -> Int pre { let y = 1 } { x }   // E3034
+```
+
+Fix: put the computation in the function body and keep one boolean condition
+per line in the clause:
+
+```larkin
+fn f(x: Int) -> Int pre { x > 0 } post { result > 0 } { x }
+```
+
+### R0018 — contract violated
+
+Trigger: a `pre`, `post` or `contract_assert` condition evaluated to false
+while enforcement was active. The runtime label identifies the clause
+(`contract_assert`, `pre:f` or `post:f`).
+
+```larkin
+fn main() -> Void { contract_assert 1 > 2 }   // R0018
+```
+
+Fix: make the condition hold, or select a different level with
+`--contract-level ignore|observe|enforce`. In `observe` mode violations are
+recorded but execution continues; in `ignore` mode no assertion code is
+emitted. The level also participates in the incremental cache key.

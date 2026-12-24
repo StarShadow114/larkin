@@ -34,7 +34,7 @@ _TOP_LEVEL_DECLARATIONS = frozenset(
     {"fn", "struct", "enum", "trait", "impl", "import", "export", "class", "team",
      "const", "static"}
 )
-_AMBIGUOUS_UNARY = frozenset({"-", "+", "&", "*"})
+_AMBIGUOUS_UNARY = frozenset({"-", "+", "&", "*", "++", "--"})
 _VALUE_ENDING_KINDS = frozenset(
     {
         "IDENT",
@@ -272,7 +272,9 @@ def _tokens_would_merge(previous_text: str, current_text: str) -> bool:
         return False
     joined = previous_text + current_text
     for punct in PUNCTUATION:
-        if len(punct) > 1 and joined.startswith(punct):
+        # Only a *longer* punctuation spelling can be formed by joining;
+        # `++` followed by `n` is not a merge (it is the prefix operator).
+        if len(punct) > max(1, len(previous_text)) and joined.startswith(punct):
             return True
     return False
 

@@ -28,6 +28,7 @@ Design notes
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Callable
 
@@ -80,6 +81,8 @@ _EXPR_PREFIX_KINDS: frozenset[str] = frozenset(
         "try", "raise", "with", "super", "LONG", "class", "type", "newtype",
         "believe", "do", "not", "together", "share", "switch", "$", "const", "static",
         "(", "[", "{", "-", "!", "~", "&", "*", "**",
+        # v0.2.5-PreRelease2: prefix inc/dec and assertion clauses.
+        "++", "--", "contract_assert",
     }
 )
 
@@ -589,6 +592,7 @@ class Parser:
             self._skip_newline_before("{")
         if self.at("where"):
             bounds.extend(self._parse_where_clause())
+        pre, post = self._parse_contract_clauses()
         body: ast.Block | None = None
         if self.at("{"):
             body = self._parse_block()
@@ -611,7 +615,31 @@ class Parser:
             exported,
             span,
             bounds,
+            pre,
+            post,
         )
+
+    def _parse_contract_clauses(self) -> tuple[list[ast.Expr], list[ast.Expr]]:
+        """``pre { conds }`` / ``post { conds }`` before the function body."""
+        pre: list[ast.Expr] = []
+        post: list[ast.Expr] = []
+        while self.current.kind == "IDENT" and self.current.text in ("pre", "post"):
+            saved = self.index
+            kind_token = self.advance()
+            self._skip_newlines()
+            if not self.at("{"):
+                # Not a contract clause; let the caller report the body error.
+                self.index = saved
+                break
+            clause = self._parse_block()
+            target = pre if kind_token.text == "pre" else post
+            for item in clause.items:
+                if isinstance(item, ast.Expr):
+                    target.append(item)
+                else:
+                    self._error("E3034", item.span)
+            self._skip_newline_before("pre", "post", "{")
+        return pre, post
 
     def _parse_type_params(self) -> list[str]:
         names, bounds = self._parse_type_params_with_bounds()
@@ -1135,6 +1163,12 @@ class Parser:
             self._sync({"NEWLINE", ";", "}", "let", "mut"})
 
     def _parse_statement(self) -> ast.Node:
+        if self.at("["):
+            expanded = self._try_parse_conditional_expansion()
+            if expanded is not None:
+                return expanded
+        if self.at("contract_assert"):
+            return self._parse_contract_assert()
         if self.at("guard"):
             return self._parse_guard()
         if self.at("defer"):
@@ -1155,6 +1189,59 @@ class Parser:
             return self._parse_expr()
         finally:
             self._no_struct_lit = saved
+
+    # -- v0.2.5-PreRelease2: conditional expansion / contract assertions --
+    def _try_parse_conditional_expansion(self) -> ast.IfExpr | None:
+        """``[condition] statement`` -> ``if condition { statement }``.
+
+        ``condition`` uses the exact same grammar as an ``if`` condition.
+        Speculative: on any ambiguity with the existing ``[ ]`` meanings
+        (indexing, slicing, literals, generic arguments, typed empty arrays)
+        the parser rewinds and the ordinary expression parser takes over.
+        """
+        saved = self.index
+        saved_diags = len(self.bag.diagnostics)
+        start = self.current
+
+        def rewind() -> None:
+            self.index = saved
+            del self.bag.diagnostics[saved_diags:]
+
+        try:
+            self.advance()  # '['
+            self._skip_newlines()
+            cond = self._parse_condition()
+            if not self.at("]"):
+                rewind()
+                return None
+            self.advance()  # ']'
+            self._skip_newlines()
+            nxt = self.current
+            if not (
+                self._can_start_expr(nxt.kind)
+                or nxt.kind in ("let", "mut", "guard", "defer", "switch", "{")
+            ) or nxt.kind in ("(", "[", "+", "-", "*", "/", "=", "==", "!=",
+                              "<", ">", "<=", ">=", ".", "::", "?", ":", ",",
+                              "and", "or", "not", "is", "as", "in", "else"):
+                rewind()
+                return None
+            if self.at("{"):
+                body = self._parse_block()
+            else:
+                stmt = self._parse_statement()
+                body = ast.Block([stmt], merge_spans(nxt.span, stmt.span) or nxt.span)
+            span = merge_spans(start.span, body.span) or start.span
+            return ast.IfExpr(cond, body, None, span)
+        except Exception:  # pragma: no cover - speculative parse safety net
+            rewind()
+            return None
+
+    def _parse_contract_assert(self) -> ast.ContractAssert:
+        start = self.advance()  # contract_assert
+        self._skip_newlines()
+        cond = self._parse_expr()
+        span = merge_spans(start.span, cond.span) or start.span
+        return ast.ContractAssert(cond, "contract_assert", span)
 
     def _parse_let(self, *, leading_mut: bool) -> ast.Node:
         start_token = self.current
@@ -1434,6 +1521,16 @@ class Parser:
         return expr
 
     def _parse_unary(self) -> ast.Expr:
+        if self.at("++") or self.at("--"):
+            op_token = self.advance()
+            op = "+" if op_token.kind == "++" else "-"
+            operand = self._parse_unary()
+            if not isinstance(operand, (ast.Var, ast.Index, ast.FieldAccess)):
+                self._error("E3033", op_token.span, found=self._found())
+            span = merge_spans(op_token.span, operand.span) or op_token.span
+            one = ast.IntLit(1, op_token.span)
+            value = ast.Binary(op, copy.deepcopy(operand), one, span)
+            return ast.Assign(operand, "=", value, span)
         if self.at("await"):
             token = self.advance()
             operand = self._parse_unary()
@@ -2644,6 +2741,11 @@ class Parser:
         self._skip_newlines()
         pattern: ast.Pattern | None = None
         name = ""
+        mutable = False
+        if self.at("mut"):
+            self.advance()  # for mut name in ...
+            mutable = True
+            self._skip_newlines()
         if self.at("(") or self._looks_like_struct_pattern():
             pattern = self._parse_binding_target()
         else:
@@ -2654,7 +2756,7 @@ class Parser:
         iterable = self._parse_condition()
         body = self._parse_block()
         span = merge_spans(start_token.span, self._prev_span()) or start_token.span
-        return ast.ForExpr(name, iterable, body, span, pattern)
+        return ast.ForExpr(name, iterable, body, span, pattern, mutable)
 
     def _parse_do_while(self) -> ast.DoWhileExpr:
         start_token = self.advance()  # do

@@ -1,6 +1,6 @@
 # 常见问题
 
-本页描述 Larkin **0.2.5-PreRelease1**（`develop` 上的当前快照；`main` 仍停留在上一个
+本页描述 Larkin **0.2.5-PreRelease2**（`develop` 上的当前快照；`main` 仍停留在上一个
 正式版本 0.2.4）。各版本的变更见 [v0.2.5 新特性](version/v0.2.5.md)、
 [v0.2.4 新特性](version/v0.2.4.md)、
 [v0.2.3 新特性](version/v0.2.3.md)、
@@ -65,6 +65,8 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
 | 默认参数 | 0.2.5-PreRelease1 已实现（`= expr`）；具名参数仍未实现 |
 | 隐式数值转换 | 有意拒绝；`E3002` |
 | 跨多行的流式 YAML 集合 | 配置解析器不支持；**E0611** |
+| C++26 原生侧特性（静态反射、`std::simd`、sender/receiver、profiles） | 有意不追；Route A 字节码 VM 不变 |
+| 语言内置的可变全局 `i` | 未实现；`for i in ...` 绑定块级不可变局部量 |
 | 机器码本地编译 | 未实现；`native` 是 zipapp |
 | 函数内声明模块、单函数独立编译 | 未实现 |
 
@@ -130,13 +132,21 @@ Larkin 代码中无法构造悬垂指针（失效指针是 `R0010`，为未来�
   Base64，解压带 zip-slip 防护。未新增诊断码。见
   [v0.2.5 新特性](version/v0.2.5.md) 第 11 节。
 
-* **v0.2.5-PreRelease1**（当前）—— VSCode / VSCodium 扩展
+* **v0.2.5-PreRelease1** —— VSCode / VSCodium 扩展
   （`editors/vscode/`）：零 npm 依赖的 LSP 客户端，启动 `larkin lsp` 并接管
   诊断、片段补全、hover、跳转、文档/工作区符号、签名帮助与折叠；另有
   `.lk`/`.lks`、`.vas`、`.lkc`/`.config.lks` 的 TextMate 高亮。设置项包括
   服务器命令、`LARKIN_ROOT`/`LARKIN_PROJECT`、诊断语言与低内存模式。未新增
   诊断码；见 [v0.2.5 新特性](version/v0.2.5.md) 第 12 节与
   [扩展 README](../../editors/vscode/README.md)。
+
+* **v0.2.5-PreRelease2**（当前）—— 声明式契约（`pre` / `post` /
+  `contract_assert`）与 `ignore` / `observe` / `enforce` 三档级别、前缀
+  `++i` / `--i`、`[X] 语句` 条件展开、`for i in 可迭代对象` 的隐式块级绑定、
+  `_` 忽略占位符，以及 `larkin repl`（绑定持久、多行输入、
+  `:help` / `:load` / `:history`）。新增 `E3033`、`E3034`、`R0018` 三个双语码，
+  目录达 155 个；见 [v0.2.5 新特性](version/v0.2.5.md) 第 14 节与
+  [cli.md](cli.md) 第 20 节。
 
 VirtualASM（`vas` 1.0.0 与 1.0.1）按 `VC784-ADAPT-001` r1p0 **适配 `vc784 >= 1.0.2`**。
 VirtualCPU-VC784 是由 StarShadow114 维护的独立第三方包；其 TRM 与附录 A 拥有

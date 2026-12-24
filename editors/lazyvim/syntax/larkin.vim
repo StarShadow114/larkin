@@ -67,7 +67,7 @@ syn match   larkinNumber  /\<[0-9][0-9_]*\%(L\)\?\>/
 " ---------------------------------------------------------------------------
 " Keywords (v0.1 + v0.2 + v0.2.2 + v0.2.3 + v0.2.4)
 " ---------------------------------------------------------------------------
-syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share move async await const static switch case default where
+syn keyword larkinKeyword fn let mut if else while for in return break continue loop struct enum impl trait match import export as from true false nil lazy try except finally raise with class newtype type super believe and or not do until guard defer is team together share move async await const static switch case default where pre post contract_assert
 
 " v0.2.3 keyword groups: defined after larkinKeyword so they win at the same
 " start position.  `and`/`or`/`not` are logical operators, `is` is the runtime
@@ -94,6 +94,8 @@ syn keyword larkinAsync     async await
 syn keyword larkinStorage    const static
 syn keyword larkinSwitch     switch case default
 syn keyword larkinWhere      where
+" 0.2.5-PreRelease2: declarative contracts and assertion clause.
+syn keyword larkinContract   pre post contract_assert
 
 " ---------------------------------------------------------------------------
 " Types and error kinds

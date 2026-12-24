@@ -956,6 +956,29 @@ E3032:
       let p = &mut COUNTER
       *p = 1
 
+E3033:
+  title: "Prefix `++` / `--` requires an assignable target"
+  explain: |
+    `++i` and `--i` are syntax sugar for `i = i + 1` and `i = i - 1`. The
+    operand must therefore be a place expression that can be assigned to: a
+    local binding, an index or a field. Postfix `i++` is intentionally not
+    part of the language.
+  help: |
+    Apply the operator to a mutable binding, and declare it with `mut`:
+      mut i = 0
+      ++i
+
+E3034:
+  title: "A contract clause may only contain condition expressions"
+  explain: |
+    `pre { ... }` and `post { ... }` hold boolean conditions. Declarations and
+    other statements are not meaningful inside a contract clause; put the
+    computation in the function body and assert its result instead.
+  help: |
+    Write one condition per line:
+      pre { x > 0 }
+      post { result > 0 }
+
 E5001:
   title: "Module `{module}` not found"
   explain: |
@@ -1560,6 +1583,16 @@ R0016:
   help: |
     Check the module/function name and the argument types, and catch or avoid
     Python exceptions. Only trusted programs should use the Python bridge.
+
+R0018:
+  title: "Contract violated ({kind}): {label}"
+  explain: |
+    A `pre`, `post` or `contract_assert` condition evaluated to false while
+    contract enforcement was active. In `observe` mode violations are recorded
+    but do not stop execution; in `ignore` mode no assertion code is emitted.
+  help: |
+    Fix the caller or the function so the condition holds, or select a
+    different contract level with `--contract-level`.
 
 R0017:
   title: "Thread failed: {msg}"

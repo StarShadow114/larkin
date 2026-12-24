@@ -11,7 +11,7 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-PreRelease1**
+> are the reference implementation. The current version is **v0.2.5-PreRelease2**
 > (the first pre-release of the 0.2.5 cycle on `develop`; `main` is still the last
 > formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
 > for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
@@ -261,7 +261,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   [VSCode extension](editors/vscode/README.md) and
   [What's new in v0.2.5](docs/en/version/v0.2.5.md#12-snapshot-4-vscode-extension-lsp-client-and-textmate-highlighting).
 
-* **v0.2.5-PreRelease1 (current pre-release)**: the teaser's language batch —
+* **v0.2.5-PreRelease1**: the teaser's language batch —
   `$"hello {name}"` string interpolation, default arguments (`b: Int = 10`),
   trait bounds (`[T: Show]`, `where T: Show + Eq`) with `E3030`, `const` /
   `static` / `static mut` storage (`E3031`/`E3032`), C-style `switch` /
@@ -271,6 +271,20 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   codes and the ISO/IEC-style specification gains clause 19. See
   [§13 of What's new in v0.2.5](docs/en/version/v0.2.5.md#13-prerelease-1-the-promised-language-extensions-025-prerelease1),
   [FAQ](docs/en/faq.md) and [language reference §27](docs/en/language-reference.md).
+
+* **v0.2.5-PreRelease2 (current pre-release)** — 「接口即契约 + 即时编程」:
+  declarative `pre` / `post` / `contract_assert` contracts with C++26-style
+  `ignore` / `observe` / `enforce` levels (`--contract-level`), the `_` ignore
+  placeholder, prefix `++i` / `--i`, `[X] stmt` conditional expansion,
+  implicit block-scoped `for i in iterable` bindings, and `larkin repl` — a
+  stateful instant-programming environment with `:help` / `:load` / `:history`
+  / `:reset` / `:contract`. Native-side C++26 features (static reflection,
+  `std::simd`, sender/receiver, profiles) are intentionally not chased;
+  Route A bytecode VM is unchanged. Three bilingual diagnostics
+  (`E3033`, `E3034`, `R0018`) bring the catalog to 155 codes. See
+  [§14 of What's new in v0.2.5](docs/en/version/v0.2.5.md),
+  [specification clause 20](docs/en/specification.md) and
+  [FAQ](docs/en/faq.md).
 
 ## Documentation
 
@@ -337,7 +351,7 @@ Individual gates (all must pass before a change is merged):
 
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
-python3 ci/check-messages.py             # 152 codes present in en + zh
+python3 ci/check-messages.py             # 155 codes present in en + zh
 python3 tools/check-docs.py              # 60 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 30 example projects, byte-exact output

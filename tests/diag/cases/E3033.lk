@@ -1,0 +1,2 @@
+// E3033 prefix ++/-- requires an assignable target.
+fn main() -> Void { ++1 }

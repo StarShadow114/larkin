@@ -50,6 +50,11 @@ def _common_parent() -> argparse.ArgumentParser:
     )
     parent.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
                         help="verbose output")
+    parent.add_argument(
+        "--contract-level", choices=("ignore", "observe", "enforce"),
+        default=argparse.SUPPRESS,
+        help="contract checking level (default: enforce)",
+    )
     return parent
 
 
@@ -68,6 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--color", choices=list(ColorMode.CHOICES), default=argparse.SUPPRESS,
         help="colour output: auto, always, never",
+    )
+    parser.add_argument(
+        "--contract-level", choices=("ignore", "observe", "enforce"),
+        default=argparse.SUPPRESS,
+        help="contract checking level (default: enforce)",
     )
     common = _common_parent()
     subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
@@ -225,6 +235,10 @@ def build_parser() -> argparse.ArgumentParser:
     lmm.add_argument(
         "lmm_args", nargs=argparse.REMAINDER,
         help="lmm arguments (run `larkin lmm --help`)",
+    )
+
+    subparsers.add_parser(
+        "repl", parents=[common], help="start the instant-programming environment"
     )
 
     lsp = subparsers.add_parser(
@@ -717,6 +731,16 @@ def _cmd_lsp(args: argparse.Namespace) -> int:
     return lsp_main([])
 
 
+def _cmd_repl(args: argparse.Namespace) -> int:
+    from .i18n import resolve_language
+    from .repl import run_repl
+
+    lang = _arg(args, "lang") or resolve_language()
+    level = getattr(args, "contract_level", None) or "enforce"
+    os.environ["LARKIN_CONTRACT_LEVEL"] = level
+    return run_repl(lang=lang, contract_level=level)
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     from . import build as build_mod
 
@@ -1047,6 +1071,7 @@ _COMMANDS = {
     "run": _cmd_run,
     "check": _cmd_check,
     "lsp": _cmd_lsp,
+    "repl": _cmd_repl,
     "lmm": _cmd_lmm,
     "debug": _cmd_debug,
     "lko": _cmd_lko,
@@ -1188,6 +1213,9 @@ def main(argv: list[str] | None = None) -> int:
             setattr(args, "color", color)
     else:
         args = parser.parse_args(cleaned_argv)
+    level = getattr(args, "contract_level", None)
+    if level is not None:
+        os.environ["LARKIN_CONTRACT_LEVEL"] = level
     command = getattr(args, "command", None)
     if not command:
         parser.print_help()

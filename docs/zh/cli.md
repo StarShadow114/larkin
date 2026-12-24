@@ -41,8 +41,9 @@ commands:
 | `--lang` | `en`、`zh` | 诊断语言。覆盖 `project.yml`、`LARKIN_LANG` 与区域设置。 |
 | `--color` | `auto`、`always`、`never` | 诊断信息与 `debug` 界面的 ANSI 上色策略，默认 `auto`，仅在 TTY 下上色；`NO_COLOR` 与 `TERM=dumb` 会禁用。 |
 | `--verbose` | 标志 | 更多进度信息（`build`/`check` 的缓存命中/未命中）。 |
+| `--contract-level` | `ignore`、`observe`、`enforce` | 契约检查级别（0.2.5-PreRelease2），默认 `enforce`；也可通过 `LARKIN_CONTRACT_LEVEL` 设置。 |
 | `--help` | 标志 | 用法摘要。 |
-| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-PreRelease1`）。 |
+| `--version` | 标志 | 编译器版本，输出为 `larkin <version>`（当前为 `larkin 0.2.5-PreRelease2`）。 |
 
 语言解析顺序是 `--lang`、`project.yml` 的 `lang:`、`LARKIN_LANG`、区域设置、英文。不支持
 的 `--lang` 值是用法错误（退出码 2）；`project.yml` 中不支持的 `lang:` 是配置错误
@@ -236,6 +237,7 @@ larkin flowerlarkin FILE     # decompile 的别名
 | `LARKIN_MESSAGES_DIR` | 包含 `en.yml` 与 `zh.yml` 的替代目录（测试与打包使用）。 |
 | `LARKIN_ROOT` | Larkin 工具链仓库根（0.2.5-Snapshot3）。`bin/larkin` 与 `bin/lmm` 用它代替写死的 `~/codes/larkin` 路径，未设置时回退到启动脚本所在目录；`larkin doc` 用它定位随工具链提供的 `docs/` 目录。 |
 | `LARKIN_PROJECT` | 用户项目根（或配置文件）。替代项目类子命令 `path` 的隐式 `.` 默认值，使 `larkin check`、`config`、`task`、`doc` 等可从任意工作目录运行。显式传入的 `path` 始终优先。 |
+| `LARKIN_CONTRACT_LEVEL` | 未传 `--contract-level` 时使用的契约级别（0.2.5-PreRelease2）；参与增量缓存键。 |
 | `NO_COLOR` | 只要设置了（包括空字符串），即使 TTY 上也禁用 ANSI 颜色。 |
 | `TERM` | `TERM=dumb` 在 `auto` 模式下禁用颜色。 |
 | `LC_ALL`、`LC_MESSAGES`、`LANG` | 回退到英文之前最后使用的区域设置信号。 |
@@ -370,3 +372,28 @@ TextMate 语法覆盖 Larkin、`.vas` 与配置 DSL。设置项（`larkin.lsp.co
 `larkin.lsp.args`、`larkin.toolchainRoot`、`larkin.projectRoot`、`larkin.lang`、
 `larkin.light` 等）见[扩展 README](../../editors/vscode/README.md)。
 不需要 npm 包；编译器不随扩展打包。
+
+## 20. `larkin repl` 与契约级别（0.2.5-PreRelease2）
+
+```sh
+larkin repl [--contract-level ignore|observe|enforce]
+```
+
+启动即时编程环境。每次提交都走正常编译流程并立即执行；声明（`let`、`mut`、`fn`、
+`const` 等）成为模块级绑定，整个会话内一直可见，末尾表达式会用
+`println(str(...))` 回显。输入不完整（大括号、圆括号或方括号未闭合）时会在下一行
+继续，某一行报错也不会终止会话。
+
+元命令：`:help`、`:quit` / `:q`、`:reset`（清空历史）、`:history`、`:dump`（显示下次
+提交所用的源码）、`:load 文件`、`:contract 级别`（运行时切换级别）。
+
+契约检查采用 C++26 风格的三档：
+
+| 级别 | 行为 |
+|---|---|
+| `ignore` | 完全不生成 `ASSERT` 字节码。 |
+| `observe` | 违规记录到 `VM.contract_violations`，执行继续。 |
+| `enforce` | 条件为假时抛出运行时诊断 `R0018`（默认）。 |
+
+该级别参与增量缓存键，因此切换级别会使相关单元重编一次，属预期行为。函数签名上的
+`pre` / `post` 子句与 `contract_assert` 语句共用同一级别。

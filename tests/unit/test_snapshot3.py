@@ -32,8 +32,8 @@ class EnvironmentLocationTests(unittest.TestCase):
                     "LARKIN_PROJECT": str(self.base / "userproj")}
 
     def test_version_is_snapshot3(self) -> None:
-        self.assertEqual(__version__, "0.2.5-PreRelease1")
-        self.assertEqual(project.DEFAULT_VERSION, "0.2.5-PreRelease1")
+        self.assertEqual(__version__, "0.2.5-PreRelease2")
+        self.assertEqual(project.DEFAULT_VERSION, "0.2.5-PreRelease2")
 
     def test_toolchain_root_and_project_env_root(self) -> None:
         with mock.patch.dict(os.environ, self.env, clear=False):

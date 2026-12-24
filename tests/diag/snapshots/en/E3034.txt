@@ -1,0 +1,16 @@
+error[E3034]: A contract clause may only contain condition expressions
+  --> <file>:2:27
+  |
+2 | fn f(x: Int) -> Int pre { let y = 1 } { x }
+  |                           ^~~~~~~~~
+  |
+  = explanation:
+    `pre { ... }` and `post { ... }` hold boolean conditions. Declarations and
+    other statements are not meaningful inside a contract clause; put the
+    computation in the function body and assert its result instead.
+  = help:
+    Write one condition per line:
+      pre { x > 0 }
+      post { result > 0 }
+
+aborting due to 1 error(s)

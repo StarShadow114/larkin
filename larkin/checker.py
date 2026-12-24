@@ -2682,6 +2682,21 @@ class Checker:
                 param.name, param_type, param.span, "param",
                 mutable=False, warn_shadow=False,
             )
+        # v0.2.5-PreRelease2: declarative contracts.  ``result`` is an
+        # implicit immutable binding to the returned value in post clauses.
+        for condition in getattr(decl, "pre", []):
+            self._require_bool(
+                self._check_expr(condition, expected=BOOL), condition.span
+            )
+        if getattr(decl, "post", []):
+            self._declare_local(
+                "result", ret, decl.span, "contract",
+                mutable=False, warn_shadow=False,
+            )
+            for condition in decl.post:
+                self._require_bool(
+                    self._check_expr(condition, expected=BOOL), condition.span
+                )
         body_type, diverged = self._check_block(decl.body, expected=ret)
         if not diverged:
             if ret == VOID:
@@ -3091,6 +3106,10 @@ class Checker:
             return self._check_for(node)
         if isinstance(node, ast.LoopExpr):
             return self._check_loop(node)
+        if isinstance(node, ast.ContractAssert):
+            condition = self._check_expr(node.cond, expected=BOOL)
+            self._require_bool(condition, node.cond.span)
+            return self._annotate(node, VOID)
         if isinstance(node, ast.Assign):
             return self._annotate(node, self._check_assign(node))
         if isinstance(node, ast.BreakExpr):
@@ -5933,10 +5952,14 @@ class Checker:
         node.iter_kind = iter_kind
         self._push_scope()
         if node.pattern is not None:
-            self._check_pattern(node.pattern, element_type, mutable=False)
+            self._check_pattern(
+                node.pattern, element_type,
+                mutable=getattr(node, "mutable", False),
+            )
         elif node.name != "_":
             self._declare_local(
-                node.name, element_type, node.span, "for", mutable=False
+                node.name, element_type, node.span, "for",
+                mutable=getattr(node, "mutable", False),
             )
         self.loop_depth += 1
         self._check_block(node.body)

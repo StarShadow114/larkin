@@ -1,0 +1,17 @@
+error[E3033]: Prefix `++` / `--` requires an assignable target
+  --> <file>:2:21
+  |
+2 | fn main() -> Void { ++1 }
+  |                     ^~
+  |
+  = explanation:
+    `++i` and `--i` are syntax sugar for `i = i + 1` and `i = i - 1`. The
+    operand must therefore be a place expression that can be assigned to: a
+    local binding, an index or a field. Postfix `i++` is intentionally not
+    part of the language.
+  = help:
+    Apply the operator to a mutable binding, and declare it with `mut`:
+      mut i = 0
+      ++i
+
+aborting due to 1 error(s)

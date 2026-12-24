@@ -333,10 +333,16 @@ class BuildCache:
 
     def __init__(self, config, bag: DiagnosticBag) -> None:
         from . import __version__
+        from .contracts import contract_level
 
         self.config = config
         self.bag = bag
-        self.version = __version__
+        # The manifest keeps the plain compiler version for compatibility;
+        # the contract level is a separate field.  Both feed the cache key
+        # (level changes emitted bytecode, so switching levels must rebuild).
+        self.compiler_version = __version__
+        self.contract_level = contract_level()
+        self.version = f"{__version__}/contract:{self.contract_level}"
         base = Path(config.incremental.cache_dir)
         if not base.is_absolute():
             base = Path(config.root) / base
@@ -344,7 +350,8 @@ class BuildCache:
         self.manifest_path = self.dir / "manifest.json"
         self._manifest: dict[str, Any] = {
             "format": CACHE_FORMAT,
-            "compiler": self.version,
+            "compiler": self.compiler_version,
+            "contract_level": self.contract_level,
             "units": {},
         }
         self._dirty = False
@@ -386,10 +393,16 @@ class BuildCache:
                 raw.get("format") if isinstance(raw, dict) else "unknown"
             ))
             return
-        if raw.get("compiler") != self.version:
+        if raw.get("compiler") != self.compiler_version:
             # Compiler version change invalidates everything: keep the
             # manifest but clear unit records by ignoring them.
             self.bag.add("W0612", self._span(), version=str(raw.get("compiler")))
+            return
+        if raw.get("contract_level", "enforce") != self.contract_level:
+            # A different contract level emits different bytecode.
+            self.bag.add("W0612", self._span(), version=str(
+                raw.get("contract_level", "enforce")
+            ))
             return
         units = raw.get("units")
         if isinstance(units, dict):
@@ -474,7 +487,8 @@ class BuildCache:
             return
         payload = {
             "format": CACHE_FORMAT,
-            "compiler": self.version,
+            "compiler": self.compiler_version,
+            "contract_level": self.contract_level,
             "unit": unit_obj.to_json(),
         }
         _atomic_write(self.object_path(key), json.dumps(payload, sort_keys=True))

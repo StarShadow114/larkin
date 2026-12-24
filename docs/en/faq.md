@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.5-PreRelease1** (the current snapshot on
+This page describes Larkin **0.2.5-PreRelease2** (the current snapshot on
 `develop`; `main` is still the last formal release 0.2.4). For
 release-by-release
 changes see [What's new in v0.2.5](version/v0.2.5.md),
@@ -81,6 +81,8 @@ these work:
 | default arguments | implemented in 0.2.5-PreRelease1 (`= expr`); named arguments still not implemented |
 | implicit numeric conversions | intentionally rejected; `E3002` |
 | multi-line flow YAML collections | not supported by the config parser; **E0611** |
+| C++26 native-side features (static reflection, `std::simd`, sender/receiver, profiles) | intentionally not chased; Route A bytecode VM is unchanged |
+| language-level built-in mutable global `i` | not implemented; `for i in ...` binds a block-scoped immutable local |
 | machine-code native compilation | not implemented; `native` is a zipapp |
 | modules inside functions, separate compilation of a single function | not implemented |
 
@@ -167,7 +169,7 @@ The following are **implemented** and must not be listed as limitations:
   Base64 binary payloads and zip-slip-safe extraction. No new diagnostic codes.
   See [v0.2.5](version/v0.2.5.md) §11.
 
-* **v0.2.5-PreRelease1** (current) — a VSCode / VSCodium extension
+* **v0.2.5-PreRelease1** — a VSCode / VSCodium extension
   (`editors/vscode/`): a zero-npm-dependency LSP client that launches
   `larkin lsp` and exposes diagnostics, snippet completion, hover,
   go-to-definition, document/workspace symbols, signature help and folding,
@@ -176,6 +178,14 @@ The following are **implemented** and must not be listed as limitations:
   and low-memory mode. No new diagnostic codes; see
   [v0.2.5](version/v0.2.5.md) §12 and
   [the extension README](../../editors/vscode/README.md).
+
+* **v0.2.5-PreRelease2** (current) — declarative contracts (`pre` / `post` /
+  `contract_assert`) with `ignore` / `observe` / `enforce` levels, prefix
+  `++i` / `--i`, `[X] stmt` conditional expansion, implicit block-scoped
+  `for i in iterable` bindings, the `_` ignore placeholder and `larkin repl`
+  (persistent bindings, multi-line input, `:help` / `:load` / `:history`).
+  Three bilingual codes `E3033`, `E3034`, `R0018` bring the catalogue to 155;
+  see [v0.2.5](version/v0.2.5.md) §14 and [cli.md](cli.md) §20.
 
 VirtualASM (`vas` 1.0.0 and 1.0.1) **adapt `vc784 >= 1.0.2`** under
 `VC784-ADAPT-001` r1p0. VirtualCPU-VC784 is an independent third-party package

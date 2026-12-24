@@ -169,16 +169,17 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("implemented in 0.2.5-PreRelease1", en)
 
     def test_check_messages_catalog_extended(self) -> None:
-        self.assertIn("(3001, 3032)",
-                      (_ROOT / "ci" / "check-messages.py").read_text(encoding="utf-8"))
+        text = (_ROOT / "ci" / "check-messages.py").read_text(encoding="utf-8")
+        self.assertIn("(3001, 3034)", text)   # PR1 E3030-E3032, PR2 E3033-E3034
+        self.assertIn("(1, 18)", text)        # PR2 R0018
 
 
 class SpecificationTests(unittest.TestCase):
     def test_clause_19_bilingual(self) -> None:
         for lang in ("en", "zh"):
             text = (_ROOT / "docs" / lang / "specification.md").read_text(encoding="utf-8")
-            self.assertIn("LK-SPEC-0.2.5-PR1", text)
-            self.assertIn("152", text)
+            self.assertIn("LK-SPEC-0.2.5-PR2", text)
+            self.assertIn("155", text)
         en = (_ROOT / "docs" / "en" / "specification.md").read_text(encoding="utf-8")
         self.assertIn("19 Pre-release language extensions", en)
 

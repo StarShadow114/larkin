@@ -1069,3 +1069,48 @@ native machine-code compilation (route A is unchanged).
 * **Tests**: `tests/unit/test_prerelease1.py` gains `FnSigDefaultsTests`
   (JSON round trip, helper, interface hash) and the integration suite gains
   cross-module defaults and non-constant default (`E3031`) cases.
+
+## Phase 21 — v0.2.5-PreRelease2: contracts and instant programming
+
+Version `0.2.5-PreRelease2` (`0.2.5rc2`, `LK-SPEC-0.2.5-PR2`). Theme
+「接口即契约 + 即时编程」: the teaser's second batch, chasing C++26's
+ergonomics while leaving route A, the Python-stdlib-only compiler and the
+deterministic incremental cache untouched.
+
+* **Contracts**: `pre` / `post` / `contract_assert` keywords; `FnDecl` gains
+  `pre`/`post` lists and `ContractAssert` becomes an AST node. The checker
+  validates `Bool` conditions and declares the implicit `result` binding for
+  post clauses; codegen injects `ASSERT` checks on entry, normal exit and
+  every `return`. New bytecode `OP_ASSERT` (label operand) with
+  `ignore`/`observe`/`enforce` levels in `larkin/contracts.py` (CLI flag
+  `--contract-level` and `LARKIN_CONTRACT_LEVEL`); the level is part of the
+  incremental cache key so switching levels rebuilds once. `R0018` reports
+  violations; `observe` records them in `VM.contract_violations`.
+* **Syntax sugar**: prefix `++`/`--` punctuation desugars to assignment
+  (`E3033` for a non-place operand, `E2005` for an immutable binding);
+  `[X] stmt` / `[X] { ... }` speculative expansion yields `IfExpr` — the
+  fifth documented `[ ]` meaning. `for i in ...` and `_` were already
+  available and are now specified as block-scoped implicit bindings and a
+  repeatable ignore placeholder; **no built-in global `i`**.
+* **`larkin repl`**: `larkin/repl.py` — persistent VM, incremental function
+  and global registration, echo of trailing expressions, multi-line input,
+  error recovery and `:help`/`:quit`/`:reset`/`:history`/`:dump`/`:load`/
+  `:contract` commands. Also fixes a lexer crash when a lone `0` ended the
+  input (`0x`/`0b` prefix lookahead with an empty string).
+* **Editors and diagnostics**: three new contract spellings in Vim syntax,
+  Tree-sitter queries, TextMate grammar and LSP completion/hover; only
+  `contract_assert` is reserved — `pre`/`post` are context keywords so
+  `std::network::post` keeps compiling; bilingual
+  `E3033`/`E3034`/`R0018` bring the catalogue 152 → 155;
+  `docs/{en,zh}/error-codes.md` §14 and `ARCHITECTURE.md` §9 updated.
+* **Docs and tests**: specification clause 20 and Annex C PR2 row (generated),
+  `version/v0.2.5.md` §14, `language-reference.md` §28, `cli.md` §20 plus
+  option/env tables, FAQ rows and README. New
+  `tests/unit/test_prerelease2.py` (22 tests) and
+  `tests/integration/test_prerelease2.py` (11 tests); two legacy assertions
+  (catalog range, opcode count) refreshed. `check-docs.py` remains at 60
+  symmetric files.
+
+Deliberate non-goals: static reflection, `std::simd`, sender/receiver,
+profiles, `dyn Trait`, C-style three-clause `for`, `unsafe`, `goto`/`union`
+and native/LLVM code generation.

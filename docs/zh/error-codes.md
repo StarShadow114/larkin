@@ -2291,7 +2291,7 @@ lmm install --venv /tmp/larkin-venv     # 可写的环境目录
 
 VirtualASM——`vas` 扩展包与 FakeOS 演示所使用的嵌入式虚拟汇编——拥有自己的错误码：
 `VASM101`–`VASM105`（汇编）与 `VASM201`–`VASM212`（运行时），消息都以 `line N: ` 开头。
-它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 152 个 `E`/`W`/`R`
+它们是 VirtualASM 子系统的**库**错误码，不是编译器诊断，因此不属于上面 155 个 `E`/`W`/`R`
 码的目录，也不会由解析器、检查器或字节码虚拟机抛出。在 Larkin 中它们表现为可捕获的
 `CustomError(E, "VASMxxx", "line N: ...")`；在 Python 中为 `larkin.vas.VasError`。完整参考见
 [vas/errors.md](vas/errors.md)。
@@ -2344,3 +2344,52 @@ let p = &mut COUNTER
 ```
 
 已有的借用冲突码 `E4001`–`E4006` 同样作用于该指针。
+
+## 14. 预发布 2 诊断（E3033–E3034、R0018）
+
+0.2.5-PreRelease2 的即时编程批次新增两个编译期码与一个运行时码，目录从 152 个增至 155 个。
+
+### E3033 — 前缀 `++` / `--` 需要可赋值的目标
+
+触发：把 `++` 或 `--` 用在不是位表达式的对象上。
+
+```larkin
+fn main() -> Void { ++1 }   // E3033
+```
+
+这两个运算符分别展开为 `i = i + 1`、`i = i - 1`，因此操作数必须是局部绑定、索引或
+字段。语言有意不提供后缀 `i++`；对不可变绑定赋值报 `E2005`。
+
+修复：声明可变绑定再使用：
+
+```larkin
+mut i = 0
+++i
+```
+
+### E3034 — 契约子句内只能是条件表达式
+
+触发：`pre { ... }` 或 `post { ... }` 中出现了声明或其它非表达式语句。
+
+```larkin
+fn f(x: Int) -> Int pre { let y = 1 } { x }   // E3034
+```
+
+修复：把计算放进函数体，子句里每行只留一个布尔条件：
+
+```larkin
+fn f(x: Int) -> Int pre { x > 0 } post { result > 0 } { x }
+```
+
+### R0018 — 契约被违反
+
+触发：在契约强制生效时，`pre`、`post` 或 `contract_assert` 的条件求值为假。运行时
+标签会指出具体子句（`contract_assert`、`pre:f` 或 `post:f`）。
+
+```larkin
+fn main() -> Void { contract_assert 1 > 2 }   // R0018
+```
+
+修复：让条件成立，或用 `--contract-level ignore|observe|enforce` 选择其它级别。
+`observe` 模式只记录违规而不中断执行；`ignore` 模式不生成断言代码。该级别也参与
+增量缓存键。

@@ -1,0 +1,14 @@
+error[R0018]: 契约被违反（contract_assert）：contract_assert
+  --> <file>:3:37
+  |
+3 | fn main() -> Void { contract_assert 1 > 2 }
+  |                                     ^
+  |
+  = explanation:
+    在契约强制生效时，`pre`、`post` 或 `contract_assert` 的条件求值为假。
+    `observe` 模式下只记录违规而不中断执行；`ignore` 模式不生成断言代码。
+  = help:
+    修正调用方或函数实现使条件成立，或用 `--contract-level` 选择其它契约级别。
+
+stack trace:
+  0  main::main at <file>:3:37

@@ -37,6 +37,7 @@
   "and" "or" "not" "do" "until" "guard" "defer" "is"
   "team" "together" "share" "move" "async" "await"
   "const" "static" "switch" "case" "default" "where"
+  "pre" "post" "contract_assert"
 ] @keyword
 
 ; ---------------------------------------------------------------------------
@@ -119,3 +120,7 @@
 (where_clause "where" @keyword)
 (type_bound (type_identifier) @type)
 (typed_empty_array (type_identifier) @type)
+; 0.2.5-PreRelease2 contracts (inert until a matching grammar is installed).
+(contract_assert_expression "contract_assert" @keyword)
+(pre_clause "pre" @keyword)
+(post_clause "post" @keyword)
