@@ -150,10 +150,26 @@ jobs:
           ./cpp/build/larkin-cpp emit-elf-targets
       - name: C++ line against the frozen Python 0.2.5 oracle
         run: |
-          python ci/cpp-oracle.py --elf-target ${{ matrix.host-target }}
+          set +e
+          python ci/cpp-oracle.py --elf-target ${{ matrix.host-target }} \
+            > /tmp/oracle.log 2>&1
+          rc=$?
+          cat /tmp/oracle.log
+          if [ "$rc" -ne 0 ]; then
+            tail -40 /tmp/oracle.log | sed 's/^/::error::oracle: /'
+          fi
+          exit "$rc"
       - name: ELF headers + machine code for all four targets
         run: |
-          python ci/cpp-elf-targets.py ${{ steps.qemu.outputs.flags }}
+          set +e
+          python ci/cpp-elf-targets.py ${{ steps.qemu.outputs.flags }} \
+            > /tmp/elf-targets.log 2>&1
+          rc=$?
+          cat /tmp/elf-targets.log
+          if [ "$rc" -ne 0 ]; then
+            tail -40 /tmp/elf-targets.log | sed 's/^/::error::elf: /'
+          fi
+          exit "$rc"
       - name: Emit and inspect the four hello ELFs
         run: |
           for t in amd64 arm64 arm32 amd32; do
