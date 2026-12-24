@@ -178,12 +178,12 @@ class Arm64Backend : public Backend {
   }
   void swap() override {
     pop_x0();                         // x0 = top (a)
-    e_.u32(0xF84083E1);              // ldr x1, [sp], #8  -> x1 = b
+    e_.u32(0xF84087E1);              // ldr x1, [sp], #8  -> x1 = b
     push_x0();                        // push a
-    e_.u32(0xF81F83E1);              // str x1, [sp, #-8]! -> push b
+    e_.u32(0xF81F8FE1);              // str x1, [sp, #-8]! -> push b
   }
   void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
-    e_.u32(0xF84083E1);              // ldr x1, [sp], #8  (buf)
+    e_.u32(0xF84087E1);              // ldr x1, [sp], #8  (buf)
     mov_imm(0, fd);                  // x0 = fd
     mov_imm(2, len);                 // x2 = len
     mov_imm(8, 64);                  // x8 = SYS_write
@@ -199,8 +199,8 @@ class Arm64Backend : public Backend {
 
  private:
   void svc() { e_.u32(0xD4000001); }
-  void push_x0() { e_.u32(0xF81F83E0); }        // str x0, [sp, #-8]!
-  void pop_x0() { e_.u32(0xF84083E0); }         // ldr x0, [sp], #8
+  void push_x0() { e_.u32(0xF81F8FE0); }        // str x0, [sp, #-8]!
+  void pop_x0() { e_.u32(0xF84087E0); }         // ldr x0, [sp], #8
   // movz/movk sequence loading an arbitrary 64-bit immediate into xN.
   void mov_imm(int rd, uint64_t v) {
     bool first = true;
@@ -215,8 +215,8 @@ class Arm64Backend : public Backend {
     if (first) e_.u32(0xD2800000u | static_cast<uint32_t>(rd));
   }
   void binary(uint32_t insn) {
-    e_.u32(0xF84083E1);              // ldr x1, [sp], #8
-    e_.u32(0xF84083E0);              // ldr x0, [sp], #8
+    e_.u32(0xF84087E1);              // ldr x1, [sp], #8
+    e_.u32(0xF84087E0);              // ldr x0, [sp], #8
     e_.u32(insn);                    // add/sub x0, x0, x1
     push_x0();
   }
