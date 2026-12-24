@@ -1300,3 +1300,43 @@ launcher embedding the VM.
 
 Docs: bilingual `version/v0.3.1.md` §8, `cpp/README.md`, README Phases
 1–3 note, CMake and `ci/run-tests.sh` version strings.
+
+## Phase 26 — CI moves to GitHub Actions, real architectures
+
+`.github/workflows/ci.yml` becomes the authoritative CI; `ci/run-tests.sh`
+is now documented as a local offline mirror only. Previously `on.push`
+covered only `main`, so the `develop` pushes carrying the C++ line never
+triggered CI — fixed to `[main, develop]` plus `pull_request` and
+`workflow_dispatch`.
+
+**Jobs:** `toolchain` (`ubuntu-latest`, Python 3.10 + 3.12) runs byte-compile,
+message coverage, doc symmetry, the five unittest suites, VC784 bridge,
+30 examples and `fmt --check`; `editors` (Node 20) runs `node --check` ×3
+and the real `larkin lsp` smoke test (previously only in the local script);
+`cpp` is a two-entry matrix on `ubuntu-latest` and the **native AArch64
+runner `ubuntu-24.04-arm`**, building the compiler, running the oracle,
+the four-target ELF check, `readelf -h` on all four `hello` images and a
+native `hello` execution; `ci-passed` gates on all three.
+
+**QEMU replaces static guesses:** `apt-get install qemu-user-static` on both
+runners. The x86-64 job passes
+`--runner arm64=qemu-aarch64-static --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static`;
+the AArch64 job passes
+`--runner amd64=qemu-x86_64-static --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static`.
+`ci/cpp-elf-targets.py` gained repeatable `--runner TARGET=CMD`, detects the
+host via `platform.machine()`, and **fails loudly** if a configured runner
+cannot start or exits non-zero instead of silently downgrading to the
+instruction-word whitelist. `ci/cpp-oracle.py` gained `--elf-target` and
+`--elf-runner` so its Phase 3 run check targets the host ABI (`amd64` on
+x86-64, `arm64` on AArch64) and still compares against `larkin.vm.VM`.
+
+Local verification of the changed scripts (no QEMU in this sandbox):
+`cpp-oracle.py` 210/126/54/18 match, 0 mismatches; `cpp-elf-targets.py`
+18 emitted images per target, 18 amd64 executions matching the VM, 54
+static verifications, 0 failures; a deliberately broken `--runner` correctly
+produces failures rather than a fake pass. Whether QEMU can actually execute
+these freestanding static ELFs is now asserted by the Actions matrix on the
+next `develop` push.
+
+Docs: bilingual `version/v0.3.1.md` §9, `cpp/README.md`, `ci/run-tests.sh`
+header comment, `ci/cpp-elf-targets.py` docstring.

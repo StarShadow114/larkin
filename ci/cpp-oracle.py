@@ -137,7 +137,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cpp", default=str(REPO_ROOT / "cpp/build/larkin-cpp"))
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--elf-target", default="amd64",
+                    help="target for the Phase 3 emit-elf run check")
+    ap.add_argument("--elf-runner", default="",
+                    help="optional emulator command to execute the emitted ELF")
     args = ap.parse_args()
+    import shlex
+    elf_runner = shlex.split(args.elf_runner)
     cpp = Path(args.cpp)
     if not cpp.is_file():
         print(f"error: C++ compiler not found at {cpp}; run cpp/build.sh",
@@ -237,7 +243,8 @@ def main() -> int:
             unit_fail += 1
             failures.append((rel, "unit", first_diff(normalise(want_unit), normalise(got_unit))))
 
-        # Phase 3: compile to a real ELF64 executable and run it natively.
+        # Phase 3: compile to a real ELF executable and run it (natively or
+        # through an optional emulator) against the Python VM output.
         want_run, _ = python_run_output(path)
         if want_run is None:
             elf_skip += 1
@@ -246,7 +253,8 @@ def main() -> int:
         import tempfile
         with tempfile.TemporaryDirectory() as td:
             elf_path = os.path.join(td, path.stem + ".elf")
-            er = subprocess.run([str(cpp), "emit-elf", str(path), "-o", elf_path],
+            er = subprocess.run([str(cpp), "emit-elf", str(path), "-o", elf_path,
+                                 "--target", args.elf_target],
                                 capture_output=True, text=True)
             if er.returncode == 2:
                 elf_skip += 1
@@ -257,8 +265,9 @@ def main() -> int:
                 continue
             os.chmod(elf_path, 0o755)
             try:
-                rr = subprocess.run([elf_path], capture_output=True, timeout=10)
-            except subprocess.TimeoutExpired:
+                rr = subprocess.run(elf_runner + [elf_path],
+                                    capture_output=True, timeout=10)
+            except (subprocess.TimeoutExpired, OSError):
                 elf_fail += 1
                 failures.append((rel, "elf", "timeout"))
                 continue
@@ -278,8 +287,8 @@ def main() -> int:
           f"{ast_fail} mismatch")
     print(f"  dump-unit   : {unit_ok} match, {unit_skip} skipped, "
           f"{unit_fail} mismatch")
-    print(f"  emit-elf    : {elf_ok} native runs match, {elf_skip} skipped, "
-          f"{elf_fail} mismatch")
+    print(f"  emit-elf    : {elf_ok} runs match ({args.elf_target}), "
+          f"{elf_skip} skipped, {elf_fail} mismatch")
     detail = ast_ok + ast_skip + ast_fail
     print(f"  ast coverage: {detail} file(s) examined")
     for rel, what, why in failures[:25]:

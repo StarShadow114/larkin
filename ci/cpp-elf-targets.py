@@ -3,13 +3,15 @@
 
 For each of amd64 / arm64 / arm32 / amd32 the C++ compiler emits an ELF from
 the Phase 2 Function JSON. Every emitted image is verified by parsing its ELF
-header directly, and:
-  * amd64  — executed natively; stdout/stderr must match larkin.vm.VM.
-  * amd32  — executed natively when the host allows int 0x80; otherwise the
-             machine code is disassembled with objdump and checked statically
-             (sandboxes commonly block IA32 syscalls with SIGSYS).
-  * arm64  — static instruction-word check (no AArch64 CPU / emulator here).
-  * arm32  — static instruction-word check (no ARM CPU / emulator here).
+header directly. GitHub Actions runs this on both x86-64 and native AArch64
+runners, supplying the remaining targets via --runner TARGET=qemu-*-static;
+locally, without QEMU, targets fall back to static verification. Specifically:
+  * Every target whose ELF can be executed here (natively, or through a
+    --runner TARGET=CMD emulator such as qemu-arm / qemu-i386) has its
+    stdout/stderr compared with larkin.vm.VM.
+  * Targets with no runner fall back to static checks: an objdump
+    disassembly check for amd32, and an instruction-word whitelist for
+    arm64 / arm32 / amd64.
 
 An `unsupported` result (exit 2) is an honest skip, never a fabricated pass.
 """
@@ -19,6 +21,8 @@ import argparse
 import importlib.util
 import json
 import os
+import platform
+import shlex
 import struct
 import subprocess
 import sys
@@ -187,7 +191,23 @@ def amd32_disassembly_check(path: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cpp", default=str(REPO_ROOT / "cpp/build/larkin-cpp"))
+    ap.add_argument("--runner", action="append", default=[], metavar="TARGET=CMD",
+                    help="execute a target's ELF through CMD (e.g. arm32=qemu-arm)")
     args = ap.parse_args()
+    runners = {}
+    for spec in args.runner:
+        if "=" not in spec:
+            print(f"error: bad --runner {spec!r}; expected TARGET=CMD",
+                  file=sys.stderr)
+            return 2
+        name, cmd = spec.split("=", 1)
+        if name not in TARGETS:
+            print(f"error: unknown runner target {name!r}", file=sys.stderr)
+            return 2
+        runners[name] = shlex.split(cmd)
+    host = {"x86_64": "amd64", "aarch64": "arm64",
+            "armv7l": "arm32", "armv8l": "arm32", "i386": "amd32",
+            "i686": "amd32"}.get(platform.machine())
     cpp = Path(args.cpp)
     if not cpp.is_file():
         print("error: run cpp/build.sh first", file=sys.stderr)
@@ -227,25 +247,45 @@ def main() -> int:
                     continue
                 totals[target]["emit"] += 1
 
-                native = False
-                if target in ("amd64", "amd32") and want_run is not None:
+                ran = False
+                cmd = None
+                if target in runners:
+                    cmd = runners[target] + [out]
+                elif target == host or (target == "amd32" and host == "amd64"):
+                    cmd = [out]
+                if cmd and want_run is not None:
                     os.chmod(out, 0o755)
                     try:
-                        rr = subprocess.run([out], capture_output=True, timeout=10)
-                    except (subprocess.TimeoutExpired, OSError):
+                        rr = subprocess.run(cmd, capture_output=True, timeout=10)
+                    except (subprocess.TimeoutExpired, OSError) as exc:
                         rr = None
+                        run_error = str(exc)
+                    else:
+                        run_error = ""
+                    forced = target in runners
+                    if rr is None and forced:
+                        totals[target]["fail"] += 1
+                        failures.append((rel, target,
+                                         f"configured runner failed: {run_error}"))
+                        continue
+                    if rr is not None and rr.returncode != 0 and forced:
+                        totals[target]["fail"] += 1
+                        failures.append((rel, target,
+                                         f"runner exit {rr.returncode}: "
+                                         f"{rr.stderr.decode('utf-8', 'replace')[:200]!r}"))
+                        continue
                     if rr is not None and rr.returncode == 0:
                         got = (rr.stdout.decode("utf-8", "replace"),
                                rr.stderr.decode("utf-8", "replace"))
                         if got == want_run:
                             totals[target]["run"] += 1
-                            native = True
+                            ran = True
                         else:
                             totals[target]["fail"] += 1
                             failures.append((rel, target,
                                              f"output {got!r} != {want_run!r}"))
                             continue
-                if not native:
+                if not ran:
                     if target == "amd32":
                         bad = amd32_disassembly_check(out)
                     else:
@@ -261,9 +301,9 @@ def main() -> int:
     print(f"C++ ELF targets: {len(files)} corpus files × {len(TARGETS)} targets")
     for target in TARGETS:
         s = totals[target]
-        print(f"  {target:<6}: {s['emit']} emitted, {s['run']} native runs, "
-              f"{s['static']} static-verified, {s['skip']} skipped, "
-              f"{s['fail']} failed")
+        print(f"  {target:<6}: {s['emit']} emitted, {s['run']} executed & "
+              f"matched VM, {s['static']} static-verified, "
+              f"{s['skip']} skipped, {s['fail']} failed")
     for rel, target, reason in failures[:20]:
         print(f"  FAIL {target} {rel}: {reason}")
     if any(s["fail"] for s in totals.values()):

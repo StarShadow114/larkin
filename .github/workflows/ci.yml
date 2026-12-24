@@ -1,14 +1,28 @@
 name: CI
 
+# Authoritative CI for the Larkin toolchain. Every check that used to be
+# reachable through ci/run-tests.sh runs here as its own step; that script is
+# kept only as a local convenience mirror of this workflow.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  # ---------------------------------------------------------------- Python
+  toolchain:
+    name: Python toolchain (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.12"]
     steps:
@@ -33,14 +47,105 @@ jobs:
         run: python -m unittest discover -s tests/incremental -t . -v
       - name: Multi-process lock tests
         run: python -m unittest discover -s tests/concurrency -t . -v
-      - name: Example conformance suite
-        run: python tests/run_examples.py
       - name: VC784 bridge interop (vc784 >= 1.0.2)
         run: python ci/bridge-interop.py
-      - name: C++ compiler line against the Python oracle
-        run: |
-          ./cpp/build.sh
-          python ci/cpp-oracle.py
-          python ci/cpp-elf-targets.py
+      - name: Example conformance suite (30 projects)
+        run: python tests/run_examples.py
       - name: Formatting is clean
         run: ./bin/larkin fmt --check examples benchmarks
+
+  # -------------------------------------------------------------- Editors
+  editors:
+    name: VSCode extension (node --check + LSP smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax-check the extension sources
+        run: |
+          node --check editors/vscode/src/extension.js
+          node --check editors/vscode/src/lsp-client.js
+          node --check editors/vscode/scripts/smoke.js
+      - name: LSP smoke test against the real larkin lsp
+        run: node editors/vscode/scripts/smoke.js
+
+  # ------------------------------------------- C++ line, real architectures
+  # ubuntu-latest is x86_64; ubuntu-24.04-arm is a native AArch64 runner.
+  # The remaining ABIs are executed through QEMU user-mode emulators so that
+  # arm64/arm32/amd32 ELFs are really run, not just statically inspected.
+  cpp:
+    name: C++ line + ELF targets (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: amd64-runner
+            runs-on: ubuntu-latest
+            host-target: amd64
+            runners: >-
+              --runner arm64=qemu-aarch64-static
+              --runner arm32=qemu-arm-static
+              --runner amd32=qemu-i386-static
+          - name: arm64-runner
+            runs-on: ubuntu-24.04-arm
+            host-target: arm64
+            runners: >-
+              --runner amd64=qemu-x86_64-static
+              --runner arm32=qemu-arm-static
+              --runner amd32=qemu-i386-static
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install QEMU user-mode emulators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+          for q in qemu-aarch64-static qemu-arm-static qemu-i386-static qemu-x86_64-static; do
+            command -v "$q" || true
+          done
+      - name: Build the C++ compiler line
+        run: ./cpp/build.sh
+      - name: Report host architecture and compiler version
+        run: |
+          uname -m
+          ./cpp/build/larkin-cpp --version
+          ./cpp/build/larkin-cpp emit-elf-targets
+      - name: C++ line against the frozen Python 0.2.5 oracle
+        run: |
+          python ci/cpp-oracle.py --elf-target ${{ matrix.host-target }}
+      - name: ELF headers + machine code for all four targets
+        run: |
+          python ci/cpp-elf-targets.py ${{ matrix.runners }}
+      - name: Emit and inspect the four hello ELFs
+        run: |
+          for t in amd64 arm64 arm32 amd32; do
+            ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk \
+              --target "$t" -o "/tmp/hello_$t.elf"
+            readelf -h "/tmp/hello_$t.elf"
+          done
+      - name: Run hello natively on this runner's architecture
+        run: |
+          chmod +x "/tmp/hello_${{ matrix.host-target }}.elf"
+          "/tmp/hello_${{ matrix.host-target }}.elf"
+
+  # ------------------------------------------------------------- Final gate
+  ci-passed:
+    name: All checks passed
+    runs-on: ubuntu-latest
+    needs: [toolchain, editors, cpp]
+    if: always()
+    steps:
+      - name: Verify every required job succeeded
+        run: |
+          test "${{ needs.toolchain.result }}" = "success"
+          test "${{ needs.editors.result }}" = "success"
+          test "${{ needs.cpp.result }}" = "success"
+          echo "All checks passed."

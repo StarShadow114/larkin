@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# One-command CI entry point for the Larkin toolchain.
+# Local convenience mirror of the authoritative CI in
+# .github/workflows/ci.yml. GitHub Actions runs every check below as its own
+# step, on Python 3.10/3.12 and on both x86-64 and native AArch64 runners;
+# there the arm64/arm32/amd32 ELFs are really executed through QEMU. Run this
+# script only for a quick offline sanity check before pushing.
 #
 # Runs: byte-compilation check, diagnostic message coverage, all unit tests,
 # end-to-end integration tests, bilingual diagnostic snapshot tests,

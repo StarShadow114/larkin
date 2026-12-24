@@ -85,3 +85,26 @@ native arm64/arm32 execution, VM, LSP, lmm and
 the bare-metal target. Bilingual diagnostic rendering (155 codes) is likewise
 a later snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md` and
 `docs/zh/version/v0.3.1.md`.
+
+## CI
+
+The authoritative CI is `.github/workflows/ci.yml` (this script's
+`ci/run-tests.sh` is a local offline mirror). The `cpp` job runs on both
+`ubuntu-latest` (x86-64) and the native AArch64 runner `ubuntu-24.04-arm`.
+Both install `qemu-user-static` so that **all four ELF targets are really
+executed** and compared with `larkin.vm.VM`, not just inspected:
+
+```sh
+# on the x86-64 runner
+python ci/cpp-elf-targets.py --runner arm64=qemu-aarch64-static \
+    --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static
+# on the AArch64 runner
+python ci/cpp-elf-targets.py --runner amd64=qemu-x86_64-static \
+    --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static
+```
+
+`ci/cpp-oracle.py --elf-target <host-abi>` keeps its Phase 3 run check
+aligned with the runner. A configured runner that fails to start or exits
+non-zero is a hard failure, never a silent downgrade to the static
+instruction-word check. That static fallback exists only for local runs
+without QEMU.
