@@ -104,12 +104,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Ensure a C++ compiler is available
+        run: |
+          if ! command -v g++ >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends g++
+          fi
+          g++ --version | head -1
       - name: Install QEMU user-mode emulators
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-user-static
+          missing=0
           for q in qemu-aarch64-static qemu-arm-static qemu-i386-static qemu-x86_64-static; do
-            command -v "$q" || true
+            command -v "$q" >/dev/null 2>&1 || missing=1
+          done
+          if [ "$missing" -ne 0 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends qemu-user-static
+          fi
+          for q in qemu-aarch64-static qemu-arm-static qemu-i386-static qemu-x86_64-static; do
+            command -v "$q"
           done
       - name: Build the C++ compiler line
         run: ./cpp/build.sh
