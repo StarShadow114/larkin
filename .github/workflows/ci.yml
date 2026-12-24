@@ -37,5 +37,9 @@ jobs:
         run: python tests/run_examples.py
       - name: VC784 bridge interop (vc784 >= 1.0.2)
         run: python ci/bridge-interop.py
+      - name: C++ compiler line against the Python oracle
+        run: |
+          ./cpp/build.sh
+          python ci/cpp-oracle.py
       - name: Formatting is clean
         run: ./bin/larkin fmt --check examples benchmarks

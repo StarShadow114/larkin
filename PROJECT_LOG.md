@@ -1153,3 +1153,46 @@ Docs: `version/v0.2.5.md` §15 (bilingual), README route table and new
 "Post-0.2.5" section, FAQ §2 notes and limitation rows, specification
 preamble and Annex C. The 0.2.5 release itself is still fully Python,
 fully bytecode, and fully route A.
+
+## Phase 23 — 0.3.1-Snapshot1: the first C++ compiler line
+
+Phase 1 of the declared route change. `cpp/` is a restricted C++17 subset
+(no RTTI, no exceptions, no third-party libraries), built by `cpp/build.sh`
+or `cpp/CMakeLists.txt`; `ci/cpp-oracle.py` checks it against the frozen
+Python 0.2.5 toolchain.
+
+**Module mapping (1:1):** `span.py`/`tokens.py`/`diag.py` →
+`include/larkin/core.hpp` + `src/core.cpp`; `lexer.py` → `src/lexer.cpp`;
+`parser.py` → `src/parser.cpp`; `ast.py`/`astdump.py` → `src/astdump.cpp`;
+`cli.py` → `src/main.cpp` (three subcommands only). All 90 Python AST
+dataclasses are represented by one `Node` with the class name in `kind` and
+fields in canonical declaration order, so `dump-ast` emits identical JSON.
+
+**Lexer:** faithful on Unicode code-point offsets; decimal/hex/binary ints
+with `_`, arbitrary-precision `LONG` via decimal-string arithmetic, floats
+with exponents, the `pair.0.1` member-dot exception, normal/raw/multiline
+strings, `\u{...}` escapes, nested block comments, `///` doc comments,
+`NEWLINE` suppression inside `(`/`[`, shebang blanking, maximal-munch
+punctuation, and `E0001`–`E0009` collected instead of aborting.
+
+**Parser subset:** literals, variables, paths, calls, field access,
+index/slice, full binary precedence, `**` power, `as`/`as?`, `is`/`is not`/
+`not is`, ranges, unwrap, prefix `++`/`--`, `&mut`, `move`/`async`/`await`,
+`share`, `super`, tuples, array literals, blocks, `if`/`else`, `while`,
+`for ... in`, `[cond] stmt`, `return`/`break`/`continue`, functions and
+defaults, `const`/`static`/`let`/`mut` globals, `struct`, `type`/`newtype`,
+and all five import forms (including `from` flavour and `import { } from`).
+
+**Honesty rule:** constructs for later snapshots set `ParseResult::unsupported`
+and `dump-ast` exits 2; the oracle counts them as SKIP, never as success.
+Macros/directives, struct literals, turbofish, `match`, `loop`, `do`/`until`,
+`try`/`except`, `with`, `believe`, `switch`, lambdas, `guard`, `defer`,
+`together`, contracts, `where`, trait bounds, destructuring,
+`enum`/`trait`/`impl`/`class`/`team`, checker, codegen, VM, LSP, lmm and the
+bilingual diagnostic renderer are all explicitly out of scope here.
+
+**Result:** 214-file corpus — 210 token streams match, 126 AST dumps match,
+88 skipped, 0 mismatches. Wired into `ci/run-tests.sh` and
+`.github/workflows/ci.yml`. Docs: bilingual `version/v0.3.1.md`,
+`cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
+now has 31 pages per language (62 symmetric files).

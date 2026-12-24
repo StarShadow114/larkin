@@ -51,6 +51,15 @@ else
 fi
 echo
 
+echo "== C++ compiler line (0.3.1-Snapshot1) against the Python oracle =="
+if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
+  ./cpp/build.sh
+  "$PYTHON" ci/cpp-oracle.py
+else
+  echo "no C++ compiler available; C++ oracle checks skipped"
+fi
+echo
+
 echo "== formatter check =="
 ./bin/larkin fmt --check examples benchmarks
 echo
