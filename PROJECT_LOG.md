@@ -1196,3 +1196,42 @@ bilingual diagnostic renderer are all explicitly out of scope here.
 `.github/workflows/ci.yml`. Docs: bilingual `version/v0.3.1.md`,
 `cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
 now has 31 pages per language (62 symmetric files).
+
+## Phase 24 — 0.3.1-Snapshot1-Phase2: checker subset + bytecode backend
+
+Phase 2 of the route-change plan, keeping the same frozen Python 0.2.5
+oracle and the same restricted C++17 discipline. Version string:
+`larkin-cpp 0.3.1-Snapshot1-Phase2`.
+
+**New modules:** `cpp/include/larkin/checker.hpp` + `cpp/src/checker.cpp`
+reproduce the checker→codegen annotation contract (§3 of
+`docs/ARCHITECTURE.md`) for the ported AST subset: `binding_kind`,
+`fn_name`, `global_name`, `call_kind`, `target_name`, inferred primitive
+types and `cast_kind`. A module-scope symbol table covers functions and
+globals (including `__lazy_` / `__init_` thunk names); a scope stack covers
+locals. `cpp/include/larkin/codegen.hpp` + `cpp/src/codegen.cpp` emit the
+exact `larkin.bytecode.Function` JSON shape: opcode numbers, operand order,
+constant deduplication, line tables, jump patching, short-circuit
+`and`/`or`, long-integer opcodes, cast codes, local slots, lazy thunks and
+the Void epilogue. Arbitrary-precision `LONG` constants are decimal strings,
+matching `bytecode._normalise_const`.
+
+**New subcommands:** `check FILE` (annotation counts + `unsupported`
+marker) and `dump-unit FILE` (`{"functions": [...]}`). `ci/cpp-oracle.py`
+gains `python_unit()`, which runs the real
+`larkin.checker.check_module` + `larkin.codegen.compile_module` and compares
+the Function JSON with `dump-unit`; exit code 2 means an honest skip, never a
+fabricated success.
+
+**Coverage:** literals, names, calls, arrays, tuples, index, slice, unary
+and binary operators, ranges, unwrap, primitive-pair casts, assignment,
+blocks, `if`/`else`, `while`, `for ... in`, `return`, `break`, `continue`.
+Qualified calls, `Path`, field access, struct literals, type tests, safe
+casts, methods, exceptions, pattern matching, generics, contracts and the
+bilingual diagnostic renderer remain explicitly out of scope.
+
+**Result:** 214-file corpus — 210 token streams match, 126 AST dumps match,
+**54 bytecode units match, 72 skipped, 0 mismatches**; `C++ oracle passed`.
+Build is warning-clean; `tools/check-docs.py` passes (62 symmetric files).
+Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2
+note, CMake and `ci/run-tests.sh` version strings.

@@ -1,0 +1,54 @@
+// 1:1 C++ port (Phase 2 subset) of larkin/checker.py.
+// Produces the semantic annotations that larkin/codegen.py consumes.
+#ifndef LARKIN_CHECKER_HPP
+#define LARKIN_CHECKER_HPP
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "larkin/core.hpp"
+
+namespace larkin {
+
+struct Annotation {
+  std::string binding_kind;  // local | global | fn | builtin
+  std::string fn_name;       // qualified callable name (short for builtins)
+  std::string global_name;   // qualified global name
+  std::string call_kind;     // fn | builtin | value
+  std::string target_name;   // call target / mono key
+  std::string type_name;     // inferred primitive type name
+  std::string cast_kind;     // int_float, float_int, ...
+};
+
+using AnnotationMap = std::map<const Node*, Annotation>;
+
+struct GlobalMeta {
+  std::string name;
+  bool lazy = false;
+  std::string thunk;
+};
+
+struct CheckResult {
+  AnnotationMap annotations;
+  std::map<std::string, GlobalMeta> globals;
+  std::vector<std::string> diagnostics;  // codes only in this subset
+  std::string unsupported;
+};
+
+CheckResult check_module(const NodePtr& module, const std::string& module_path);
+
+// Field access helpers shared by checker and codegen.
+const NodeValue* node_field(const NodePtr& node, const std::string& key);
+std::string node_str(const NodePtr& node, const std::string& key);
+bool node_bool(const NodePtr& node, const std::string& key, bool fallback = false);
+std::vector<NodePtr> node_list(const NodePtr& node, const std::string& key);
+std::vector<std::string> node_str_list(const NodePtr& node,
+                                      const std::string& key);
+const Annotation* annotation(const AnnotationMap& map, const NodePtr& node);
+
+bool is_builtin_name(const std::string& name);
+int cast_code(const std::string& kind);
+
+}  // namespace larkin
+#endif  // LARKIN_CHECKER_HPP

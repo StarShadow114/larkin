@@ -1,15 +1,17 @@
-// larkin-cpp — 0.3.1-Snapshot1 command line entry point.
-// Subcommands implemented in this snapshot: --version, dump-tokens, dump-ast.
+// larkin-cpp — 0.3.1-Snapshot1-Phase2 command line entry point.
+// Subcommands: --version, dump-tokens, dump-ast, check, dump-unit.
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "larkin/checker.hpp"
+#include "larkin/codegen.hpp"
 #include "larkin/core.hpp"
 #include "larkin/lexer.hpp"
 #include "larkin/parser.hpp"
 
 #ifndef LARKIN_CPP_VERSION
-#define LARKIN_CPP_VERSION "0.3.1-Snapshot1"
+#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase2"
 #endif
 
 namespace {
@@ -22,6 +24,56 @@ std::string pad(const std::string& s, int width) {
   std::string out = s;
   while (static_cast<int>(out.size()) < width) out += ' ';
   return out;
+}
+
+std::string stem(const std::string& path) {
+  size_t slash = path.find_last_of('/');
+  std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+  size_t dot = base.find_last_of('.');
+  return dot == std::string::npos ? base : base.substr(0, dot);
+}
+
+struct Frontend {
+  bool ok = false;
+  std::vector<Token> tokens;
+  larkin::ParseResult parse;
+  std::string path;
+  std::string module_path;
+};
+
+Frontend load(const std::string& path) {
+  Frontend f;
+  f.path = path;
+  f.module_path = stem(path);
+  bool read_ok = false;
+  std::string source = larkin::read_file(path, read_ok);
+  if (!read_ok) {
+    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+    return f;
+  }
+  DiagnosticBag bag;
+  f.tokens = larkin::tokenize(source, path, bag);
+  if (bag.has_errors()) {
+    Json j = Json::object();
+    j.add("error", Json::string("lexical diagnostics"));
+    std::printf("%s\n", j.dump(2).c_str());
+    return f;
+  }
+  f.parse = larkin::parse_source(f.tokens, path, f.module_path);
+  if (!f.parse.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(f.parse.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return f;
+  }
+  if (!f.parse.diagnostics.empty()) {
+    Json j = Json::object();
+    j.add("error", Json::string("parse diagnostics"));
+    std::printf("%s\n", j.dump(2).c_str());
+    return f;
+  }
+  f.ok = true;
+  return f;
 }
 
 int cmd_dump_tokens(const std::string& path, bool as_json) {
@@ -58,50 +110,54 @@ int cmd_dump_tokens(const std::string& path, bool as_json) {
 }
 
 int cmd_dump_ast(const std::string& path) {
-  bool ok = false;
-  std::string source = larkin::read_file(path, ok);
-  if (!ok) {
-    std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
-    return 1;
-  }
-  DiagnosticBag bag;
-  std::vector<Token> tokens = larkin::tokenize(source, path, bag);
-  if (bag.has_errors()) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  std::printf("%s\n", larkin::dump_ast_json(f.parse.module).c_str());
+  return 0;
+}
+
+int cmd_check(const std::string& path) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  Json j = Json::object();
+  j.add("module", Json::string(f.module_path));
+  j.add("checked", Json::boolean(c.unsupported.empty()));
+  j.add("annotations", Json::integer(static_cast<int64_t>(c.annotations.size())));
+  j.add("globals", Json::integer(static_cast<int64_t>(c.globals.size())));
+  if (!c.unsupported.empty())
+    j.add("unsupported", Json::string(c.unsupported));
+  std::printf("%s\n", j.dump(2).c_str());
+  return c.unsupported.empty() ? 0 : 2;
+}
+
+int cmd_dump_unit(const std::string& path) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
+  if (!u.unsupported.empty()) {
     Json j = Json::object();
-    j.add("error", Json::string("lexical diagnostics"));
+    j.add("unsupported", Json::string(u.unsupported));
     std::printf("%s\n", j.dump(2).c_str());
-    return 1;
+    return 2;
   }
-  std::string module_path;
-  {
-    size_t slash = path.find_last_of('/');
-    std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
-    size_t dot = base.find_last_of('.');
-    module_path = dot == std::string::npos ? base : base.substr(0, dot);
-  }
-  larkin::ParseResult result = larkin::parse_source(tokens, path, module_path);
-  if (!result.unsupported.empty()) {
-    Json j = Json::object();
-    j.add("unsupported", Json::string(result.unsupported));
-    std::printf("%s\n", j.dump(2).c_str());
-    return 2;  // oracle: skip AST comparison, still a valid build
-  }
-  if (!result.diagnostics.empty()) {
-    Json j = Json::object();
-    j.add("error", Json::string("parse diagnostics"));
-    std::printf("%s\n", j.dump(2).c_str());
-    return 1;
-  }
-  std::printf("%s\n", larkin::dump_ast_json(result.module).c_str());
+  Json arr = Json::array();
+  for (auto& fn : u.functions) arr.push(std::move(fn));
+  Json j = Json::object();
+  j.add("functions", std::move(arr));
+  std::printf("%s\n", j.dump(2).c_str());
   return 0;
 }
 
 void usage() {
   std::fprintf(stderr,
-      "larkin-cpp %s — C++ compiler line (Snapshot 1)\n"
+      "larkin-cpp %s — C++ compiler line (Phase 2)\n"
       "usage: larkin-cpp --version\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
-      "       larkin-cpp dump-ast FILE\n",
+      "       larkin-cpp dump-ast FILE\n"
+      "       larkin-cpp check FILE\n"
+      "       larkin-cpp dump-unit FILE\n",
       LARKIN_CPP_VERSION);
 }
 
@@ -124,9 +180,11 @@ int main(int argc, char** argv) {
     if (path.empty()) { usage(); return 2; }
     return cmd_dump_tokens(path, as_json);
   }
-  if (args[0] == "dump-ast") {
+  if (args[0] == "dump-ast" || args[0] == "check" || args[0] == "dump-unit") {
     if (args.size() < 2) { usage(); return 2; }
-    return cmd_dump_ast(args[1]);
+    if (args[0] == "dump-ast") return cmd_dump_ast(args[1]);
+    if (args[0] == "check") return cmd_check(args[1]);
+    return cmd_dump_unit(args[1]);
   }
   usage();
   return 2;

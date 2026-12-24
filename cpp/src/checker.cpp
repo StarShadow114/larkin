@@ -1,0 +1,411 @@
+// C++ semantic-annotation subset — Phase 2 of the 0.3.1 line.
+// Mirrors the checker→codegen annotation contract documented in
+// docs/ARCHITECTURE.md §3 (binding_kind, call_kind, type, cast_kind).
+#include "larkin/checker.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace larkin {
+
+const NodeValue* node_field(const NodePtr& node, const std::string& key) {
+  if (!node) return nullptr;
+  for (const auto& f : node->fields)
+    if (f.first == key) return &f.second;
+  for (const auto& e : node->extras)
+    if (e.first == key) return &e.second;
+  return nullptr;
+}
+
+std::string node_str(const NodePtr& node, const std::string& key) {
+  const NodeValue* v = node_field(node, key);
+  return (v && v->kind == NodeValue::Kind::Str) ? v->s : std::string();
+}
+
+bool node_bool(const NodePtr& node, const std::string& key, bool fallback) {
+  const NodeValue* v = node_field(node, key);
+  return (v && v->kind == NodeValue::Kind::Bool) ? v->b : fallback;
+}
+
+std::vector<NodePtr> node_list(const NodePtr& node, const std::string& key) {
+  std::vector<NodePtr> out;
+  const NodeValue* v = node_field(node, key);
+  if (!v || v->kind != NodeValue::Kind::List) return out;
+  for (const auto& item : v->list)
+    if (item.kind == NodeValue::Kind::Node && item.node) out.push_back(item.node);
+  return out;
+}
+
+std::vector<std::string> node_str_list(const NodePtr& node,
+                                      const std::string& key) {
+  std::vector<std::string> out;
+  const NodeValue* v = node_field(node, key);
+  if (!v || v->kind != NodeValue::Kind::List) return out;
+  for (const auto& item : v->list)
+    if (item.kind == NodeValue::Kind::Str) out.push_back(item.s);
+  return out;
+}
+
+const Annotation* annotation(const AnnotationMap& map, const NodePtr& node) {
+  auto it = map.find(node.get());
+  return it == map.end() ? nullptr : &it->second;
+}
+
+namespace {
+const std::set<std::string>& builtins() {
+  static const std::set<std::string> names = {
+      "CustomError", "__with_enter", "__with_exit", "_argv", "_ast_diagnostics",
+      "_ast_dump", "_ast_format", "_ast_symbols", "_ast_tokens", "_ast_validate",
+      "_async_all", "_async_await", "_async_await_timeout", "_async_cancel",
+      "_async_count", "_async_pending", "_async_poll", "_async_race",
+      "_async_run", "_async_sleep", "_async_spawn", "_async_state",
+      "_async_stats", "_atomic_add", "_atomic_load", "_atomic_new",
+      "_atomic_store", "_base64_decode", "_base64_encode", "_channel_close",
+      "_channel_new", "_channel_recv", "_channel_send", "_channel_size",
+      "_channel_try_recv", "_chdir", "_cwd", "_env", "_exit", "_fs_close",
+      "_fs_exists", "_fs_listdir", "_fs_mkdir", "_fs_open", "_fs_read",
+      "_fs_readline", "_fs_remove", "_fs_write", "_hash_crc32", "_hash_md5",
+      "_hash_sha1", "_hash_sha256", "_http", "_http_bytes", "_http_timeout",
+      "_isyu_capture", "_isyu_capture_code", "_isyu_run", "_isyu_run_code",
+      "_json_array_get", "_json_array_len", "_json_get", "_json_parse",
+      "_json_stringify", "_mutex_lock", "_mutex_new", "_mutex_try_lock",
+      "_mutex_unlock", "_net_accept", "_net_available", "_net_close",
+      "_net_connect", "_net_listen", "_net_local", "_net_peer", "_net_port",
+      "_net_recv", "_net_recv_b64", "_net_resolve", "_net_send",
+      "_net_send_b64", "_net_settimeout", "_net_try_accept", "_net_udp_listen",
+      "_net_udp_recv", "_net_udp_recv_b64", "_net_udp_send",
+      "_net_udp_send_b64", "_path_abspath", "_path_basename", "_path_dirname",
+      "_path_exists", "_path_extname", "_path_join", "_path_normpath",
+      "_py_call", "_py_call_value", "_py_eval", "_py_exec", "_py_getattr",
+      "_py_import", "_py_is_none", "_py_setattr", "_py_to_bool",
+      "_py_to_float", "_py_to_int", "_py_to_str", "_py_type", "_random_choice",
+      "_random_float", "_random_int", "_random_seed", "_random_shuffle",
+      "_sched_block", "_sched_close", "_sched_create", "_sched_current",
+      "_sched_finish", "_sched_grant", "_sched_priority", "_sched_quantum",
+      "_sched_run", "_sched_set_priority", "_sched_spawn", "_sched_state",
+      "_sched_stats", "_sched_task_stats", "_sched_tick", "_sched_wake",
+      "_sched_yield", "_setenv", "_str_index", "_str_split", "_thread_alive",
+      "_thread_count", "_thread_current_id", "_thread_detach", "_thread_join",
+      "_thread_join_timeout", "_thread_result", "_thread_sleep",
+      "_thread_spawn", "_thread_yield", "_time_format", "_time_iso8601",
+      "_time_now", "_time_sleep", "_time_unix_ms", "_tls_get", "_tls_set",
+      "_url_decode", "_url_encode", "_yml_array_get", "_yml_array_len",
+      "_yml_get", "_yml_keys", "_yml_parse", "_yml_stringify", "_yml_type",
+      "_zip_add_file", "_zip_entries", "_zip_extract", "_zip_has", "_zip_read",
+      "_zip_read_b64", "_zip_write", "_zip_write_b64", "assert", "eprintln",
+      "float", "input", "int", "len", "mem_alloc", "mem_free", "mem_len",
+      "mem_read", "mem_write", "panic", "print", "println", "push", "str",
+  };
+  return names;
+}
+
+const std::map<std::string, int>& cast_codes() {
+  static const std::map<std::string, int> codes = {
+      {"int_float", 0}, {"float_int", 1}, {"int_char", 2}, {"char_int", 3},
+      {"int_int", 4}, {"float_float", 5}, {"subtype", 6}, {"long_int", 7},
+      {"int_long", 8}, {"long_long", 9}, {"float_long", 10},
+      {"long_float", 11}, {"newtype", 12},
+  };
+  return codes;
+}
+
+NodePtr first_child(const NodePtr& n, const std::string& key) {
+  const NodeValue* v = node_field(n, key);
+  return (v && v->kind == NodeValue::Kind::Node) ? v->node : nullptr;
+}
+
+std::string type_expr_name(const NodePtr& n) {
+  if (!n) return "Any";
+  if (n->kind == "TypeName") return node_str(n, "name");
+  if (n->kind == "TypeOptional" || n->kind == "TypePtr")
+    return type_expr_name(first_child(n, "inner"));
+  if (n->kind == "TypeArray") return "Array";
+  return "Any";
+}
+
+std::string builtin_return(const std::string& name) {
+  if (name == "str" || name == "input" || name == "_fs_read" ||
+      name == "_fs_readline" || name == "_py_to_str" || name == "_json_stringify")
+    return "Str";
+  if (name == "int" || name == "len" || name == "_py_to_int" ||
+      name == "_str_index" || name == "_json_array_len")
+    return "Int";
+  if (name == "float" || name == "_random_float" || name == "_py_to_float")
+    return "Float";
+  if (name == "print" || name == "println" || name == "eprintln") return "Void";
+  return "Any";
+}
+
+class Checker {
+ public:
+  Checker(const NodePtr& module, const std::string& path)
+      : module_(module), path_(path), result_{} {}
+
+  CheckResult run() {
+    collect_decls();
+    for (const NodePtr& decl : node_list(module_, "decls")) {
+      if (decl->kind == "FnDecl" && node_field(decl, "body")) {
+        check_function(decl);
+      } else if (decl->kind == "GlobalDecl") {
+        const NodeValue* v = node_field(decl, "init");
+        if (v && v->kind == NodeValue::Kind::Node && v->node) {
+          scopes_.clear();
+          scopes_.emplace_back();
+          annotate(v->node);
+          scopes_.pop_back();
+        }
+      }
+    }
+    return std::move(result_);
+  }
+
+ private:
+  const NodePtr& module_;
+  std::string path_;
+  CheckResult result_;
+  std::map<std::string, std::string> fn_types_;   // short name -> return type
+  std::vector<std::string> fn_names_;
+  std::map<std::string, GlobalMeta> globals_;
+  std::vector<std::map<std::string, std::string>> scopes_;
+
+  void unsupported(const std::string& reason) {
+    if (result_.unsupported.empty()) result_.unsupported = reason;
+  }
+
+  void collect_decls() {
+    for (const NodePtr& decl : node_list(module_, "decls")) {
+      if (decl->kind == "FnDecl") {
+        std::string name = node_str(decl, "name");
+        fn_names_.push_back(name);
+        fn_types_[name] = type_expr_name(first_node(decl, "ret"));
+      } else if (decl->kind == "GlobalDecl") {
+        std::string name = node_str(decl, "name");
+        GlobalMeta meta;
+        meta.name = path_ + "::" + name;
+        meta.lazy = node_bool(decl, "lazy");
+        meta.thunk = path_ + "::" + (meta.lazy ? "__lazy_" : "__init_") + name;
+        globals_[name] = meta;
+        result_.globals[meta.name] = meta;
+      } else if (decl->kind == "ImportDecl") {
+        // Cross-module interfaces are a later phase; keep annotation local.
+        (void)decl;
+      } else {
+        unsupported("declaration " + decl->kind);
+      }
+    }
+  }
+
+  static NodePtr first_node(const NodePtr& node, const std::string& key) {
+    const NodeValue* v = node_field(node, key);
+    return (v && v->kind == NodeValue::Kind::Node) ? v->node : nullptr;
+  }
+
+  std::string lookup_local(const std::string& name) const {
+    for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+      auto f = it->find(name);
+      if (f != it->end()) return f->second;
+    }
+    return {};
+  }
+
+  void check_function(const NodePtr& decl) {
+    scopes_.clear();
+    scopes_.emplace_back();
+    for (const NodePtr& p : node_list(decl, "params")) {
+      std::string name = node_str(p, "name");
+      scopes_.back()[name] = type_expr_name(first_node(p, "type"));
+    }
+    NodePtr body = first_node(decl, "body");
+    annotate(body);
+    scopes_.pop_back();
+  }
+
+  std::string infer(const NodePtr& n) {
+    if (!n) return "Any";
+    const Annotation* a = annotation(result_.annotations, n);
+    if (a && !a->type_name.empty()) return a->type_name;
+    return "Any";
+  }
+
+  // Walk the AST and attach the annotations codegen needs.
+  std::string annotate(const NodePtr& n) {
+    if (!n) return "Any";
+    Annotation ann;
+    const std::string& k = n->kind;
+
+    if (k == "IntLit") ann.type_name = "Int";
+    else if (k == "LongLit") ann.type_name = "Long";
+    else if (k == "FloatLit") ann.type_name = "Float";
+    else if (k == "BoolLit") ann.type_name = "Bool";
+    else if (k == "CharLit") ann.type_name = "Char";
+    else if (k == "StrLit") ann.type_name = "Str";
+    else if (k == "NilLit") ann.type_name = "Any";
+    else if (k == "ArrayLit") {
+      for (const auto& item : node_list(n, "items")) annotate(item);
+      ann.type_name = "Array";
+    } else if (k == "TupleLit") {
+      for (const auto& item : node_list(n, "items")) annotate(item);
+      ann.type_name = "Tuple";
+    } else if (k == "Var") {
+      std::string name = node_str(n, "name");
+      std::string local = lookup_local(name);
+      if (!local.empty()) {
+        ann.binding_kind = "local";
+        ann.type_name = local;
+      } else if (is_builtin_name(name)) {
+        ann.binding_kind = "builtin";
+        ann.fn_name = name;
+        ann.type_name = "Any";
+      } else if (fn_types_.count(name)) {
+        ann.binding_kind = "fn";
+        ann.fn_name = path_ + "::" + name;
+        ann.type_name = "Any";
+      } else if (globals_.count(name)) {
+        ann.binding_kind = "global";
+        ann.global_name = globals_[name].name;
+        ann.type_name = "Any";
+      } else {
+        unsupported("unresolved name " + name);
+        ann.binding_kind = "local";
+        ann.type_name = "Any";
+      }
+    } else if (k == "Call") {
+      NodePtr callee = first_node(n, "callee");
+      std::string cname;
+      if (callee && callee->kind == "Var") cname = node_str(callee, "name");
+      else if (callee && callee->kind == "Path") {
+        auto segs = node_str_list(callee, "segments");
+        if (!segs.empty()) cname = segs.back();
+        unsupported("qualified call");
+      } else {
+        annotate(callee);
+      }
+      for (const auto& arg : node_list(n, "args")) annotate(arg);
+      if (is_builtin_name(cname)) {
+        ann.call_kind = "builtin";
+        ann.target_name = cname;
+        ann.type_name = builtin_return(cname);
+      } else if (fn_types_.count(cname)) {
+        ann.call_kind = "fn";
+        ann.target_name = path_ + "::" + cname;
+        ann.type_name = fn_types_[cname];
+      } else {
+        ann.call_kind = "value";
+        ann.type_name = "Any";
+      }
+    } else if (k == "Binary") {
+      std::string op = node_str(n, "op");
+      std::string l = annotate(first_node(n, "left"));
+      std::string r = annotate(first_node(n, "right"));
+      if (op == "==" || op == "!=" || op == "<" || op == "<=" ||
+          op == ">" || op == ">=" || op == "and" || op == "or" ||
+          op == "&&" || op == "||") ann.type_name = "Bool";
+      else if (l == "Long" || r == "Long") ann.type_name = "Long";
+      else ann.type_name = l != "Any" ? l : r;
+    } else if (k == "Unary") {
+      std::string op = node_str(n, "op");
+      std::string t = annotate(first_node(n, "operand"));
+      ann.type_name = (op == "!" || op == "not") ? "Bool" : t;
+    } else if (k == "Cast") {
+      std::string from = annotate(first_node(n, "value"));
+      std::string to = type_expr_name(first_node(n, "target"));
+      ann.type_name = to;
+      ann.cast_kind = cast_pair(from, to);
+      if (ann.cast_kind.empty()) { unsupported("cast " + from + " to " + to); }
+    } else if (k == "Assign") {
+      annotate(first_node(n, "target"));
+      std::string t = annotate(first_node(n, "value"));
+      ann.type_name = t;
+    } else if (k == "LetStmt") {
+      std::string t = "Any";
+      if (NodePtr init = first_node(n, "init")) t = annotate(init);
+      if (NodePtr ty = first_node(n, "type")) t = type_expr_name(ty);
+      std::string name = node_str(n, "name");
+      if (!scopes_.empty()) scopes_.back()[name] = t;
+      ann.type_name = t;
+    } else if (k == "Block") {
+      scopes_.emplace_back();
+      auto items = node_list(n, "items");
+      std::string last = "Void";
+      for (const auto& item : items) last = annotate(item);
+      scopes_.pop_back();
+      ann.type_name = last;
+    } else if (k == "IfExpr") {
+      annotate(first_node(n, "cond"));
+      annotate(first_node(n, "then"));
+      annotate(first_node(n, "else_"));
+      ann.type_name = "Any";
+    } else if (k == "WhileExpr" || k == "ForExpr") {
+      if (k == "ForExpr") {
+        std::string name = node_str(n, "name");
+        std::string iterable = annotate(first_node(n, "iterable"));
+        if (!scopes_.empty()) scopes_.back()[name] = "Any";
+        (void)iterable;
+      } else annotate(first_node(n, "cond"));
+      scopes_.emplace_back();
+      annotate(first_node(n, "body"));
+      scopes_.pop_back();
+      ann.type_name = "Void";
+    } else if (k == "Index") {
+      annotate(first_node(n, "obj"));
+      annotate(first_node(n, "index"));
+      ann.type_name = "Any";
+    } else if (k == "Slice") {
+      annotate(first_node(n, "obj"));
+      annotate(first_node(n, "start"));
+      annotate(first_node(n, "end"));
+      ann.type_name = "Any";
+    } else if (k == "RangeExpr") {
+      annotate(first_node(n, "start"));
+      annotate(first_node(n, "end"));
+      ann.type_name = "Range";
+    } else if (k == "Unwrap" || k == "ShareExpr" || k == "MoveExpr") {
+      ann.type_name = annotate(first_node(n, k == "ShareExpr" ? "value" : "operand"));
+    } else if (k == "ReturnExpr") {
+      annotate(first_node(n, "value"));
+      ann.type_name = "Void";
+    } else if (k == "BreakExpr" || k == "ContinueExpr") {
+      ann.type_name = "Void";
+    } else {
+      // Traverse children but flag constructs without a codegen rule.
+      unsupported("annotation for " + k);
+      for (const auto& f : n->fields) {
+        if (f.second.kind == NodeValue::Kind::Node) annotate(f.second.node);
+        else if (f.second.kind == NodeValue::Kind::List)
+          for (const auto& item : f.second.list)
+            if (item.kind == NodeValue::Kind::Node) annotate(item.node);
+      }
+      ann.type_name = "Any";
+    }
+    result_.annotations[n.get()] = std::move(ann);
+    return result_.annotations[n.get()].type_name;
+  }
+
+  static std::string cast_pair(const std::string& from, const std::string& to) {
+    std::string f = from, t = to;
+    static const std::map<std::string, std::string> lower = {
+        {"Int", "int"}, {"Long", "long"}, {"Float", "float"},
+        {"Char", "char"}, {"Str", "str"}, {"Bool", "bool"},
+    };
+    auto a = lower.find(f), b = lower.find(t);
+    if (a == lower.end() || b == lower.end()) return "";
+    return a->second + "_" + b->second;
+  }
+};
+
+}  // namespace
+
+bool is_builtin_name(const std::string& name) {
+  return builtins().count(name) != 0;
+}
+
+int cast_code(const std::string& kind) {
+  auto it = cast_codes().find(kind);
+  return it == cast_codes().end() ? -1 : it->second;
+}
+
+CheckResult check_module(const NodePtr& module, const std::string& module_path) {
+  return Checker(module, module_path).run();
+}
+
+}  // namespace larkin

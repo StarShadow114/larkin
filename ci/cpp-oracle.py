@@ -70,6 +70,23 @@ def python_ast(path: Path):
     return json.loads(astdump.dump_ast_json(module)), [d.code for d in bag.diagnostics]
 
 
+def python_unit(path: Path):
+    """Checker-annotated bytecode functions from the Python 0.2.5 oracle."""
+    from larkin.checker import check_module
+    from larkin.codegen import compile_module
+
+    source = path.read_text(encoding="utf-8")
+    bag = DiagnosticBag()
+    module = parser.parse_source(source, str(path), path.stem, bag)
+    if bag.diagnostics:
+        return None, "parse diagnostics"
+    interface = check_module(module, {}, bag, entry_function="main")
+    if bag.diagnostics:
+        return None, "check diagnostics"
+    unit = compile_module(module, interface, {}, None, deps=[])
+    return unit.to_json()["functions"], ""
+
+
 def corpus() -> list[Path]:
     files: list[Path] = []
     for folder in ("examples", "stdlib", "tests/diag/cases", "demo", "libraries"):
@@ -104,6 +121,7 @@ def main() -> int:
 
     files = corpus()
     tok_ok = tok_fail = ast_ok = ast_skip = ast_fail = 0
+    unit_ok = unit_skip = unit_fail = 0
     failures: list[tuple[str, str, str]] = []
 
     for path in files:
@@ -162,18 +180,51 @@ def main() -> int:
             ast_fail += 1
             failures.append((rel, "ast", first_diff(normalise(want_ast), normalise(got_ast))))
 
+        # Phase 2: compare the C++ bytecode backend's Function JSON against
+        # the checker-annotated Python codegen output.
+        try:
+            want_unit, reason = python_unit(path)
+        except Exception as exc:  # checker/codegen not applicable to this file
+            unit_skip += 1
+            continue
+        if want_unit is None:
+            unit_skip += 1
+            continue
+        proc = subprocess.run([str(cpp), "dump-unit", str(path)],
+                              capture_output=True, text=True)
+        if proc.returncode == 2:
+            unit_skip += 1
+            continue
+        if proc.returncode != 0:
+            unit_fail += 1
+            failures.append((rel, "unit", f"exit {proc.returncode}: {proc.stderr[:200]}"))
+            continue
+        try:
+            got_unit = json.loads(proc.stdout)["functions"]
+        except (json.JSONDecodeError, KeyError):
+            unit_fail += 1
+            failures.append((rel, "unit", "invalid JSON"))
+            continue
+        if normalise(got_unit) == normalise(want_unit):
+            unit_ok += 1
+        else:
+            unit_fail += 1
+            failures.append((rel, "unit", first_diff(normalise(want_unit), normalise(got_unit))))
+
     total = len(files)
     print(f"C++ oracle corpus: {total} file(s)")
     print(f"  dump-tokens : {tok_ok} match, {tok_fail} mismatch")
     print(f"  dump-ast    : {ast_ok} match, {ast_skip} skipped (later snapshot), "
           f"{ast_fail} mismatch")
+    print(f"  dump-unit   : {unit_ok} match, {unit_skip} skipped, "
+          f"{unit_fail} mismatch")
     detail = ast_ok + ast_skip + ast_fail
     print(f"  ast coverage: {detail} file(s) examined")
     for rel, what, why in failures[:25]:
         print(f"  FAIL {what:7s} {rel}: {why}")
     if len(failures) > 25:
         print(f"  ... and {len(failures) - 25} more")
-    if tok_fail or ast_fail:
+    if tok_fail or ast_fail or unit_fail:
         return 1
     print("C++ oracle passed")
     return 0

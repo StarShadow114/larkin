@@ -131,13 +131,15 @@ This decision deliberately reverses the "route A will not switch" and
 "Python 3.12, standard library only" rules recorded above. 0.2.5 keeps those
 rules intact as the last fully Python, fully bytecode release.
 
-**Phase 1 is now live** as `0.3.1-Snapshot1` under `cpp/`: a warning-clean
-restricted C++17 lexer + parser subset with `dump-tokens` / `dump-ast`,
-checked against the frozen Python toolchain by `ci/cpp-oracle.py` (214-file
-corpus, 0 mismatches; constructs for later snapshots are reported as skips).
-See [What's new in v0.3.1](docs/en/version/v0.3.1.md) for the mapping and
-status. The `./bin/larkin` toolchain described everywhere else in this README
-is still the Python 0.2.5 reference implementation.
+**Phase 1 and Phase 2 are now live** as `0.3.1-Snapshot1-Phase2` under
+`cpp/`: a warning-clean restricted C++17 lexer + parser subset, a semantic
+annotation subset and a bytecode backend, with `dump-tokens` / `dump-ast` /
+`check` / `dump-unit`. `ci/cpp-oracle.py` checks all four against the frozen
+Python toolchain over a 214-file corpus (210 token streams, 126 ASTs and 54
+bytecode units match; 0 mismatches; constructs for later snapshots are
+reported as skips). See [What's new in v0.3.1](docs/en/version/v0.3.1.md)
+for the mapping and status. The `./bin/larkin` toolchain described everywhere
+else in this README is still the Python 0.2.5 reference implementation.
 
 ## Feature overview
 
