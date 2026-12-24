@@ -130,8 +130,8 @@ def static_instruction_check(data: bytes, target: str,
     if not words:
         return "no code words"
     if target == "arm64":
-        allowed_exact = {0xD4000001, 0x910023FF, 0xF81F8FE0, 0xF81F8FE1,
-                         0xF84087E0, 0xF84087E1, 0x8B010000, 0xCB010000}
+        allowed_exact = {0xD4000001, 0x910043FF, 0xF81F0FE0, 0xF81F0FE1,
+                         0xF84107E0, 0xF84107E1, 0x8B010000, 0xCB010000}
         for w in words:
             if w in allowed_exact:
                 continue

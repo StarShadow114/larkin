@@ -172,18 +172,18 @@ class Arm64Backend : public Backend {
     mov_imm(0, a); push_x0();
   }
   void push_nil() override { mov_imm(0, 0); push_x0(); }
-  void pop() override { e_.u32(0x910023FF); }   // add sp, sp, #8
+  void pop() override { e_.u32(0x910043FF); }   // add sp, sp, #16
   void dup() override {
     pop_x0(); push_x0(); push_x0();
   }
   void swap() override {
     pop_x0();                         // x0 = top (a)
-    e_.u32(0xF84087E1);              // ldr x1, [sp], #8  -> x1 = b
+    e_.u32(0xF84107E1);              // ldr x1, [sp], #16  -> x1 = b
     push_x0();                        // push a
-    e_.u32(0xF81F8FE1);              // str x1, [sp, #-8]! -> push b
+    e_.u32(0xF81F0FE1);              // str x1, [sp, #-16]! -> push b
   }
   void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
-    e_.u32(0xF84087E1);              // ldr x1, [sp], #8  (buf)
+    e_.u32(0xF84107E1);              // ldr x1, [sp], #16  (buf)
     mov_imm(0, fd);                  // x0 = fd
     mov_imm(2, len);                 // x2 = len
     mov_imm(8, 64);                  // x8 = SYS_write
@@ -199,8 +199,10 @@ class Arm64Backend : public Backend {
 
  private:
   void svc() { e_.u32(0xD4000001); }
-  void push_x0() { e_.u32(0xF81F8FE0); }        // str x0, [sp, #-8]!
-  void pop_x0() { e_.u32(0xF84087E0); }         // ldr x0, [sp], #8
+  // 16-byte slots keep sp 16-byte aligned at every svc, as required on real
+  // AArch64 hardware (QEMU tolerates the 8-byte variant; hardware SIGBUSes).
+  void push_x0() { e_.u32(0xF81F0FE0); }        // str x0, [sp, #-16]!
+  void pop_x0() { e_.u32(0xF84107E0); }         // ldr x0, [sp], #16
   // movz/movk sequence loading an arbitrary 64-bit immediate into xN.
   void mov_imm(int rd, uint64_t v) {
     bool first = true;
@@ -215,8 +217,8 @@ class Arm64Backend : public Backend {
     if (first) e_.u32(0xD2800000u | static_cast<uint32_t>(rd));
   }
   void binary(uint32_t insn) {
-    e_.u32(0xF84087E1);              // ldr x1, [sp], #8
-    e_.u32(0xF84087E0);              // ldr x0, [sp], #8
+    e_.u32(0xF84107E1);              // ldr x1, [sp], #16
+    e_.u32(0xF84107E0);              // ldr x0, [sp], #8
     e_.u32(insn);                    // add/sub x0, x0, x1
     push_x0();
   }
