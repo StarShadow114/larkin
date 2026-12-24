@@ -1,5 +1,5 @@
 # Larkin Language Specification
-**Reference**: LK-SPEC-0.2.5-PR2. **Edition**: 0.2.5-PreRelease2.
+**Reference**: LK-SPEC-0.2.5. **Edition**: 0.2.5.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -18,7 +18,10 @@ The reference implementation is written in Python 3.12 using only the standard
 library. It chooses implementation route A (a deterministic bytecode VM) and
 does not depend on LLVM, a C toolchain or a JIT. The `native` build target
 produces a self-contained Python zipapp embedding the VM, the bytecode and the
-message tables; it is not machine code.
+message tables; it is not machine code. This edition is the formal 0.2.5
+release, the final one of the Python / route A line; the clauses below remain
+the normative description of the language that the subsequent C/C++ compiler
+line shall keep compatible.
 
 This edition incorporates, by normative reference, all language batches up to
 v0.2.4 and the two v0.2.5 snapshots: cross-module language-server navigation,
@@ -503,7 +506,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-PreRelease2`.
+the edition string `0.2.5`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -595,7 +598,8 @@ function signature only, so that ordinary identifiers such as
 assets.
 Static reflection, `std::simd`, sender/receiver concurrency, profiles,
 `dyn Trait`, C-style three-clause `for`, `unsafe` and a native/LLVM backend
-are outside the scope of this edition; route A (clause 2) is unchanged.
+are outside the scope of this edition; route A remains in force for 0.2.5
+(see Annex C for the declared post-0.2.5 route change).
 
 ## Annex A (normative) Grammar summary
 ```text
@@ -636,10 +640,10 @@ E40xx  borrow checker and ownership  W0xxx  warnings
 R00xx  runtime errors                VASM2xx  VirtualASM machine errors
 ```
 
-The catalogue shall contain exactly 155 codes. New syntax in this edition shall
-reuse existing ranges (`E1002` for a malformed `async`, `E3007` for awaiting a
-non-`Int`, `E0603` for DSL syntax, `R0017` for concurrency failures) and shall
-not extend the catalogue.
+The catalogue shall contain exactly 155 codes. New syntax shall reuse existing
+ranges (`E1002` for a malformed `async`, `E3007` for awaiting a non-`Int`,
+`E0603` for DSL syntax, `R0017` for concurrency failures); this edition adds
+exactly three codes: `E3033`, `E3034` and `R0018` (clause 20).
 
 ## Annex C (informative) Edition mapping
 ```text
@@ -655,11 +659,12 @@ not extend the catalogue.
 0.2.5-S4    VSCode extension and TextMate highlighting
 0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
 0.2.5-PR2   contracts, ++/--, [X] stmt, implicit for, _, larkin repl
+0.2.5       formal release; PR1 and PR2 consolidated, route change declared
 ```
 
-Version strings shall be `0.2.5-PreRelease2` in `larkin/__init__.py`,
+Version strings shall be `0.2.5` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5rc2` in `pyproject.toml`.
+form `0.2.5` in `pyproject.toml`.
 
 ## Annex D (informative) Relationship to the guides
 This specification is a standards-style rewrite of the documentation set. The

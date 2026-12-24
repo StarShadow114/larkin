@@ -1114,3 +1114,42 @@ deterministic incremental cache untouched.
 Deliberate non-goals: static reflection, `std::simd`, sender/receiver,
 profiles, `dyn Trait`, C-style three-clause `for`, `unsafe`, `goto`/`union`
 and native/LLVM code generation.
+
+## Phase 22 — v0.2.5 formal release and the route change
+
+Version `0.2.5` (PEP 440 `0.2.5`, `LK-SPEC-0.2.5`). No language change: PR1
+and PR2 are consolidated, version strings in `larkin/__init__.py`,
+`larkin/project.py`, `stdlib/std/sys.lk`, `pyproject.toml`, CLI docs, FAQ,
+specification header and Annex C are promoted from the pre-release spelling.
+The compiler version participates in the cache key, so upgrading yields one
+`W0612` full rebuild. All existing suites remain the acceptance criteria.
+
+**The decision that reverses the ancestors.** The two rules recorded since
+v0.2 — *implementation route A (bytecode VM) will not switch* and *Python
+3.12, standard library only* — are formally withdrawn for the 0.3 line.
+Motivation: the self-made language 「龙言龙语」 can emit ELF, boot a hand-written
+OS under QEMU and drive graphics; that capability class is the new target.
+
+What the 0.3 line is:
+
+* **Compiler rewrite in C/C++**, one-for-one against the existing `larkin/`
+  module structure (`lexer`, `parser`, `checker`, `codegen`, `vm`, `lsp`,
+  `lmm`, …). Syntax and semantics are unchanged; the 1000+ unit tests, 217
+  integration tests, 145×2 diagnostic snapshots and 30 example projects are
+  the golden reference, including bilingual diagnostic wording.
+* **Two backends from one IR**: the deterministic bytecode VM for development,
+  plus a native x86-64 machine-code backend that links real ELF executables.
+* **Bare-metal goal**, stated as "write an OS in Larkin the way Linux is
+  written in C": QEMU boot with no libc / no host OS, serial → interrupts →
+  framebuffer. Requires `no_std` / `no_main`, raw pointers, `volatile`,
+  inline `asm`, section/alignment attributes, `extern fn`, linker script and
+  `crt0`; `core` / `alloc` / `io` / `bare` stdlib tiers and the memory model
+  are open 0.3 design questions.
+* **Phase plan**: 0 = this oracle; 1 = C++ lexer/parser; 2 = checker +
+  bytecode backend; 3 = ELF backend; 4 = QEMU boot; 5 = graphics + stdlib
+  tiers. No flag-day cutover; the Python toolchain stays runnable throughout.
+
+Docs: `version/v0.2.5.md` §15 (bilingual), README route table and new
+"Post-0.2.5" section, FAQ §2 notes and limitation rows, specification
+preamble and Annex C. The 0.2.5 release itself is still fully Python,
+fully bytecode, and fully route A.

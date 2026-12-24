@@ -23,7 +23,7 @@ def sec(level: int, en: str, body_en: str, zh: str, body_zh: str) -> None:
 sec(1,
     "Larkin Language Specification",
     """
-**Reference**: LK-SPEC-0.2.5-PR2. **Edition**: 0.2.5-PreRelease2.
+**Reference**: LK-SPEC-0.2.5. **Edition**: 0.2.5.
 **Status**: normative specification of the language, toolchain and runtime.
 
 This document is the standards-style rewrite of the Larkin documentation. It
@@ -35,7 +35,7 @@ specification differ, this specification is authoritative.
 """,
     "Larkin 语言规范",
     """
-**编号**：LK-SPEC-0.2.5-PR2。**版本**：0.2.5-PreRelease2。
+**编号**：LK-SPEC-0.2.5。**版本**：0.2.5。
 **状态**：语言、工具链与运行时的规范性规范。
 
 本文档是 Larkin 文档体系的标准体例重写，采用 ISO/IEC  directives 的用语规定实现与
@@ -54,7 +54,10 @@ The reference implementation is written in Python 3.12 using only the standard
 library. It chooses implementation route A (a deterministic bytecode VM) and
 does not depend on LLVM, a C toolchain or a JIT. The `native` build target
 produces a self-contained Python zipapp embedding the VM, the bytecode and the
-message tables; it is not machine code.
+message tables; it is not machine code. This edition is the formal 0.2.5
+release, the final one of the Python / route A line; the clauses below remain
+the normative description of the language that the subsequent C/C++ compiler
+line shall keep compatible.
 
 This edition incorporates, by normative reference, all language batches up to
 v0.2.4 and the two v0.2.5 snapshots: cross-module language-server navigation,
@@ -71,7 +74,8 @@ Larkin 是一门静态类型、面向系统编程的语言，具备可选类型�
 
 参考实现使用 Python 3.12 编写，仅依赖标准库。它选择实现路线 A（确定性字节码 VM），
 不依赖 LLVM、C 工具链或 JIT。`native` 构建目标产出的是内嵌 VM、字节码与消息表的
-自包含 Python zipapp，并非机器码。
+自包含 Python zipapp，并非机器码。本版是 0.2.5 正式版，也是 Python / 路线 A 这条线
+的最后一版；以下条款仍是后续 C/C++ 编译器线必须保持兼容的语言规范性描述。
 
 本版以规范性引用方式纳入 v0.2.4 之前的全部语言批次以及 v0.2.5 的两个快照：
 跨模块语言服务器导航、配置 DSL、标准库 YAML 与网络扩展、多线程增强、基于任务的
@@ -923,7 +927,7 @@ A conforming implementation shall provide the following modules: `std::io`,
 binary responses, URL escaping and query helpers, DNS resolution) plus raw TCP
 clients/servers, peer/local addresses, non-blocking polls and UDP datagrams.
 `std::yml` shall provide YAML subset values. `std::sys::version()` shall return
-the edition string `0.2.5-PreRelease2`.
+the edition string `0.2.5`.
 
 The `examples/network-all` project shall be a normative conformance test: it
 shall start its own loopback servers and exercise every public network API
@@ -938,7 +942,7 @@ normative syntax conformance test covering the constructs of clauses 5 to 15.
 `std::network` 应提供 HTTP 客户端（各种常用动词、超时包装、二进制响应、URL 转义
 与查询辅助、DNS 解析）以及原始 TCP 客户端/服务器、对端/本地地址、非阻塞轮询与
 UDP 数据报。`std::yml` 应提供 YAML 子集值。`std::sys::version()` 应返回本版
-字符串 `0.2.5-PreRelease2`。
+字符串 `0.2.5`。
 
 `examples/network-all` 项目应为规范性一致性测试：应自行启动回环服务器，并在不
 访问外部网络的条件下对其测试每个公开网络 API。`examples/syntax-all` 应为覆盖
@@ -1060,7 +1064,8 @@ function signature only, so that ordinary identifiers such as
 assets.
 Static reflection, `std::simd`, sender/receiver concurrency, profiles,
 `dyn Trait`, C-style three-clause `for`, `unsafe` and a native/LLVM backend
-are outside the scope of this edition; route A (clause 2) is unchanged.
+are outside the scope of this edition; route A remains in force for 0.2.5
+(see Annex C for the declared post-0.2.5 route change).
 """, "20 契约与即时编程（0.2.5-PreRelease2）", """
 20.1 **声明式契约。** 函数签名可在函数体前带 `pre { 条件 }` 与 `post { 条件 }`
 子句。前置条件应在入口检查；后置条件应在正常结束及每个 `return` 处检查，
@@ -1093,7 +1098,8 @@ are outside the scope of this edition; route A (clause 2) is unchanged.
 （第 5.1 条）；`pre` 与 `post` 是仅在函数签名上识别的上下文关键字，因此
 `export fn post(...)` 这类普通标识符仍然合法。三者都应出现在编辑器资产中。静态反射、`std::simd`、
 sender/receiver 并发、profiles、`dyn Trait`、C 风格三段式 `for`、`unsafe`
-与原生/LLVM 后端均不在本版范围内；路线 A（第 2 章）不变。
+与原生/LLVM 后端均不在本版范围内；路线 A 在 0.2.5 内仍然有效
+（0.2.5 之后的路线转向见附录 C）。
 """)
 
 sec(2, "Annex A (normative) Grammar summary", """
@@ -1196,11 +1202,12 @@ sec(2, "Annex C (informative) Edition mapping", """
 0.2.5-S4    VSCode extension and TextMate highlighting
 0.2.5-PR1   interpolation, defaults, bounds, const/static, switch, [Int]()
 0.2.5-PR2   contracts, ++/--, [X] stmt, implicit for, _, larkin repl
+0.2.5       formal release; PR1 and PR2 consolidated, route change declared
 ```
 
-Version strings shall be `0.2.5-PreRelease2` in `larkin/__init__.py`,
+Version strings shall be `0.2.5` in `larkin/__init__.py`,
 `larkin/project.py`, `stdlib/std/sys.lk` and the documentation, with PEP 440
-form `0.2.5rc2` in `pyproject.toml`.
+form `0.2.5` in `pyproject.toml`.
 """, "附录 C（资料性）版本对应", """
 ```text
 0.2         基础语言、try/except、类、指针、宏、标准库
@@ -1215,10 +1222,11 @@ form `0.2.5rc2` in `pyproject.toml`.
 0.2.5-S4    VSCode 扩展与 TextMate 高亮
 0.2.5-PR1   插值、默认参数、特质约束、const/static、switch、[Int]()
 0.2.5-PR2   契约、++/--、[X] 语句、隐式 for、_、larkin repl
+0.2.5       正式版；合并 PR1 与 PR2，并宣告路线转向
 ```
 
 版本字符串在 `larkin/__init__.py`、`larkin/project.py`、`stdlib/std/sys.lk` 与
-文档中应为 `0.2.5-PreRelease2`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5rc2`。
+文档中应为 `0.2.5`，`pyproject.toml` 中 PEP 440 形式应为 `0.2.5`。
 """)
 
 sec(2, "Annex D (informative) Relationship to the guides", """

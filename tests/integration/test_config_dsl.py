@@ -23,7 +23,7 @@ LKC = '''
 // Larkin config DSL
 config {
     name = "dsl-demo"
-    version = "0.2.5-PreRelease2"
+    version = "0.2.5"
     entry = "src/main.lk"
     lang = "en"
     compiler {

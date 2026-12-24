@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-This page describes Larkin **0.2.5-PreRelease2** (the current snapshot on
+This page describes Larkin **0.2.5** (the formal release on
 `develop`; `main` is still the last formal release 0.2.4). For
 release-by-release
 changes see [What's new in v0.2.5](version/v0.2.5.md),
@@ -34,6 +34,12 @@ Route A was chosen and is recorded as an architecture decision. It gives:
 The cost is performance: a Python-implemented stack VM is much slower than
 compiled machine code. The `native` target does **not** close that gap — see the
 next question.
+
+**0.2.5 status of this decision:** route A is *withdrawn for the 0.3 line*.
+The formal release declares a C/C++ compiler rewrite with a native machine-code
+backend and a bare-metal (QEMU) goal, while 0.2.5 remains the frozen Python /
+route A oracle. This FAQ still describes 0.2.5 exactly as shipped; see
+[§15 of What's new in v0.2.5](version/v0.2.5.md) for the route change.
 
 ## 3. Does `--target native` produce machine code?
 
@@ -83,7 +89,8 @@ these work:
 | multi-line flow YAML collections | not supported by the config parser; **E0611** |
 | C++26 native-side features (static reflection, `std::simd`, sender/receiver, profiles) | intentionally not chased; Route A bytecode VM is unchanged |
 | language-level built-in mutable global `i` | not implemented; `for i in ...` binds a block-scoped immutable local |
-| machine-code native compilation | not implemented; `native` is a zipapp |
+| machine-code native compilation | not implemented in 0.2.5; `native` is a zipapp — **declared for the 0.3 line** ([route change](version/v0.2.5.md)) |
+| bare-metal / OS authoring (`no_std`, raw pointers, `volatile`, inline `asm`, linker script) | 0.3 goal, not in 0.2.5; like writing Linux in C, target is QEMU |
 | modules inside functions, separate compilation of a single function | not implemented |
 
 The following are **implemented** and must not be listed as limitations:
@@ -179,7 +186,7 @@ The following are **implemented** and must not be listed as limitations:
   [v0.2.5](version/v0.2.5.md) §12 and
   [the extension README](../../editors/vscode/README.md).
 
-* **v0.2.5-PreRelease2** (current) — declarative contracts (`pre` / `post` /
+* **v0.2.5-PreRelease2** — declarative contracts (`pre` / `post` /
   `contract_assert`) with `ignore` / `observe` / `enforce` levels, prefix
   `++i` / `--i`, `[X] stmt` conditional expansion, implicit block-scoped
   `for i in iterable` bindings, the `_` ignore placeholder and `larkin repl`

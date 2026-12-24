@@ -94,7 +94,7 @@ class CliDiagnosticTests(unittest.TestCase):
     def test_version(self) -> None:
         result = util.run_cli("--version")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("0.2.5-PreRelease2", result.stdout)
+        self.assertIn("0.2.5", result.stdout)
 
 
 class ReplCliTests(unittest.TestCase):

@@ -178,7 +178,7 @@ class SpecificationTests(unittest.TestCase):
     def test_clause_19_bilingual(self) -> None:
         for lang in ("en", "zh"):
             text = (_ROOT / "docs" / lang / "specification.md").read_text(encoding="utf-8")
-            self.assertIn("LK-SPEC-0.2.5-PR2", text)
+            self.assertIn("LK-SPEC-0.2.5", text)
             self.assertIn("155", text)
         en = (_ROOT / "docs" / "en" / "specification.md").read_text(encoding="utf-8")
         self.assertIn("19 Pre-release language extensions", en)

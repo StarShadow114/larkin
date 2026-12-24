@@ -45,7 +45,7 @@ commands:
 | `--verbose` | flag | Extra progress information (cache hits/misses for `build` and `check`). |
 | `--contract-level` | `ignore`, `observe`, `enforce` | Contract checking level (0.2.5-PreRelease2); defaults to `enforce`. Also readable as `LARKIN_CONTRACT_LEVEL`. |
 | `--help` | flag | Usage summary. |
-| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5-PreRelease2`). |
+| `--version` | flag | Compiler version, printed as `larkin <version>` (currently `larkin 0.2.5`). |
 
 `--lang` is resolved first, then `lang:` in `project.yml`, then `LARKIN_LANG`,
 then the locale, then English. An unsupported `--lang` value is a usage error

@@ -28,13 +28,13 @@ def _text(path: str) -> str:
 
 class VersionTests(unittest.TestCase):
     def test_snapshot4(self) -> None:
-        self.assertEqual(__version__, "0.2.5-PreRelease2")
-        self.assertEqual(project.DEFAULT_VERSION, "0.2.5-PreRelease2")
-        self.assertIn('version = "0.2.5rc2"',
+        self.assertEqual(__version__, "0.2.5")
+        self.assertEqual(project.DEFAULT_VERSION, "0.2.5")
+        self.assertIn('version = "0.2.5"',
                       (_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         for lang in ("en", "zh"):
             spec = (_ROOT / "docs" / lang / "specification.md").read_text(encoding="utf-8")
-            self.assertIn("LK-SPEC-0.2.5-PR2", spec)
+            self.assertIn("LK-SPEC-0.2.5", spec)
 
 
 class ManifestTests(unittest.TestCase):

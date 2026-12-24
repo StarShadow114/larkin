@@ -12,7 +12,7 @@
 
 ```yaml
 name: my-project
-version: 0.2.5-PreRelease2
+version: 0.2.5
 authors: []
 description: ""
 lang: en
@@ -59,7 +59,7 @@ task: {}
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `name` | 字符串 | 目录名 | 项目名，供 `new` 与默认 `output` 使用。 |
-| `version` | 字符串 | `"0.2.5-PreRelease2"` | 自由格式的版本号，记录在生成的产物中。 |
+| `version` | 字符串 | `"0.2.5"` | 自由格式的版本号，记录在生成的产物中。 |
 | `authors` | 字符串序列 | `[]` | 仅元数据；没有作者时可省略。 |
 | `description` | 字符串 | `""` | 仅元数据。 |
 | `lang` | `en` 或 `zh` | `en` | 诊断语言，`--lang` 可覆盖；其他值是 **E0603**。 |
@@ -358,7 +358,7 @@ fn main() -> Void {
 // demo.lkc
 config {
     name = "demo"
-    version = "0.2.5-PreRelease2"
+    version = "0.2.5"
     entry = "src/main.lk"
     lang = "en"
 

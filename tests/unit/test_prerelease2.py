@@ -57,7 +57,7 @@ class KeywordTests(unittest.TestCase):
         self.assertEqual(bytecode.OPCODE_OPERANDS[bytecode.OP_ASSERT], ("name",))
 
     def test_edition(self) -> None:
-        self.assertEqual(__version__, "0.2.5-PreRelease2")
+        self.assertEqual(__version__, "0.2.5")
 
 
 class ParserTests(unittest.TestCase):

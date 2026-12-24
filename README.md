@@ -11,11 +11,12 @@ project — no existing Larkin/Ember code was used.
 > **Status:** the language, compiler, runtime, incremental build system,
 > formatter, diagnostics, header preprocessor, type subcategories, multi-file
 > imports, lazy initialization, documentation and test suites in this repository
-> are the reference implementation. The current version is **v0.2.5-PreRelease2**
-> (the first pre-release of the 0.2.5 cycle on `develop`; `main` is still the last
-> formal release **v0.2.4**). See [What's new in v0.2.5](docs/en/version/v0.2.5.md)
-> for the snapshot and [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the
-> previous release. Features that are intentionally not implemented
+> are the reference implementation. The current version is **v0.2.5**, the
+> formal release on `develop` and the last one of the Python / bytecode-VM
+> line. See [What's new in v0.2.5](docs/en/version/v0.2.5.md) for this release
+> and its [declared route change](#post-025-the-route-change-03), and
+> [What's new in v0.2.4](docs/en/version/v0.2.4.md) for the previous formal
+> release. Features that are intentionally not implemented
 > are listed explicitly in [docs/en/faq.md](docs/en/faq.md) and
 > [docs/zh/faq.md](docs/zh/faq.md).
 
@@ -67,14 +68,16 @@ fn double(x: Int) -> Int { x * 2 }
 
 ## Implementation route: **A — self-hosted bytecode VM**
 
-The specification offers three routes.  Larkin deliberately chooses **route A**
-(a bytecode VM, optionally JIT-able) and will not switch:
+The specification offers three routes. Larkin deliberately chose **route A**
+(a bytecode VM, optionally JIT-able) for the 0.2.x reference implementation.
+**0.2.5 is the final release of that route**: the "will not switch" decision is
+formally withdrawn in favour of the [post-0.2.5 route change](#post-025-the-route-change-03).
 
 | Route | Why / why not |
 |---|---|
 | **A. Bytecode VM** ✅ | Chosen. No native toolchain/LLVM dependency, fully deterministic, portable to any host with Python 3, and gives the runtime full control over value layout, call stacks and rich runtime error traces — exactly what a language whose selling point is *friendly diagnostics* needs. Incremental caching is per-module bytecode, which is easy to serialise and validate. |
-| B. LLVM native codegen | Rejected: heavy external dependency and long build times, which contradicts the "fast incremental compilation" design goal, and would be very hard to validate in this environment. |
-| C. C backend (`cc`) | Rejected: fastest to prototype but the C toolchain becomes a required dependency, runtime error stack traces are much harder to make precise, and the generated code would be harder to cache/validate incrementally. |
+| B. LLVM native codegen | Rejected **for 0.2.x**: heavy external dependency and long build times, which contradicted the "fast incremental compilation" design goal. Reopened for 0.3 as a native machine-code backend. |
+| C. C backend (`cc`) | Rejected **for 0.2.x**: the C toolchain became a required dependency and runtime stack traces were harder to make precise. Reopened for 0.3 as part of the C/C++ compiler rewrite. |
 
 The `native` build target in `project.yml` still produces a **self-contained
 executable** — a Python zipapp that embeds the VM, the bytecode and the message
@@ -98,6 +101,35 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   matters for a language whose diagnostics must be explained and extended.
 * The VM is a straightforward stack machine; performance is adequate for the
   teaching/tooling use cases route A is meant for.
+
+## Post-0.2.5: the route change (0.3)
+
+With 0.2.5 the Python / route A line is complete. The next line changes the
+**implementation language and the code-generation target**, not the language
+users write:
+
+* **Compiler rewrite in C/C++.** The `larkin/` Python package is rewritten
+  one-for-one against the existing module structure (`lexer`, `parser`,
+  `checker`, `codegen`, `vm`, `lsp`, `lmm`, …). Syntax and semantics are
+  unchanged: the existing 1000+ unit tests, 217 integration tests, 145×2
+  diagnostic snapshots and 30 example projects become the **golden reference**
+  that the new compiler must match, including bilingual diagnostic wording.
+* **Two backends from one IR.** A bytecode backend keeps the deterministic VM
+  for development; a new native backend emits x86-64 machine code and links
+  real ELF executables. The `native` zipapp remains available for compatibility.
+* **The bare-metal goal.** Larkin should be able to do what C does for Linux:
+  write a kernel that boots under QEMU without a host OS. This requires a
+  `no_std` / `no_main` mode, raw pointers, `volatile`, inline `asm`,
+  `#[link_section = "..."]`, `extern fn`, a linker script and a `crt0` entry.
+  Graphics (VGA text mode → framebuffer) follows the boot milestone.
+* **Staged plan.** Phase 0 freezes this release as the oracle; Phase 1 is
+  C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
+  Phase 4 bare-metal QEMU boot; Phase 5 graphics and standard-library tiers
+  (`core` / `alloc` / `io` / `bare`).
+
+This decision deliberately reverses the "route A will not switch" and
+"Python 3.12, standard library only" rules recorded above. 0.2.5 keeps those
+rules intact as the last fully Python, fully bytecode release.
 
 ## Feature overview
 
@@ -272,7 +304,7 @@ dumps when a command hangs. See `docs/en/version/v0.2.2.md` for details.
   [§13 of What's new in v0.2.5](docs/en/version/v0.2.5.md#13-prerelease-1-the-promised-language-extensions-025-prerelease1),
   [FAQ](docs/en/faq.md) and [language reference §27](docs/en/language-reference.md).
 
-* **v0.2.5-PreRelease2 (current pre-release)** — 「接口即契约 + 即时编程」:
+* **v0.2.5-PreRelease2** — 「接口即契约 + 即时编程」:
   declarative `pre` / `post` / `contract_assert` contracts with C++26-style
   `ignore` / `observe` / `enforce` levels (`--contract-level`), the `_` ignore
   placeholder, prefix `++i` / `--i`, `[X] stmt` conditional expansion,
