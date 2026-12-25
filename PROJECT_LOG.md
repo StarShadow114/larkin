@@ -1439,3 +1439,29 @@ stdlib tiers on the roadmap.
 Docs: bilingual `version/v0.3.1.md` §10, README Phases 1–4 note,
 `cpp/README.md`, `cpp/include/larkin/elf.hpp`, `ci/run-tests.sh` version
 string.
+
+## Phase 29 — ecosystem preservation declared a hard constraint
+
+The C/C++ rewrite and the bare-metal backend are **additive**. Nothing in the
+Python ecosystem is retired, stubbed or weakened, at any phase. This is now
+written into README's route-change declaration, FAQ §2 (both languages) and
+§1 of the bilingual `version/v0.3.1.md`, so later snapshots cannot quietly
+reinterpret "route change" as "remove Python".
+
+Preserved in full: the `larkin/` package (compiler, bytecode VM, incremental
+cache, bilingual diagnostics and message tables, formatter, debugger,
+`native` zipapp, `lko` / `nestle` / FlowerLarkin decompiler, LSP, `lmm`),
+`larkin/python_api.py` and **`stdlib/std/py.lk`** (the bidirectional
+Larkin–Python bridge), all of `stdlib/std/`, `.larkin-venv`, the LazyVim and
+VSCode extensions, `tools/build-compiler-elf.py` (the four-ABI Python ELF
+launcher), 30 example projects, 62 symmetric bilingual documents and every
+test suite. The Python 0.2.5 line remains both the frozen golden oracle and
+the everyday toolchain used by `./bin/larkin`.
+
+What 0.2.5 withdrew is only the **exclusivity** of route A ("will not switch")
+and of "Python 3.12 stdlib only" as a rule forbidding other implementation
+lines — not route A itself, not the Python implementation, and not the
+stdlib-only rule *for that line*. `no_std` / bare-metal targets do not expose
+host-dependent modules such as `std::py`; that is a per-target capability
+boundary, not removal. Phase 5 and beyond must keep this invariant: one
+language, two compilers, one oracle, all ecosystems intact.

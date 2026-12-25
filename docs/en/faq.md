@@ -35,11 +35,15 @@ The cost is performance: a Python-implemented stack VM is much slower than
 compiled machine code. The `native` target does **not** close that gap — see the
 next question.
 
-**0.2.5 status of this decision:** route A is *withdrawn for the 0.3 line*.
-The formal release declares a C/C++ compiler rewrite with a native machine-code
-backend and a bare-metal (QEMU) goal, while 0.2.5 remains the frozen Python /
-route A oracle. This FAQ still describes 0.2.5 exactly as shipped; see
-[§15 of What's new in v0.2.5](version/v0.2.5.md) for the route change.
+**0.2.5 status of this decision:** the *exclusivity* of route A is withdrawn
+for the 0.3 line — the "will not switch" rule no longer forbids an additional
+route. **Route A itself is not retired.** The Python compiler, VM, bytecode
+cache, `std::py` / `larkin/python_api.py`, `lmm`, LSP, editors, examples and
+every other part of the Python ecosystem remain intact and supported; the
+C/C++ line is additive, with 0.2.5 as its frozen golden oracle. This FAQ still
+describes 0.2.5 exactly as shipped; see
+[§15 of What's new in v0.2.5](version/v0.2.5.md) for the route change and
+[What's new in v0.3.1](version/v0.3.1.md) for the additive line.
 
 ## 3. Does `--target native` produce machine code?
 

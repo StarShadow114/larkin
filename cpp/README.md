@@ -1,8 +1,13 @@
 # Larkin C++ compiler line — 0.3.1-Snapshot1-Phase4
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
-release. It is **not** a replacement yet: the Python toolchain in `../larkin/`
-is frozen as the golden oracle and remains the runnable compiler.
+release. It is **not a replacement, ever**: the Python toolchain in `../larkin/` is
+frozen as the golden oracle and remains the everyday runnable compiler. This
+directory is an additive second compiler. The whole Python ecosystem —
+including `stdlib/std/py.lk`, `python_api.py`, the VM, LSP, lmm, editors,
+examples, docs and tests — is preserved in full; no phase may delete, stub
+or weaken any of it. Bare-metal targets simply do not expose host-dependent
+modules such as `std::py`.
 
 ## Build
 

@@ -126,10 +126,26 @@ users write:
   C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
   Phase 4 bare-metal QEMU boot; Phase 5 graphics and standard-library tiers
   (`core` / `alloc` / `io` / `bare`).
+* **The Python ecosystem is preserved, never retired.** The C/C++ line is
+  **additive, not a replacement**. Everything in `larkin/` stays: the Python
+  compiler, bytecode VM, incremental cache, bilingual diagnostics and message
+  tables, formatter, debugger, `lko`/`nestle`/FlowerLarkin decompiler, LSP,
+  `lmm` and `.larkin-venv`, all of `stdlib/std/` (including **`std::py`** and
+  `larkin/python_api.py` for the bidirectional Larkin–Python bridge), the
+  LazyVim and VSCode extensions, `tools/build-compiler-elf.py`, the 30 example
+  projects, the 62 symmetric bilingual documents and the whole test suite.
+  No phase may delete, stub out or weaken any of it. The Python line remains
+  the golden oracle **and** the everyday toolchain; `cpp/` is a second
+  compiler reading the same language and emitting to new targets. `no_std`
+  / bare-metal targets simply do not *expose* host-dependent modules such as
+  `std::py` — that is a per-target capability boundary, not a removal.
 
 This decision deliberately reverses the "route A will not switch" and
-"Python 3.12, standard library only" rules recorded above. 0.2.5 keeps those
-rules intact as the last fully Python, fully bytecode release.
+"Python 3.12, standard library only" **exclusivity** rules recorded above:
+what is withdrawn is the claim that no other route may ever exist, not the
+Python implementation itself. 0.2.5 keeps those rules intact as the last
+fully Python, fully bytecode release, and that release stays supported
+alongside the 0.3 line.
 
 **Phases 1–4 are now live** as `0.3.1-Snapshot1-Phase4` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
