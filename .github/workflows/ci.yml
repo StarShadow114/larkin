@@ -201,8 +201,13 @@ jobs:
             readelf -h "/tmp/hello_$t.elf"
           done
       - name: Boot the bare-metal hello kernels in QEMU (visual proof)
+        if: always()
         run: |
           set +e
+          ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk \
+            --target bare-arm64 -o /tmp/hello_bare-arm64.elf
+          ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk \
+            --target bare-amd64 -o /tmp/hello_bare-amd64.elf
           timeout 20 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 \
             -kernel /tmp/hello_bare-arm64.elf -nographic -serial mon:stdio \
             > /tmp/boot-arm64.log 2>&1

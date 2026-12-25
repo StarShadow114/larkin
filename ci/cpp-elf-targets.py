@@ -137,7 +137,8 @@ def static_instruction_check(data: bytes, target: str,
     if target == "bare-arm64":
         allowed_exact = {0xD4000001, 0x910043FF, 0xF81F0FE0, 0xF81F0FE1,
                          0xF84107E0, 0xF84107E1, 0x8B010000, 0xCB010000,
-                         0x39000043, 0xD503205F, 0x14000000}
+                         0x39000043, 0xD503205F, 0x14000000,
+                         0x9100007F}
         for w in words:
             if w in allowed_exact:
                 continue
@@ -147,6 +148,8 @@ def static_instruction_check(data: bytes, target: str,
         if 0xD4000001 in words:
             return "bare-metal image must not issue a Linux svc"
     elif target == "bare-amd64":
+        if b"\xbc" not in data:
+            return "missing mov esp, imm32 stack init"
         if b"\xee" in data and b"\xba\xf8\x03\x00\x00" not in data:
             return "out dx, al without COM1 port setup"
         if b"\xfa\xf4" in data and b"\xeb\xfe" not in data:

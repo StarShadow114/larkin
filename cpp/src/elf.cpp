@@ -90,6 +90,7 @@ class Backend {
   virtual void exit() = 0;                     // RETURN / HALT
   virtual void add() = 0;                      // ADD
   virtual void sub() = 0;                      // SUB
+  virtual void init_stack(uint64_t) {}         // bare-metal: sp is undefined
 
  protected:
   Emitter& e_;
@@ -300,6 +301,12 @@ class BareArm64Backend : public Arm64Backend {
     e_.u32(0xD503205F);            // wfe
     e_.u32(0x14000000);            // b . (never returns)
   }
+  void init_stack(uint64_t addr) override {
+    // QEMU starts EL1 code with an undefined sp. Park it in plain RAM
+    // above the image. movz/movk with Rd=31 is xzr, so move via x3.
+    mov_imm(3, addr);
+    e_.u32(0x9100007F);            // mov sp, x3
+  }
 
  private:
   void emit_char(unsigned char ch) {
@@ -324,6 +331,10 @@ class BareAmd64Backend : public Amd32Backend {
   }
   void exit() override {
     e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});  // cli; hlt; jmp .
+  }
+  void init_stack(uint64_t addr) override {
+    e_.u8(0xBC);                   // mov esp, imm32
+    e_.u32(static_cast<uint32_t>(addr));
   }
 
  private:
@@ -602,6 +613,8 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   else if (target_name == "bare-arm64") be.reset(new BareArm64Backend(code));
   else be.reset(new BareAmd64Backend(code));
 
+  if (target_name == "bare-arm64" || target_name == "bare-amd64")
+    be->init_stack(target->vaddr + 0x10000);
   Translator tr(*entry, *be, consts, newline_addr);
   tr.run();
   if (!tr.unsupported.empty()) {
