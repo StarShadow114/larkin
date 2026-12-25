@@ -96,6 +96,8 @@ syn keyword larkinSwitch     switch case default
 syn keyword larkinWhere      where
 " 0.2.5-PreRelease2: declarative contracts and assertion clause.
 syn keyword larkinContract   pre post contract_assert
+" 0.3.1-Snapshot1-Phase5: C ABI declaration keyword.
+syn keyword larkinExtern     extern
 
 " ---------------------------------------------------------------------------
 " Types and error kinds

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(larkin_cpp LANGUAGES CXX)
 
-# 0.3.1-Snapshot1-Phase4 — the C++ line of the Larkin compiler.
+# 0.3.1-Snapshot1-Phase5 — the C++ line of the Larkin compiler.
 # Restricted C++ subset: no RTTI, no exceptions, no third-party libraries.
 # The Python 0.2.5 toolchain in ../larkin/ is the golden oracle.
 
@@ -18,7 +18,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-Wno-unused-but-set-variable)
 endif()
 
-set(LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase4")
+set(LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase5")
 
 add_library(larkin_core STATIC
   src/core.cpp

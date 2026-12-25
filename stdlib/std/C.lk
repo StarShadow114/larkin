@@ -1,0 +1,49 @@
+/// C ABI bridge for Larkin (v0.3.1 Phase 5).
+///
+/// The Python line reaches C shared libraries through `std::py` and Python's
+/// standard-library `ctypes`; no third-party package and no C compiler is
+/// needed to *call* an existing library. The C++ line reaches the same C ABI
+/// natively with `extern "C" fn` and `larkin-cpp emit-obj`, linking the
+/// resulting ELF64 ET_REL object with the system C toolchain.
+///
+/// C values cross this boundary as integers and opaque `Any` handles. Only
+/// trusted programs should load arbitrary libraries: a C call has no VM
+/// sandbox, no bounds checks and no diagnostic on crashes.
+import std::py
+
+fn ctypes() -> Any {
+    return py::import_module("ctypes")
+}
+
+/// Load a shared library by path (e.g. "libc.so.6").
+export fn load(path: Str) -> Any {
+    return py::call(ctypes(), "CDLL", [path])
+}
+
+/// Look up a symbol in a loaded library.
+export fn symbol(lib: Any, name: Str) -> Any {
+    return py::getattr(lib, name)
+}
+
+/// Declare a function returning a 64-bit signed integer.
+export fn restype_i64(target: Any) -> Void {
+    py::setattr(target, "restype", py::getattr(ctypes(), "c_int64"))
+}
+
+/// Call a C function with integer arguments and return its Int result.
+export fn call_i64(target: Any, args: [Any]) -> Int {
+    restype_i64(target)
+    return py::to_int(py::call_value(target, args))
+}
+
+/// Set the argument types of a symbol (a list of ctypes type objects).
+export fn argtypes(target: Any, types: [Any]) -> Void {
+    py::setattr(target, "argtypes", types)
+}
+
+/// Wrapper around the C `abs` in libc, for a tiny end-to-end example.
+export fn abs(value: Int) -> Int {
+    let f = symbol(load("libc.so.6"), "abs")
+    argtypes(f, [py::getattr(ctypes(), "c_int64")])
+    return call_i64(f, [value])
+}

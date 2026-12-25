@@ -630,3 +630,23 @@ zip::write_b64("out.zip", "bin.dat", base64::encode("bytes!"))
 println(str(len(zip::entries("out.zip"))))
 zip::extract("out.zip", "extracted")
 ```
+
+## 23. `std::C` — C ABI bridge
+
+Added in 0.3.1-Snapshot1-Phase5, `std::C` lets the Python line call C shared
+libraries through `std::py` and the standard-library `ctypes`. It needs no
+third-party package and no new VM builtins. The module exports `load`,
+`symbol`, `argtypes`, `call_i64` and the `abs` wrapper:
+
+```larkin
+import std::C
+
+fn main() -> Void {
+    println(str(C::abs(-42)))   // 42, from libc's abs
+}
+```
+
+The C++ line reaches the same ABI natively with `extern "C" fn` and
+`larkin-cpp emit-obj`. Both paths, the type mapping and the current boundaries
+are described in [C and C++ Interoperability](c-interop.md). A C call is
+outside the VM: no bounds checks, no diagnostics and no crash isolation.

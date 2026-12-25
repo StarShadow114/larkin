@@ -582,7 +582,7 @@ class Parser {
   // -- declarations ------------------------------------------------------
   NodePtr parse_fn(const std::string& doc, bool exported,
                    const std::vector<NodePtr>& attrs,
-                   const Token& start) {
+                   const Token& start, const std::string& abi = "") {
     advance();  // fn
     if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
     std::string name = advance().text;
@@ -629,6 +629,42 @@ class Parser {
         {"bounds", empty()},
         {"pre", empty()},
         {"post", empty()},
+    };
+    if (!abi.empty()) fields.push_back({"abi", s(abi)});
+    return node("FnDecl", sp, std::move(fields));
+  }
+
+  NodePtr parse_fn_from(const std::string& doc, bool exported,
+                        const std::vector<NodePtr>& attrs,
+                        const Token& start, const std::string& abi,
+                        const Token& fn_tok) {
+    (void)fn_tok;
+    if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
+    std::string name = advance().text;
+    expect("(");
+    std::vector<NodePtr> params;
+    if (!at(")")) {
+      params.push_back(parse_param());
+      while (at(",")) { advance(); if (!at(")")) params.push_back(parse_param()); }
+    }
+    expect(")");
+    NodePtr ret = nullptr;
+    if (at("->")) { advance(); ret = parse_type(); }
+    if (at("{")) { unsupported("extern fn with a body"); return nullptr; }
+    Span sp = merge(start.span, prev_span());
+    std::vector<Field> fields = {
+        {"name", s(name)},
+        {"type_params", empty()},
+        {"params", nlist(params)},
+        {"ret", ret ? n(ret) : NodeValue::none()},
+        {"body", NodeValue::none()},
+        {"attrs", nlist(attrs)},
+        {"doc", doc.empty() ? NodeValue::none() : s(doc)},
+        {"exported", b(exported)},
+        {"bounds", empty()},
+        {"pre", empty()},
+        {"post", empty()},
+        {"abi", s(abi)},
     };
     return node("FnDecl", sp, std::move(fields));
   }
@@ -848,6 +884,21 @@ class Parser {
       advance();
     }
     if (at("fn")) return parse_fn(doc, exported, attrs, start);
+    // Phase 5: `extern "C" fn name(...) -> T` — declaration only, no body.
+    // `extern` stays an IDENT in the token stream so the frozen Python
+    // oracle's dump-tokens output is unchanged.
+    if (current().kind == "IDENT" && current().text == "extern" &&
+        peek().kind == "STR" &&
+        (peek().value.kind == Json::Kind::Str && peek().value.s == "C") &&
+        peek(2).kind == "fn") {
+      advance();                       // extern
+      advance();                       // "C"
+      advance();                       // fn
+      // Reuse parse_fn's body by shifting the start token back conceptually:
+      // create the FnDecl directly with the same field layout.
+      Token fn_tok = t_[std::min(index_ - 1, t_.size() - 1)];
+      return parse_fn_from(doc, exported, attrs, start, "C", fn_tok);
+    }
     if (at("const") || at("static") || at("let") || at("mut") || at("lazy")) {
       std::string storage;
       if (at("const")) storage = "const";

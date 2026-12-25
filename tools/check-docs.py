@@ -46,6 +46,7 @@ REQUIRED = [
     "faq.md",
     "lmm.md",
     "stdlib.md",
+    "c-interop.md",
     "version/v0.2.md",
     "version/v0.2.1.md",
     "version/v0.2.2.md",

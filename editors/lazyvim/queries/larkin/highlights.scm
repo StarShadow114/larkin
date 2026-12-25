@@ -37,7 +37,7 @@
   "and" "or" "not" "do" "until" "guard" "defer" "is"
   "team" "together" "share" "move" "async" "await"
   "const" "static" "switch" "case" "default" "where"
-  "pre" "post" "contract_assert"
+  "pre" "post" "contract_assert" "extern"
 ] @keyword
 
 ; ---------------------------------------------------------------------------

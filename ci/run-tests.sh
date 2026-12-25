@@ -55,14 +55,25 @@ else
 fi
 echo
 
-echo "== C++ compiler line (0.3.1-Snapshot1-Phase4) against the Python oracle =="
+echo "== C++ compiler line (0.3.1-Snapshot1-Phase5) against the Python oracle =="
 if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   ./cpp/build.sh
   "$PYTHON" ci/cpp-oracle.py
   "$PYTHON" ci/cpp-elf-targets.py
+  "$PYTHON" ci/cpp-cbridge.py
 else
   echo "no C++ compiler available; C++ oracle checks skipped"
 fi
+echo
+
+echo "== std::C bridge on the Python 0.2.5 line (ctypes via std::py) =="
+./bin/larkin check stdlib/std/C.lk > /dev/null
+C_SMOKE=$(./bin/larkin run cpp/tests/c-bridge/py_smoke.lk 2>/dev/null)
+if [ "$C_SMOKE" != "42" ]; then
+  echo "std::C smoke produced '$C_SMOKE', expected 42" >&2
+  exit 1
+fi
+echo "std::C smoke ok (libc abs(-42) = 42)"
 echo
 
 echo "== formatter check =="

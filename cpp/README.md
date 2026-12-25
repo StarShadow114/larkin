@@ -1,4 +1,4 @@
-# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase4
+# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase5
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
 release. It is **not a replacement, ever**: the Python toolchain in `../larkin/` is
@@ -33,6 +33,9 @@ chmod +x hello.elf && ./hello.elf     # no Python at run time
 ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk --target bare-arm64 -o k64.elf
 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel k64.elf -nographic -serial mon:stdio
 ./cpp/build/larkin-cpp emit-elf-targets   # 4 Linux + 2 bare-metal targets
+./cpp/build/larkin-cpp emit-obj cpp/tests/c-bridge/main.lk -o main.o
+gcc -c -O2 cpp/tests/c-bridge/bridge.c -o bridge.o
+gcc bridge.o main.o -o cbridge && ./cbridge    # c_show: 42
 ```
 
 ## Layout
@@ -55,7 +58,7 @@ cpp/
     ├── astdump.cpp         canonical AST field order + dump-ast JSON
     ├── checker.cpp         checker→codegen annotations (subset)
     ├── codegen.cpp         Function-JSON bytecode emitter (subset)
-    ├── elf.cpp             ELF32/64 headers + 6-target machine-code emitters
+    ├── elf.cpp             ELF32/64 headers + 6-target + ET_REL emitters
     └── main.cpp            CLI entry point
 ```
 
@@ -66,7 +69,13 @@ implementation over the whole repository corpus. Token streams must match
 structurally; `dump-ast` must be byte-identical for ported constructs;
 `dump-unit` must emit the same Function JSON as `larkin.codegen.compile_module`;
 `emit-elf` must produce a native ELF whose stdout/stderr match
-`larkin.vm.VM`. `ci/cpp-elf-targets.py` additionally
+`larkin.vm.VM`. `ci/cpp-cbridge.py` links the `emit-obj` output with real C code using gcc,
+runs it and asserts `c_show: 42`; it also inspects `ET_REL`, the symbol table
+and the two `R_X86_64_PLT32` relocations with `readelf`. On the Python line,
+`std::C` (`stdlib/std/C.lk`) reaches libc through `std::py` + `ctypes` and is
+smoke-tested by `cpp/tests/c-bridge/py_smoke.lk`.
+
+`ci/cpp-elf-targets.py` additionally
 checks ELF headers and machine-code words for all six targets. Locally
 without QEMU it uses static verification (this machine has no AArch64/ARM
 CPU or emulator, and sandboxes commonly block i386 `int 0x80` with

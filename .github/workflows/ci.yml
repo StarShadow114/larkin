@@ -51,6 +51,11 @@ jobs:
         run: python ci/bridge-interop.py
       - name: Example conformance suite (30 projects)
         run: python tests/run_examples.py
+      - name: std::C bridge on the Python line (ctypes via std::py)
+        run: |
+          ./bin/larkin check stdlib/std/C.lk > /dev/null
+          test "$(./bin/larkin run cpp/tests/c-bridge/py_smoke.lk 2>/dev/null)" = "42"
+          echo "std::C smoke ok (libc abs(-42) = 42)"
       - name: Formatting is clean
         run: ./bin/larkin fmt --check examples benchmarks
 
@@ -191,6 +196,16 @@ jobs:
           cat /tmp/elf-targets.log
           if [ "$rc" -ne 0 ]; then
             tail -40 /tmp/elf-targets.log | sed 's/^/::error::elf: /'
+          fi
+          exit "$rc"
+      - name: C ABI bridge — link emit-obj with real C code and run it
+        run: |
+          set +e
+          python ci/cpp-cbridge.py > /tmp/cbridge.log 2>&1
+          rc=$?
+          cat /tmp/cbridge.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/cbridge.log | sed 's/^/::error::cbridge: /'
           fi
           exit "$rc"
       - name: Emit and inspect the six hello ELFs

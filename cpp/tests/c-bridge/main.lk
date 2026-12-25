@@ -1,0 +1,7 @@
+/// Phase 5: Larkin calls C through the C ABI.
+extern "C" fn c_add(a: Int, b: Int) -> Int
+extern "C" fn c_show(value: Int) -> Void
+
+fn main() -> Void {
+    c_show(c_add(20, 22))
+}

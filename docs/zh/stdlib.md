@@ -596,3 +596,21 @@ zip::write_b64("out.zip", "bin.dat", base64::encode("bytes!"))
 println(str(len(zip::entries("out.zip"))))
 zip::extract("out.zip", "extracted")
 ```
+
+## 23. `std::C` —— C ABI 桥接
+
+`std::C` 于 0.3.1-Snapshot1-阶段五加入，让 Python 线通过 `std::py` 与标准库
+`ctypes` 调用 C 共享库，不需要第三方包，也没有新增虚拟机内建函数。模块导出
+`load`、`symbol`、`argtypes`、`call_i64` 和 `abs` 封装：
+
+```larkin
+import std::C
+
+fn main() -> Void {
+    println(str(C::abs(-42)))   // 42，来自 libc 的 abs
+}
+```
+
+C++ 线用 `extern "C" fn` 与 `larkin-cpp emit-obj` 原生对接同一套 ABI。
+两条路径、类型映射和当前边界见[与 C / C++ 互操作](c-interop.md)。
+C 调用发生在虚拟机之外：没有边界检查、没有诊断，也没有崩溃隔离。

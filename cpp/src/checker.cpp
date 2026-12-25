@@ -165,6 +165,7 @@ class Checker {
   CheckResult result_;
   std::map<std::string, std::string> fn_types_;   // short name -> return type
   std::vector<std::string> fn_names_;
+  std::set<std::string> extern_fns_;    // Phase 5: `extern "C" fn` names
   std::map<std::string, GlobalMeta> globals_;
   std::vector<std::map<std::string, std::string>> scopes_;
 
@@ -178,6 +179,7 @@ class Checker {
         std::string name = node_str(decl, "name");
         fn_names_.push_back(name);
         fn_types_[name] = type_expr_name(first_node(decl, "ret"));
+        if (node_str(decl, "abi") == "C") extern_fns_.insert(name);
       } else if (decl->kind == "GlobalDecl") {
         std::string name = node_str(decl, "name");
         GlobalMeta meta;
@@ -285,6 +287,11 @@ class Checker {
         ann.call_kind = "builtin";
         ann.target_name = cname;
         ann.type_name = builtin_return(cname);
+      } else if (extern_fns_.count(cname)) {
+        // Phase 5: C ABI symbol, resolved by the system linker.
+        ann.call_kind = "extern_c";
+        ann.target_name = cname;
+        ann.type_name = fn_types_[cname];
       } else if (fn_types_.count(cname)) {
         ann.call_kind = "fn";
         ann.target_name = path_ + "::" + cname;

@@ -324,7 +324,7 @@ _KEYWORDS = (
     "loop", "match", "mut", "newtype", "nil", "not", "or", "raise",
     "move", "return", "share", "struct", "super", "team", "together", "trait",
     "async", "await", "const", "static", "switch", "case", "default", "where",
-    "pre", "post", "contract_assert",
+    "pre", "post", "contract_assert", "extern",
     "true", "try", "type", "until", "while", "with",
 )
 _TYPE_KEYWORDS = ("Any", "Bool", "Byte", "Char", "Error", "Float", "Int", "Long", "Ptr", "Range", "Str", "Void")
@@ -393,6 +393,7 @@ _KEYWORD_HELP: dict[str, str] = {
     "where": "Trait-bound clause: `fn f[T](x: T) -> Void where T: Show + Eq { ... }` (0.2.5-PreRelease1).",
     "pre": "Precondition clause: `pre { cond }` on a function signature; checked on entry (0.2.5-PreRelease2).",
     "post": "Postcondition clause: `post { cond }` on a function signature; `result` binds the return value (0.2.5-PreRelease2).",
+    "extern": "C ABI declaration: `extern \"C\" fn name(args) -> T`; linked by `larkin-cpp emit-obj` with the system C toolchain (0.3.1-Snapshot1-Phase5).",
     "contract_assert": "Internal invariant assertion: `contract_assert cond`; honours the `--contract-level` setting (0.2.5-PreRelease2).",
     "await": ("await task", "Wait for an `async` task handle and yield its result as an `Any`; pumps the scheduler while waiting (0.2.5-Snapshot2)."),
     "mut": "Declare a mutable binding, e.g. `let mut x = 0`. `&mut x` borrows it mutably (exclusive access until the enclosing block ends).",

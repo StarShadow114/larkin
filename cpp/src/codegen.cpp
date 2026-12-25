@@ -264,8 +264,9 @@ class FunctionCompiler {
         if (name.rfind("builtin::", 0) != 0) name = "builtin::" + name;
         for (const auto& arg : args) compile_expr(arg);
         emit(CALL, {Json::string(name), Json::integer(args.size())}, n->span);
-      } else if (kind == "fn") {
+      } else if (kind == "fn" || kind == "extern_c") {
         std::string target = a ? a->target_name : "";
+        if (kind == "extern_c") target = "extern::" + target;
         for (const auto& arg : args) compile_expr(arg);
         emit(CALL, {Json::string(target), Json::integer(args.size())}, n->span);
       } else {

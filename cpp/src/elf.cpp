@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <string>
@@ -87,10 +88,14 @@ class Backend {
   virtual void swap() = 0;                     // SWAP
   virtual void write(uint32_t fd, bool newline, uint64_t newline_addr,
                      size_t len, const std::string& text) = 0;  // CALL print/…
-  virtual void exit() = 0;                     // RETURN / HALT
+  virtual void exit(int stack_slots) = 0;      // RETURN / HALT
   virtual void add() = 0;                      // ADD
   virtual void sub() = 0;                      // SUB
   virtual void init_stack(uint64_t) {}         // bare-metal: sp is undefined
+  // Phase 5 C-ABI object backend hooks. Defaults keep every existing
+  // backend's behaviour unchanged.
+  virtual void push_num(int64_t v) { push_addr(static_cast<uint64_t>(v)); }
+  virtual void call_extern(const std::string&, int) {}
 
  protected:
   Emitter& e_;
@@ -120,13 +125,13 @@ class Amd64Backend : public Backend {
       e_.u8(0x50);
     }
   }
-  void exit() override {
+  void exit(int) override {
     mov_eax(60); e_.bytes({0x48, 0x31, 0xFF, 0x0F, 0x05});
   }
   void add() override { binary(0x48, 0x01, 0xD8); }
   void sub() override { binary(0x48, 0x29, 0xD8); }
 
- private:
+ protected:
   void mov_eax(uint32_t v) { e_.u8(0xB8); e_.u32(v); }
   void mov_edi(uint32_t v) { e_.bytes({0x48, 0xC7, 0xC7}); e_.u32(v); }
   void mov_edx(uint32_t v) { e_.bytes({0x48, 0xC7, 0xC2}); e_.u32(v); }
@@ -157,7 +162,7 @@ class Amd32Backend : public Backend {
       e_.u8(0x50);
     }
   }
-  void exit() override { e_.bytes({0x31, 0xDB}); mov_eax(1); syscall(); }
+  void exit(int) override { e_.bytes({0x31, 0xDB}); mov_eax(1); syscall(); }
   void add() override { binary(0x01, 0xD8); }
   void sub() override { binary(0x29, 0xD8); }
 
@@ -201,7 +206,7 @@ class Arm64Backend : public Backend {
       mov_imm(0, fd); mov_imm(2, 1); mov_imm(8, 64); svc(); push_x0();
     }
   }
-  void exit() override { mov_imm(0, 0); mov_imm(8, 93); svc(); }
+  void exit(int) override { mov_imm(0, 0); mov_imm(8, 93); svc(); }
   void add() override { binary(0x8B010000); }
   void sub() override { binary(0xCB010000); }
 
@@ -257,7 +262,7 @@ class Arm32Backend : public Backend {
       mov_imm(0, fd); mov_imm(2, 1); mov_imm(7, 4); svc(); push_r0();
     }
   }
-  void exit() override { mov_imm(0, 0); mov_imm(7, 1); svc(); }
+  void exit(int) override { mov_imm(0, 0); mov_imm(7, 1); svc(); }
   void add() override { binary(0xE0800001); }
   void sub() override { binary(0xE0400001); }
 
@@ -297,7 +302,7 @@ class BareArm64Backend : public Arm64Backend {
     if (nl) emit_char('\n');
     push_nil();                    // CALL still pushes one result
   }
-  void exit() override {
+  void exit(int) override {
     e_.u32(0xD503205F);            // wfe
     e_.u32(0x14000000);            // b . (never returns)
   }
@@ -329,7 +334,7 @@ class BareAmd64Backend : public Amd32Backend {
     if (nl) emit_char('\n');
     push_nil();
   }
-  void exit() override {
+  void exit(int) override {
     e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});  // cli; hlt; jmp .
   }
   void init_stack(uint64_t addr) override {
@@ -342,6 +347,100 @@ class BareAmd64Backend : public Amd32Backend {
     e_.u8(0xB0); e_.u8(ch);       // mov al, #ch
     e_.u8(0xEE);                  // out dx, al
   }
+};
+
+struct ConstEntry;   // defined in the JSON helpers section below
+
+// --- Phase 5: relocatable x86-64 object for C/C++ interop -----------------
+// The system linker resolves `.rodata` references and `extern "C" fn`
+// symbols; this backend only records where those relocations belong.
+struct Reloc {
+  size_t offset = 0;      // offset inside .text
+  std::string sym;        // ".rodata" section symbol, or an extern C name
+  uint32_t type = 0;      // R_X86_64_64 / R_X86_64_PLT32
+  int64_t addend = 0;
+};
+
+class ObjBackend : public Amd64Backend {
+ public:
+  explicit ObjBackend(Emitter& e, std::vector<Reloc>& relocs,
+                      const std::vector<ConstEntry>& consts,
+                      uint64_t newline_offset)
+      : Amd64Backend(e), relocs_(relocs), consts_(consts),
+        newline_offset_(newline_offset), bad_() {}
+
+  const std::string& bad() const { return bad_; }
+
+  void push_addr(uint64_t a) override {
+    e_.bytes({0x48, 0xB8});
+    size_t imm = e_.out.size();
+    e_.u64(a);
+    e_.u8(0x50);                                  // movabs rax, a; push rax
+    size_t off = rodata_offset(a);
+    if (off == static_cast<size_t>(-1)) { bad_ = "unresolved rodata address"; return; }
+    relocs_.push_back({imm, ".rodata", 1 /* R_X86_64_64 */,
+                       static_cast<int64_t>(off)});
+  }
+  void push_num(int64_t v) override {
+    e_.bytes({0x48, 0xB8}); e_.u64(static_cast<uint64_t>(v)); e_.u8(0x50);
+  }
+  void call_extern(const std::string& name, int argc) override {
+    // SysV AMD64: rdi, rsi, rdx, rcx for the first four integer arguments.
+    static const uint8_t kArgRegs[] = {0x5F, 0x5E, 0x5A, 0x59};
+    if (argc > 4) { bad_ = "extern call with more than 4 arguments"; return; }
+    // The virtual stack holds [arg1, ..., argN]; the top is argN, which goes
+    // into reg[N-1]. Pop in reverse register order.
+    for (int i = argc - 1; i >= 0; --i) e_.u8(kArgRegs[i]);
+    // On entry rsp == 8 (mod 16) because of the call's return address. The
+    // argument pops restore that state; align to 0 before the nested call.
+    e_.bytes({0x48, 0x83, 0xEC, 0x08});           // sub rsp, 8
+    e_.u8(0xE8);
+    size_t imm = e_.out.size();
+    e_.u32(0);                                     // call rel32
+    relocs_.push_back({imm, name, 4 /* R_X86_64_PLT32 */, -4});
+    e_.bytes({0x48, 0x83, 0xC4, 0x08});           // add rsp, 8
+    e_.u8(0x50);                                   // push rax (result)
+    externs_.push_back(name);
+  }
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+             const std::string&) override {
+    e_.u8(0x5E);                                   // pop rsi
+    mov_edx(len); mov_edi(fd); mov_eax(1); e_.bytes({0x0F, 0x05});
+    e_.u8(0x50);
+    if (nl) {
+      e_.bytes({0x48, 0xBE});
+      size_t imm = e_.out.size();
+      e_.u64(nl_addr);
+      relocs_.push_back({imm, ".rodata", 1,
+                         static_cast<int64_t>(newline_offset_)});
+      mov_edx(1); mov_edi(fd); mov_eax(1); e_.bytes({0x0F, 0x05});
+      e_.u8(0x50);
+    }
+  }
+  void exit(int stack_slots) override {
+    // The VM stack is the real machine stack; clean up any remaining slots
+    // before returning to the C caller.
+    if (stack_slots > 0) {
+      e_.bytes({0x48, 0x83, 0xC4});
+      e_.u8(static_cast<uint8_t>(stack_slots * 8));
+    }
+    e_.u8(0xC3);                                     // ret
+  }
+
+  const std::vector<std::string>& externs() const { return externs_; }
+
+ private:
+  // In emit_obj the ConstEntry addresses *are* .rodata offsets, so the
+  // relocation addend is simply the emitted immediate.
+  size_t rodata_offset(uint64_t addr) const {
+    (void)consts_;
+    return static_cast<size_t>(addr);
+  }
+  std::vector<Reloc>& relocs_;
+  const std::vector<ConstEntry>& consts_;
+  uint64_t newline_offset_;
+  std::string bad_;
+  std::vector<std::string> externs_;
 };
 
 // ---- JSON helpers -------------------------------------------------------
@@ -363,12 +462,16 @@ struct ConstEntry {
   std::string tag;
   std::string text;
   uint64_t addr = 0;
+  size_t rodata_off = 0;   // Phase 5: offset inside .rodata for ET_REL
 };
 
 std::string fold_const(const Json& c) {
   std::string tag = json_str(c, "t");
   const Json* v = json_get(c, "v");
   if (!v) return "";
+  // Integer literals may be carried as RawNumber (arbitrary-precision text
+  // from the lexer) even when their tag is "int".
+  if (v->kind == Json::Kind::RawNumber) return v->s;
   if ((tag == "str" || tag == "long") && v->kind == Json::Kind::Str) return v->s;
   if (tag == "int" && v->kind == Json::Kind::Int) return std::to_string(v->i);
   if (tag == "bool" && v->kind == Json::Kind::Bool) return v->b ? "true" : "false";
@@ -413,6 +516,7 @@ struct Translator {
   uint64_t newline_addr;
   std::string unsupported;
   std::vector<StackSlot> stack;
+  bool allow_extern = false;
 
   Translator(const Json& f, Backend& b, std::vector<ConstEntry>& c, uint64_t nl)
       : fn(f), be(b), consts(c), newline_addr(nl) {}
@@ -449,7 +553,14 @@ struct Translator {
           }
           const ConstEntry& c = consts[num1];
           if (c.tag == "fn") { fail("first-class function"); break; }
-          be.push_addr(c.addr);
+          if (c.tag == "int" && allow_extern) {
+            // Object backend: a C ABI integer is an immediate value, not the
+            // address of its folded text (which is what the syscall-only
+            // executable backends use).
+            be.push_num(static_cast<int64_t>(std::strtoll(c.text.c_str(), nullptr, 10)));
+          } else {
+            be.push_addr(c.addr);
+          }
           stack.push_back({Slot::Str, c.text.size(), c.text});
           break;
         }
@@ -475,12 +586,23 @@ struct Translator {
             bool nl = arg1 == "builtin::println";
             be.write(fd, nl, newline_addr, s.len, s.text);
             stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1.rfind("extern::", 0) == 0 && allow_extern) {
+            int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+            if (static_cast<size_t>(argc) > stack.size()) {
+              fail("stack underflow in extern call"); break;
+            }
+            if (static_cast<size_t>(argc) != stack.size()) {
+              fail("extern call with a non-empty stack"); break;
+            }
+            for (int k = 0; k < argc; ++k) pop_slot();
+            be.call_extern(arg1.substr(8), argc);
+            stack.push_back({Slot::Num, 0, ""});
           } else fail("call " + arg1);
           break;
         }
         case 22:  // RETURN
         case 0:   // HALT
-          be.exit(); break;
+          be.exit(static_cast<int>(stack.size())); break;
         case 26: case 27: case 28: case 29: case 30: case 31:
         case 35: case 36: case 37: case 38: case 39: case 40:
         case 41: case 42: case 43: case 44: case 45: {
@@ -631,6 +753,189 @@ ElfResult emit_elf(const std::vector<Json>& functions,
             image.begin() + target->hdrsize);
   std::copy(code.out.begin(), code.out.end(), image.begin() + code_offset);
 
+  result.bytes = std::move(image);
+  result.code_size = code.out.size();
+  result.rodata_size = rodata.out.size();
+  return result;
+}
+
+// ---- Phase 5: ELF64 ET_REL writer ----------------------------------------
+namespace {
+struct ObjSection {
+  std::string name;
+  uint32_t type = 1;          // SHT_PROGBITS
+  uint64_t flags = 0;
+  std::vector<uint8_t> data;
+  uint32_t link = 0;
+  uint32_t info = 0;
+  uint64_t align = 1;
+  uint64_t entsize = 0;
+  uint64_t offset = 0;
+  uint32_t name_off = 0;
+};
+void obj_u32(std::vector<uint8_t>& v, uint32_t x) {
+  for (int i = 0; i < 4; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+}
+void obj_u64(std::vector<uint8_t>& v, uint64_t x) {
+  for (int i = 0; i < 8; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+}
+void obj_u16(std::vector<uint8_t>& v, uint16_t x) {
+  v.push_back(static_cast<uint8_t>(x));
+  v.push_back(static_cast<uint8_t>(x >> 8));
+}
+uint32_t strtab_add(std::vector<uint8_t>& tab, const std::string& s) {
+  uint32_t off = static_cast<uint32_t>(tab.size());
+  for (char ch : s) tab.push_back(static_cast<uint8_t>(ch));
+  tab.push_back(0);
+  return off;
+}
+void sym64(std::vector<uint8_t>& v, uint32_t name, uint8_t info,
+           uint16_t shndx, uint64_t value, uint64_t size) {
+  obj_u32(v, name); v.push_back(info); v.push_back(0);
+  obj_u16(v, shndx); obj_u64(v, value); obj_u64(v, size);
+}
+}  // namespace
+
+ElfResult emit_obj(const std::vector<Json>& functions,
+                   const std::string& entry_function) {
+  ElfResult result;
+  const Json* entry = nullptr;
+  for (const Json& f : functions) {
+    std::string suffix = "::" + entry_function;
+    std::string name = json_str(f, "name");
+    if (name.size() >= suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      entry = &f; break;
+    }
+  }
+  if (!entry) { result.unsupported = "no entry function " + entry_function;
+                return result; }
+
+  std::vector<ConstEntry> consts;
+  if (const auto* cs = json_arr(*entry, "consts")) {
+    for (const Json& cv : *cs) {
+      ConstEntry c;
+      c.tag = json_str(cv, "t");
+      c.text = fold_const(cv);
+      size_t nul = c.text.find('\0');
+      if (nul != std::string::npos) c.text.resize(nul);
+      consts.push_back(std::move(c));
+    }
+  }
+  Emitter rodata;
+  for (ConstEntry& c : consts) {
+    c.rodata_off = rodata.out.size();
+    c.addr = c.rodata_off;        // ET_REL: an offset, relocated at link time
+    for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
+    rodata.u8(0);
+  }
+  uint64_t newline_offset = rodata.out.size();
+  rodata.u8('\n'); rodata.u8(0);
+
+  Emitter code;
+  std::vector<Reloc> relocs;
+  ObjBackend be(code, relocs, consts, newline_offset);
+  Translator tr(*entry, be, consts, newline_offset);
+  tr.allow_extern = true;
+  tr.run();
+  if (!tr.unsupported.empty()) { result.unsupported = tr.unsupported; return result; }
+  if (!be.bad().empty()) { result.unsupported = be.bad(); return result; }
+
+  // Unique extern symbols, in first-use order.
+  std::vector<std::string> externs;
+  for (const std::string& n : be.externs())
+    if (std::find(externs.begin(), externs.end(), n) == externs.end())
+      externs.push_back(n);
+
+  // Symbol table: 0 null, 1 .text section, 2 .rodata section,
+  // 3 larkin_main (first global), 4+ undefined extern C symbols.
+  std::vector<uint8_t> strtab(1, 0);
+  std::vector<uint8_t> symtab;
+  sym64(symtab, 0, 0, 0, 0, 0);                       // STN_UNDEF
+  sym64(symtab, 0, (0 << 4) | 3 /* STT_SECTION */, 1, 0, 0);  // .text
+  sym64(symtab, 0, (0 << 4) | 3, 2, 0, 0);           // .rodata
+  uint32_t main_name = strtab_add(strtab, "larkin_main");
+  sym64(symtab, main_name, (1 << 4) | 2 /* STT_FUNC */, 1, 0,
+        code.out.size());
+  std::map<std::string, uint32_t> sym_index;
+  for (const std::string& n : externs) {
+    sym_index[n] = static_cast<uint32_t>(symtab.size() / 24);
+    uint32_t off = strtab_add(strtab, n);
+    sym64(symtab, off, (1 << 4) | 0 /* STT_NOTYPE */, 0, 0, 0);  // SHN_UNDEF
+  }
+
+  std::vector<uint8_t> rela;
+  for (const Reloc& r : relocs) {
+    uint32_t si = 2;   // .rodata section symbol
+    if (r.sym != ".rodata") {
+      auto it = sym_index.find(r.sym);
+      if (it == sym_index.end()) { result.unsupported = "unknown extern " + r.sym;
+                                   return result; }
+      si = it->second;
+    }
+    obj_u64(rela, r.offset);
+    obj_u64(rela, (static_cast<uint64_t>(si) << 32) | r.type);
+    obj_u64(rela, static_cast<uint64_t>(r.addend));
+  }
+
+  std::vector<ObjSection> secs;
+  ObjSection null_sec; null_sec.name = ""; null_sec.type = 0; secs.push_back(null_sec);
+  ObjSection text; text.name = ".text"; text.type = 1;
+  text.flags = 0x2 | 0x4; text.align = 16; text.data = code.out; secs.push_back(text);
+  ObjSection rod; rod.name = ".rodata"; rod.type = 1;
+  rod.flags = 0x2; rod.align = 8; rod.data = rodata.out; secs.push_back(rod);
+  ObjSection rel; rel.name = ".rela.text"; rel.type = 4; rel.align = 8;
+  rel.link = 4; rel.info = 1; rel.entsize = 24; rel.data = rela; secs.push_back(rel);
+  ObjSection sym; sym.name = ".symtab"; sym.type = 2; sym.align = 8;
+  sym.link = 5; sym.info = 3; sym.entsize = 24; sym.data = symtab; secs.push_back(sym);
+  ObjSection str; str.name = ".strtab"; str.type = 3; str.align = 1;
+  str.data = strtab; secs.push_back(str);
+  ObjSection shstr; shstr.name = ".shstrtab"; shstr.type = 3; shstr.align = 1;
+  std::vector<uint8_t> names(1, 0);
+  for (size_t i = 1; i < secs.size(); ++i)
+    secs[i].name_off = strtab_add(names, secs[i].name);
+  shstr.name_off = strtab_add(names, ".shstrtab");
+  shstr.data = names;
+  size_t shstrndx = secs.size();
+  secs.push_back(shstr);
+
+  // Lay out: ELF header, section contents, section header table.
+  size_t off = 64;
+  for (ObjSection& sc : secs) {
+    off = (off + sc.align - 1) & ~(sc.align - 1);
+    sc.offset = off;
+    off += sc.data.size();
+  }
+  off = (off + 7) & ~static_cast<size_t>(7);
+  size_t shoff = off;
+  size_t total = shoff + secs.size() * 64;
+  std::vector<uint8_t> image(total, 0);
+  image[0] = 0x7F; image[1] = 'E'; image[2] = 'L'; image[3] = 'F';
+  image[4] = 2; image[5] = 1; image[6] = 1;
+  put_u16(image, 16, 1);        // ET_REL
+  put_u16(image, 18, 62);       // EM_X86_64
+  put_u32(image, 20, 1);
+  put_u64(image, 40, shoff);
+  put_u16(image, 52, 64);       // e_ehsize
+  put_u16(image, 58, 64);       // e_shentsize
+  put_u16(image, 60, static_cast<uint16_t>(secs.size()));
+  put_u16(image, 62, static_cast<uint16_t>(shstrndx));
+  for (ObjSection& sc : secs)
+    if (!sc.data.empty())
+      std::copy(sc.data.begin(), sc.data.end(), image.begin() + sc.offset);
+  for (size_t i = 0; i < secs.size(); ++i) {
+    const ObjSection& sc = secs[i];
+    size_t p = shoff + i * 64;
+    put_u32(image, p + 0, sc.name_off);
+    put_u32(image, p + 4, sc.type);
+    put_u64(image, p + 8, sc.flags);
+    put_u64(image, p + 24, sc.offset);
+    put_u64(image, p + 32, sc.data.size());
+    put_u32(image, p + 40, sc.link);
+    put_u32(image, p + 44, sc.info);
+    put_u64(image, p + 48, sc.align);
+    put_u64(image, p + 56, sc.entsize);
+  }
   result.bytes = std::move(image);
   result.code_size = code.out.size();
   result.rodata_size = rodata.out.size();

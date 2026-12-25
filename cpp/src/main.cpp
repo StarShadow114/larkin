@@ -1,5 +1,6 @@
-// larkin-cpp — 0.3.1-Snapshot1-Phase2 command line entry point.
-// Subcommands: --version, dump-tokens, dump-ast, check, dump-unit.
+// larkin-cpp — 0.3.1-Snapshot1-Phase5 command line entry point.
+// Subcommands: --version, dump-tokens, dump-ast, check, dump-unit,
+// emit-elf, emit-elf-targets, emit-obj.
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -12,7 +13,7 @@
 #include "larkin/parser.hpp"
 
 #ifndef LARKIN_CPP_VERSION
-#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase2"
+#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase5"
 #endif
 
 namespace {
@@ -188,16 +189,51 @@ int cmd_emit_elf(const std::string& path, const std::string& out_path,
   return 0;
 }
 
+int cmd_emit_obj(const std::string& path, const std::string& out_path) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
+  if (!u.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(u.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  larkin::ElfResult e = larkin::emit_obj(u.functions, "main");
+  if (!e.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(e.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty() ? f.module_path + ".o" : out_path;
+  if (!larkin::write_file_bytes(out_file, e.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  Json j = Json::object();
+  j.add("output", Json::string(out_file));
+  j.add("format", Json::string("ELF64 ET_REL / EM_X86_64"));
+  j.add("exported", Json::string("larkin_main"));
+  j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
+  j.add("code_bytes", Json::integer(static_cast<int64_t>(e.code_size)));
+  j.add("rodata_bytes", Json::integer(static_cast<int64_t>(e.rodata_size)));
+  std::printf("%s\n", j.dump(2).c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(stderr,
-      "larkin-cpp %s — C++ compiler line (Phase 2)\n"
+      "larkin-cpp %s — C++ compiler line (Phase 5)\n"
       "usage: larkin-cpp --version\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"
       "       larkin-cpp check FILE\n"
       "       larkin-cpp dump-unit FILE\n"
       "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32|bare-arm64|bare-amd64]\n"
-      "       larkin-cpp emit-elf-targets\n",
+      "       larkin-cpp emit-elf-targets\n"
+      "       larkin-cpp emit-obj FILE [-o OUT]\n",
       LARKIN_CPP_VERSION);
 }
 
@@ -246,6 +282,13 @@ int main(int argc, char** argv) {
     }
     if (path.empty()) { usage(); return 2; }
     return cmd_dump_tokens(path, as_json);
+  }
+  if (args[0] == "emit-obj") {
+    if (args.size() < 2) { usage(); return 2; }
+    std::string out;
+    for (size_t i = 2; i + 1 < args.size(); ++i)
+      if (args[i] == "-o") out = args[i + 1];
+    return cmd_emit_obj(args[1], out);
   }
   if (args[0] == "dump-ast" || args[0] == "check" || args[0] == "dump-unit" ||
       args[0] == "emit-elf") {

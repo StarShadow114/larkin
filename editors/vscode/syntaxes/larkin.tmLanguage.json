@@ -178,7 +178,7 @@
         },
         {
           "name": "keyword.operator.bounds.larkin",
-          "match": "\\b(?:where|pre|post|contract_assert)\\b"
+          "match": "\\b(?:where|pre|post|contract_assert|extern)\\b"
         }
       ]
     },

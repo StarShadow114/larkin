@@ -1,0 +1,6 @@
+/// Python-line counterpart: std::C reaches libc through std::py + ctypes.
+import std::C
+
+fn main() -> Void {
+    println(str(C::abs(-42)))
+}

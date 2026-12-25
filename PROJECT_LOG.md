@@ -1191,17 +1191,17 @@ Macros/directives, struct literals, turbofish, `match`, `loop`, `do`/`until`,
 `enum`/`trait`/`impl`/`class`/`team`, checker, codegen, VM, LSP, lmm and the
 bilingual diagnostic renderer are all explicitly out of scope here.
 
-**Result:** 214-file corpus — 210 token streams match, 126 AST dumps match,
+**Result:** 215-file corpus — 210 token streams match, 126 AST dumps match,
 88 skipped, 0 mismatches. Wired into `ci/run-tests.sh` and
 `.github/workflows/ci.yml`. Docs: bilingual `version/v0.3.1.md`,
 `cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
 now has 31 pages per language (62 symmetric files).
 
-## Phase 24 — 0.3.1-Snapshot1-Phase4: checker subset + bytecode backend
+## Phase 24 — 0.3.1-Snapshot1-Phase5: checker subset + bytecode backend
 
 Phase 2 of the route-change plan, keeping the same frozen Python 0.2.5
 oracle and the same restricted C++17 discipline. Version string:
-`larkin-cpp 0.3.1-Snapshot1-Phase4`.
+`larkin-cpp 0.3.1-Snapshot1-Phase5`.
 
 **New modules:** `cpp/include/larkin/checker.hpp` + `cpp/src/checker.cpp`
 reproduce the checker→codegen annotation contract (§3 of
@@ -1230,16 +1230,16 @@ Qualified calls, `Path`, field access, struct literals, type tests, safe
 casts, methods, exceptions, pattern matching, generics, contracts and the
 bilingual diagnostic renderer remain explicitly out of scope.
 
-**Result (Phase 2):** 214-file corpus — 210 token streams match, 126 AST
+**Result (Phase 2):** 215-file corpus — 210 token streams match, 126 AST
 dumps match, **54 bytecode units match, 72 skipped, 0 mismatches**;
 `C++ oracle passed`.
 Build is warning-clean; `tools/check-docs.py` passes (62 symmetric files).
 Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2+3
 note, CMake and `ci/run-tests.sh` version strings.
 
-## Phase 25 — 0.3.1-Snapshot1-Phase4: multi-target ELF AOT backend
+## Phase 25 — 0.3.1-Snapshot1-Phase5: multi-target ELF AOT backend
 
-Version string `larkin-cpp 0.3.1-Snapshot1-Phase4`. New modules
+Version string `larkin-cpp 0.3.1-Snapshot1-Phase5`. New modules
 `cpp/include/larkin/elf.hpp` + `cpp/src/elf.cpp` translate the Phase 2
 Function JSON into a **freestanding ELF executable for four Linux ABIs**,
 with no linker, assembler, libc, cross toolchain or third-party tool: ELF
@@ -1331,7 +1331,7 @@ instruction-word whitelist. `ci/cpp-oracle.py` gained `--elf-target` and
 x86-64, `arm64` on AArch64) and still compares against `larkin.vm.VM`.
 
 Local verification of the changed scripts (no QEMU in this sandbox):
-`cpp-oracle.py` 210/126/54/18 match, 0 mismatches; `cpp-elf-targets.py`
+`cpp-oracle.py` 211/127/54/18 match, 0 mismatches; `cpp-elf-targets.py`
 18 emitted images per target, 18 amd64 executions matching the VM, 54
 static verifications, 0 failures; a deliberately broken `--runner` correctly
 produces failures rather than a fake pass. Whether QEMU can actually execute
@@ -1382,10 +1382,10 @@ for real — amd64 and arm64 natively on their respective runners, arm32 and
 amd32 through QEMU — and match `larkin.vm.VM`. Local `ci/run-tests.sh`
 still passes with its honest static fallback.
 
-## Phase 28 — 0.3.1-Snapshot1-Phase4: bare-metal QEMU kernels
+## Phase 28 — 0.3.1-Snapshot1-Phase5: bare-metal QEMU kernels
 
 Phase 4 of the route-change plan. Version string
-`larkin-cpp 0.3.1-Snapshot1-Phase4`. The ELF backend grows from four Linux
+`larkin-cpp 0.3.1-Snapshot1-Phase5`. The ELF backend grows from four Linux
 ABIs to **six targets**: `bare-arm64` and `bare-amd64` produce freestanding
 kernels that QEMU boots with `-kernel`, with no OS, libc, syscall, runtime or
 Python in the execution path.
@@ -1465,3 +1465,64 @@ stdlib-only rule *for that line*. `no_std` / bare-metal targets do not expose
 host-dependent modules such as `std::py`; that is a per-target capability
 boundary, not removal. Phase 5 and beyond must keep this invariant: one
 language, two compilers, one oracle, all ecosystems intact.
+
+## Phase 30 — 0.3.1-Snapshot1-Phase5: C ABI bridge on both lines
+
+**Version `larkin-cpp 0.3.1-Snapshot1-Phase5`.** The user asked to "continue
+and add a standard library: C, allowing Larkin to talk to C/C++" while
+keeping the whole ecosystem. Phase 5 therefore adds interop on **both**
+compiler lines as an additive feature.
+
+**Python line — `stdlib/std/C.lk`.** A normal Larkin module wrapping
+`ctypes` through the existing `std::py` bridge: `load`, `symbol`,
+`argtypes`, `call_i64`, `abs`. No third-party package, no new VM builtin, no
+change to `std::py` or any other module. `cpp/tests/c-bridge/py_smoke.lk`
+calls libc `abs(-42)` and prints `42`; `ci/run-tests.sh` and the Actions
+`toolchain` job assert it. This keeps "Python 3.12 stdlib only" true for the
+line it always applied to.
+
+**C++ line — `extern "C" fn` + `emit-obj`.** `cpp/src/parser.cpp` recognises
+`extern "C" fn NAME(params) -> T` as a declaration-only FnDecl with a
+conditional `abi` field (ordinary FnDecls dump exactly as before, so the
+frozen oracle is untouched); `extern` stays an IDENT in the token stream.
+`checker.cpp` records extern names and marks calls `extern_c`;
+`codegen.cpp` emits `CALL ["extern::NAME", argc]`.
+
+`cpp/src/elf.cpp` gained `ObjBackend` and `emit_obj()`: an **ELF64 ET_REL /
+EM_X86_64** object with `.text`, `.rodata`, `.rela.text`, `.symtab`,
+`.strtab`, `.shstrtab`, exporting `larkin_main` (STT_FUNC, global) and
+declaring extern C names as undefined globals. `R_X86_64_64` relocations
+resolve `movabs` string addresses against `.rodata`; `R_X86_64_PLT32`
+(addend -4) resolves `call rel32` to extern symbols. SysV AMD64 calling
+convention: up to four integer args in rdi/rsi/rdx/rcx, 16-byte alignment
+before `call`, result in rax, `ret` (not SYS_exit) back to C. Numeric
+constants are emitted as immediates in object mode — this exposed an old
+`fold_const` gap where IntLit carried as `Json::RawNumber` folded to an empty
+string; fixed generically. `Backend::exit(int stack_slots)` now lets the
+object backend clean the VM stack before `ret`; all other backends ignore the
+parameter.
+
+**Real verification.** `cpp/tests/c-bridge/main.lk` declares `c_add` /
+`c_show` and calls `c_show(c_add(20, 22))`; `bridge.c` supplies the C
+functions and a `main` that calls `larkin_main`; gcc links both and the
+program prints `c_show: 42`. `ci/cpp-cbridge.py` inspects the object with
+`readelf -h/-s/-r`, compiles/links/runs with gcc and asserts
+`expected.txt`; Actions runs it on both x86-64 and native AArch64 runners
+(the bridge itself is x86-64 only, gcc is present on both).
+
+**Editor/docs sync:** `extern` added to LazyVim syntax, Tree-sitter
+highlights, VSCode TextMate and LSP keywords + hover (130 completions in the
+VSCode smoke). New bilingual `c-interop.md` and `stdlib.md` §23;
+`tools/check-docs.py` REQUIRED list extended (64 symmetric files).
+`version/v0.3.1.md` §11 (both languages), README, `cpp/README.md`, roadmaps
+and version strings all updated; Phase 6 now carries graphics and
+`core`/`bare` stdlib tiers.
+
+**Honest boundary:** object mode supports constant arguments, up to four
+integer parameters per extern call, `.rodata` strings and `SYS_write`
+printing. User function bodies, locals, control flow, struct-by-value,
+callbacks, varargs and C++ name mangling remain for later phases; `emit-elf`
+stays zero-dependency for all six earlier targets. C calls are outside the
+VM: no bounds checks, no diagnostics, no crash isolation. Ecosystem
+preservation (Phase 29) remains a hard constraint: one language, two
+compilers, one oracle, all ecosystems intact.

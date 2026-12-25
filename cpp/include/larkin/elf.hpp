@@ -26,6 +26,15 @@ ElfResult emit_elf(const std::vector<Json>& functions,
                    const std::string& entry_function = "main",
                    const std::string& target = "amd64");
 
+// Phase 5 — emit an ELF64 ET_REL relocatable object for x86-64 (SysV ABI).
+// Unlike emit_elf this is meant to be linked with the system C toolchain:
+// the object exports `larkin_main`, refers to string constants through
+// R_X86_64_64 relocations against .rodata, and to `extern "C" fn`
+// declarations through R_X86_64_PLT32 relocations. That gives the C/C++
+// interop path a real linker while every other target stays zero-dependency.
+ElfResult emit_obj(const std::vector<Json>& functions,
+                   const std::string& entry_function = "main");
+
 bool write_file_bytes(const std::string& path, const std::vector<uint8_t>& bytes);
 
 }  // namespace larkin

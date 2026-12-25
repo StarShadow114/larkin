@@ -124,8 +124,8 @@ users write:
   Graphics (VGA text mode → framebuffer) follows the boot milestone.
 * **Staged plan.** Phase 0 freezes this release as the oracle; Phase 1 is
   C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
-  Phase 4 bare-metal QEMU boot; Phase 5 graphics and standard-library tiers
-  (`core` / `alloc` / `io` / `bare`).
+  Phase 4 bare-metal QEMU boot; Phase 5 C ABI bridge on both lines; Phase 6
+  graphics and standard-library tiers (`core` / `alloc` / `io` / `bare`).
 * **The Python ecosystem is preserved, never retired.** The C/C++ line is
   **additive, not a replacement**. Everything in `larkin/` stays: the Python
   compiler, bytecode VM, incremental cache, bilingual diagnostics and message
@@ -147,7 +147,7 @@ Python implementation itself. 0.2.5 keeps those rules intact as the last
 fully Python, fully bytecode release, and that release stays supported
 alongside the 0.3 line.
 
-**Phases 1–4 are now live** as `0.3.1-Snapshot1-Phase4` under `cpp/`: a
+**Phases 1–5 are now live** as `0.3.1-Snapshot1-Phase5` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
 subset, a bytecode backend and a **six-target ELF AOT backend** (amd64 /
 arm64 / arm32 / amd32 for Linux, plus `bare-arm64` / `bare-amd64` freestanding
@@ -160,12 +160,19 @@ produces a native executable that prints `hello, larkin` with no Python at
 run time. With `--target bare-arm64` or `--target bare-amd64` it produces a
 kernel that `qemu-system-… -kernel` boots straight to a serial port.
 `ci/cpp-oracle.py` and `ci/cpp-elf-targets.py` check all of it against the
-frozen Python toolchain over a 214-file corpus (210 token streams, 126 ASTs,
+frozen Python toolchain over a 215-file corpus (211 token streams, 127 ASTs,
 54 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
 across six targets; 0 mismatches; constructs for later snapshots are
 reported as skips). GitHub Actions runs the full matrix on x86-64 and native
 AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
 jobs succeeding.
+Phase 5 adds **C/C++ interoperability on both lines without replacing anything**:
+`std::C` (`stdlib/std/C.lk`) reaches shared libraries on the Python line via
+`std::py` + `ctypes`, while `extern "C" fn` and `larkin-cpp emit-obj` emit a
+relocatable ELF64 object exporting `larkin_main` that gcc links with real C
+code. `ci/cpp-cbridge.py` and the Actions matrix verify `c_show: 42`; see
+[C and C++ Interoperability](docs/en/c-interop.md).
+
 See [What's new in v0.3.1](docs/en/version/v0.3.1.md)
 for the mapping and status. The `./bin/larkin` toolchain described everywhere
 else in this README is still the Python 0.2.5 reference implementation.
