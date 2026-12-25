@@ -1577,3 +1577,13 @@ Phase 24/25/28 version strings (which an earlier blanket replace had
 incorrectly bumped to Phase5) restored. `tools/check-docs.py` remains at 64
 symmetric files. Ecosystem preservation (Phase 29) still holds: one language,
 two compilers, one oracle, all ecosystems intact.
+
+### Phase 31 CI follow-up
+
+The first Actions run of Phase 6 failed on the amd64 runner with an uncaught
+`subprocess.TimeoutExpired` from `ci/cpp-kernel.py`: a halted bare-metal
+kernel never exits QEMU, so `subprocess.run(..., timeout=30)` always raises.
+The script now mirrors the workflow's `timeout 20 qemu-system-x86_64 ...`
+step — output goes to a log file, `TimeoutExpired` is the expected outcome,
+and the serial text is checked against the VM's lines afterwards. No other
+line of the Phase 6 implementation changed.

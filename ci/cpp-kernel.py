@@ -122,12 +122,23 @@ def main() -> int:
                   f"({len(data)} bytes)")
 
             if qemu:
-                boot = run([qemu, "-m", "64", "-kernel", str(bare),
-                            "-nographic", "-serial", "mon:stdio"], timeout=30)
+                # A halted bare-metal kernel never exits QEMU, so reaching the
+                # timeout is the expected outcome: use `timeout` the same way
+                # the workflow's visual-proof step does and inspect the log.
+                log = tmp / (name + "-boot.log")
+                with log.open("wb") as out:
+                    try:
+                        subprocess.run(
+                            [qemu, "-m", "64", "-kernel", str(bare),
+                             "-nographic", "-serial", "mon:stdio"],
+                            stdout=out, stderr=subprocess.STDOUT, timeout=30)
+                    except subprocess.TimeoutExpired:
+                        pass   # expected: the kernel halts, QEMU stays alive
+                boot_text = log.read_text(encoding="utf-8", errors="replace")
                 for line in expected.splitlines():
-                    if line and line not in boot.stdout:
+                    if line and line not in boot_text:
                         print(f"FAIL {name}: QEMU serial missing "
-                              f"{line!r}: {boot.stdout!r} {boot.stderr!r}",
+                              f"{line!r}: {boot_text!r}",
                               file=sys.stderr)
                         return 1
                 print(f"{name}: QEMU boot serial matched VM")
