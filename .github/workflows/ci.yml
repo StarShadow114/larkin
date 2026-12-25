@@ -198,6 +198,16 @@ jobs:
             tail -40 /tmp/elf-targets.log | sed 's/^/::error::elf: /'
           fi
           exit "$rc"
+      - name: Phase 6 linked kernels — amd64 execution, bare-metal images
+        run: |
+          set +e
+          python ci/cpp-kernel.py > /tmp/kernel.log 2>&1
+          rc=$?
+          cat /tmp/kernel.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/kernel.log | sed 's/^/::error::kernel: /'
+          fi
+          exit "$rc"
       - name: C ABI bridge — link emit-obj with real C code and run it
         run: |
           set +e

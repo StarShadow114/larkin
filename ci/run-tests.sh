@@ -55,12 +55,13 @@ else
 fi
 echo
 
-echo "== C++ compiler line (0.3.1-Snapshot1-Phase5) against the Python oracle =="
+echo "== C++ compiler line (0.3.1-Snapshot1-Phase6) against the Python oracle =="
 if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   ./cpp/build.sh
   "$PYTHON" ci/cpp-oracle.py
   "$PYTHON" ci/cpp-elf-targets.py
   "$PYTHON" ci/cpp-cbridge.py
+  "$PYTHON" ci/cpp-kernel.py
 else
   echo "no C++ compiler available; C++ oracle checks skipped"
 fi

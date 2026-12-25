@@ -1,0 +1,16 @@
+/// Phase 6: nested calls, local slots and a counted loop.
+fn step(x: Int) -> Int { return x + 1 }
+
+fn run(n: Int) -> Int {
+    mut acc = 0
+    mut k = 0
+    while k < n {
+        acc = acc + step(k)
+        ++k
+    }
+    return acc
+}
+
+fn main() -> Void {
+    [run(4) == 10] println("nested ok")
+}

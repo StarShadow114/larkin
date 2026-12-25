@@ -1,0 +1,12 @@
+/// Phase 6: arithmetic, comparisons and an early return.
+fn clamp(n: Int) -> Int {
+    if n > 10 { return 10 }
+    return n
+}
+
+fn main() -> Void {
+    mut x = 12
+    x = x * 2 - 4
+    [x == 20] println("arith ok")
+    [clamp(99) == 10] println("clamp ok")
+}

@@ -372,13 +372,18 @@ class FunctionCompiler {
     if (k == "IfExpr") {
       compile_expr(first(n, "cond"));
       int else_jump = emit_jump(JUMP_IF_FALSE);
-      compile_block(first(n, "then"), true);
+      // Phase 6: `[condition] statement` stores a *statement* node in `then`,
+      // not a Block. Compiling it as a block silently dropped the statement.
+      NodePtr then = first(n, "then");
+      if (then && then->kind == "Block") compile_block(then, true);
+      else compile_expr(then);
       int end_jump = emit_jump(JUMP);
       patch(else_jump);
       NodePtr else_ = first(n, "else_");
       if (!else_) emit(NIL, {}, n->span);
       else if (else_->kind == "IfExpr") compile_expr(else_);
-      else compile_block(else_, true);
+      else if (else_->kind == "Block") compile_block(else_, true);
+      else compile_expr(else_);
       patch(end_jump);
       return;
     }

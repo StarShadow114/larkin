@@ -44,6 +44,7 @@ class Parser {
   std::string unsupported_;
   int bracket_depth_ = 0;
   bool no_range_ = false;  // inside `[ ... ]`, `..` belongs to a slice
+  bool allow_struct_literal_ = true;  // false while parsing a condition
 
   const Token& current() const { return t_[std::min(index_, t_.size() - 1)]; }
   const Token& peek(size_t off = 1) const {
@@ -400,7 +401,9 @@ class Parser {
     if (tok.kind == "IDENT") {
       advance();
       NodePtr var = node("Var", sp, {{"name", s(tok.text)}});
-      if (at("{")) { unsupported("struct literal"); return var; }
+      if (allow_struct_literal_ && at("{")) {
+        unsupported("struct literal"); return var;
+      }
       return var;
     }
     if (tok.kind == "$" ) { unsupported("string interpolation"); advance(); return node("StrLit", sp, {{"value", s("")}}); }
@@ -536,10 +539,20 @@ class Parser {
            after == "mut" || after == "if" || after == "return";
   }
 
+  // Phase 6: an identifier directly before a block in a condition is the
+  // condition's last operand (`while k < n {`), not a struct literal.
+  NodePtr parse_cond_expr() {
+    bool saved = allow_struct_literal_;
+    allow_struct_literal_ = false;
+    NodePtr e = parse_expr();
+    allow_struct_literal_ = saved;
+    return e;
+  }
+
   NodePtr parse_if() {
     Token start = current();
     advance();  // if
-    NodePtr cond = parse_expr();
+    NodePtr cond = parse_cond_expr();
     NodePtr then = parse_block();
     NodePtr else_ = nullptr;
     skip_newline_before({"else"});
@@ -556,7 +569,7 @@ class Parser {
   NodePtr parse_while() {
     Token start = current();
     advance();
-    NodePtr cond = parse_expr();
+    NodePtr cond = parse_cond_expr();
     NodePtr body = parse_block();
     return node("WhileExpr", merge(start.span, prev_span()),
                 {{"cond", n(cond)}, {"body", n(body)}});
@@ -571,7 +584,7 @@ class Parser {
     if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
     std::string name = advance().text;
     if (!expect("in")) return nullptr;
-    NodePtr iterable = parse_expr();
+    NodePtr iterable = parse_cond_expr();
     NodePtr body = parse_block();
     std::vector<Field> fields = {{"name", s(name)}, {"iterable", n(iterable)},
                                  {"body", n(body)}};

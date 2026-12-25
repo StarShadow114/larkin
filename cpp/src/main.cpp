@@ -1,6 +1,6 @@
 // larkin-cpp — 0.3.1-Snapshot1-Phase5 command line entry point.
 // Subcommands: --version, dump-tokens, dump-ast, check, dump-unit,
-// emit-elf, emit-elf-targets, emit-obj.
+// emit-elf, emit-elf-targets, emit-obj, emit-kernel.
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -13,7 +13,7 @@
 #include "larkin/parser.hpp"
 
 #ifndef LARKIN_CPP_VERSION
-#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase5"
+#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase6"
 #endif
 
 namespace {
@@ -223,9 +223,49 @@ int cmd_emit_obj(const std::string& path, const std::string& out_path) {
   return 0;
 }
 
+int cmd_emit_kernel(const std::string& path, const std::string& out_path,
+                    const std::string& target) {
+  Frontend f = load(path);
+  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
+  if (!u.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(u.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  larkin::ElfResult e = larkin::emit_kernel(u.functions, "main", target);
+  if (!e.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(e.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty()
+      ? f.module_path + (target == "bare-amd64" ? "-bare.elf" : "-kernel.elf")
+      : out_path;
+  if (!larkin::write_file_bytes(out_file, e.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  Json j = Json::object();
+  j.add("output", Json::string(out_file));
+  j.add("target", Json::string(target));
+  j.add("functions", Json::integer(static_cast<int64_t>(u.functions.size())));
+  j.add("format", Json::string(target == "bare-amd64"
+                                   ? "ELF32 ET_EXEC multiboot"
+                                   : "ELF64 ET_EXEC"));
+  j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
+  j.add("code_bytes", Json::integer(static_cast<int64_t>(e.code_size)));
+  j.add("rodata_bytes", Json::integer(static_cast<int64_t>(e.rodata_size)));
+  std::printf("%s\n", j.dump(2).c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(stderr,
-      "larkin-cpp %s — C++ compiler line (Phase 5)\n"
+      "larkin-cpp %s — C++ compiler line (Phase 6)\n"
       "usage: larkin-cpp --version\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"
@@ -233,7 +273,8 @@ void usage() {
       "       larkin-cpp dump-unit FILE\n"
       "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32|bare-arm64|bare-amd64]\n"
       "       larkin-cpp emit-elf-targets\n"
-      "       larkin-cpp emit-obj FILE [-o OUT]\n",
+      "       larkin-cpp emit-obj FILE [-o OUT]\n"
+      "       larkin-cpp emit-kernel FILE [-o OUT] [--target amd64|bare-amd64]\n",
       LARKIN_CPP_VERSION);
 }
 
@@ -282,6 +323,15 @@ int main(int argc, char** argv) {
     }
     if (path.empty()) { usage(); return 2; }
     return cmd_dump_tokens(path, as_json);
+  }
+  if (args[0] == "emit-kernel") {
+    if (args.size() < 2) { usage(); return 2; }
+    std::string out, target = "amd64";
+    for (size_t i = 2; i + 1 < args.size(); ++i) {
+      if (args[i] == "-o") out = args[i + 1];
+      if (args[i] == "--target") target = args[i + 1];
+    }
+    return cmd_emit_kernel(args[1], out, target);
   }
   if (args[0] == "emit-obj") {
     if (args.size() < 2) { usage(); return 2; }

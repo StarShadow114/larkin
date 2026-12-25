@@ -1197,11 +1197,11 @@ bilingual diagnostic renderer are all explicitly out of scope here.
 `cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
 now has 31 pages per language (62 symmetric files).
 
-## Phase 24 — 0.3.1-Snapshot1-Phase5: checker subset + bytecode backend
+## Phase 24 — 0.3.1-Snapshot1-Phase2: checker subset + bytecode backend
 
 Phase 2 of the route-change plan, keeping the same frozen Python 0.2.5
 oracle and the same restricted C++17 discipline. Version string:
-`larkin-cpp 0.3.1-Snapshot1-Phase5`.
+`larkin-cpp 0.3.1-Snapshot1-Phase2`.
 
 **New modules:** `cpp/include/larkin/checker.hpp` + `cpp/src/checker.cpp`
 reproduce the checker→codegen annotation contract (§3 of
@@ -1237,9 +1237,9 @@ Build is warning-clean; `tools/check-docs.py` passes (62 symmetric files).
 Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2+3
 note, CMake and `ci/run-tests.sh` version strings.
 
-## Phase 25 — 0.3.1-Snapshot1-Phase5: multi-target ELF AOT backend
+## Phase 25 — 0.3.1-Snapshot1-Phase3: multi-target ELF AOT backend
 
-Version string `larkin-cpp 0.3.1-Snapshot1-Phase5`. New modules
+Version string `larkin-cpp 0.3.1-Snapshot1-Phase3`. New modules
 `cpp/include/larkin/elf.hpp` + `cpp/src/elf.cpp` translate the Phase 2
 Function JSON into a **freestanding ELF executable for four Linux ABIs**,
 with no linker, assembler, libc, cross toolchain or third-party tool: ELF
@@ -1382,10 +1382,10 @@ for real — amd64 and arm64 natively on their respective runners, arm32 and
 amd32 through QEMU — and match `larkin.vm.VM`. Local `ci/run-tests.sh`
 still passes with its honest static fallback.
 
-## Phase 28 — 0.3.1-Snapshot1-Phase5: bare-metal QEMU kernels
+## Phase 28 — 0.3.1-Snapshot1-Phase4: bare-metal QEMU kernels
 
 Phase 4 of the route-change plan. Version string
-`larkin-cpp 0.3.1-Snapshot1-Phase5`. The ELF backend grows from four Linux
+`larkin-cpp 0.3.1-Snapshot1-Phase4`. The ELF backend grows from four Linux
 ABIs to **six targets**: `bare-arm64` and `bare-amd64` produce freestanding
 kernels that QEMU boots with `-kernel`, with no OS, libc, syscall, runtime or
 Python in the execution path.
@@ -1529,3 +1529,51 @@ stays zero-dependency for all six earlier targets. C calls are outside the
 VM: no bounds checks, no diagnostics, no crash isolation. Ecosystem
 preservation (Phase 29) remains a hard constraint: one language, two
 compilers, one oracle, all ecosystems intact.
+
+## Phase 31 — 0.3.1-Snapshot1-Phase6: linked kernel AOT subset
+
+**Version `larkin-cpp 0.3.1-Snapshot1-Phase6`.** The user said "continue"
+after Phase 5; the next item on the plan was to make the AOT subset usable for
+writing a kernel (functions, locals, control flow), with graphics moved to
+Phase 7.
+
+**`emit_kernel()` + `emit-kernel` subcommand.** `cpp/src/elf.cpp` now links
+**every** compiled Larkin function into one image instead of translating only
+`main`. Two new backends (`KernelAmd64Backend`, `KernelBareAmd64Backend`)
+derive from the existing AMD64 / bare-i386 emitters and add: a real stack
+frame (`prologue`/`ret`), `LOAD_LOCAL`/`STORE_LOCAL` slots, `call rel32` with
+argument-slot cleanup and `rax` result, `jmp rel32` / `jz` / `jnz` patched
+from instruction-index maps, integer immediates, and `ADD`/`SUB`/`MUL`/`DIV`/
+`MOD` + six `cmp`/`setcc` comparisons + `AND`/`OR`/`XOR`/`SHL`/`SHR`. The
+`Backend` interface gained Phase-6 hooks with defaults so all six earlier
+`emit-elf` targets and `emit-obj` behave exactly as before. A startup stub
+calls the entry function then exits (`SYS_exit`) or halts (`cli; hlt; jmp .`);
+bare mode also runs `init_stack`.
+
+**Two front-end bugs found by the corpus.** (1) `codegen.cpp::IfExpr`
+compiled a single-statement `then` (produced by `[condition] statement`) as a
+`Block`, silently emitting `NIL` and dropping the statement — fixed by
+handling non-Block `then`/`else_` with `compile_expr`. (2) `parser.cpp`
+mistook the `n {` in `while k < n {` for a struct literal; struct-literal
+detection is now disabled while parsing `if`/`while` conditions and `for`
+iterables (`parse_cond_expr`). Oracle AST matches rose 127 → 131, bytecode
+units 54 → 57, with 0 mismatches.
+
+**Real verification.** `cpp/tests/kernel/` has three programs: `main`
+(function call + counted loop + locals + conditional expansion), `arith`
+(arithmetic, comparison, early return), `nested` (nested calls, parameterised
+loop). `ci/cpp-kernel.py` runs each amd64 ELF and compares stdout
+byte-for-byte with the frozen Python VM, checks the bare-amd64 ELF32 header
+and multiboot magic, and boots the bare image under `qemu-system-x86_64` when
+present (serial must contain the VM's lines). It branches on
+`platform.machine()` so the native AArch64 Actions runner reports honest
+static-only skips. `ci/run-tests.sh` and the C++ Actions job both run it; the
+amd64 runner has QEMU and really boots all three bare kernels.
+
+**Docs:** bilingual `version/v0.3.1.md` §12, README, `cpp/README.md`, roadmap
+(Phase 7 = graphics + `core`/`bare` tiers), version strings in
+`cpp/build.sh` / `cpp/CMakeLists.txt` / `main.cpp`, and the historical
+Phase 24/25/28 version strings (which an earlier blanket replace had
+incorrectly bumped to Phase5) restored. `tools/check-docs.py` remains at 64
+symmetric files. Ecosystem preservation (Phase 29) still holds: one language,
+two compilers, one oracle, all ecosystems intact.

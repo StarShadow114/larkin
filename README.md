@@ -125,7 +125,8 @@ users write:
 * **Staged plan.** Phase 0 freezes this release as the oracle; Phase 1 is
   C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
   Phase 4 bare-metal QEMU boot; Phase 5 C ABI bridge on both lines; Phase 6
-  graphics and standard-library tiers (`core` / `alloc` / `io` / `bare`).
+  linked-kernel AOT subset (functions, locals, control flow); Phase 7 graphics
+  and standard-library tiers (`core` / `alloc` / `io` / `bare`).
 * **The Python ecosystem is preserved, never retired.** The C/C++ line is
   **additive, not a replacement**. Everything in `larkin/` stays: the Python
   compiler, bytecode VM, incremental cache, bilingual diagnostics and message
@@ -147,7 +148,7 @@ Python implementation itself. 0.2.5 keeps those rules intact as the last
 fully Python, fully bytecode release, and that release stays supported
 alongside the 0.3 line.
 
-**Phases 1–5 are now live** as `0.3.1-Snapshot1-Phase5` under `cpp/`: a
+**Phases 1–6 are now live** as `0.3.1-Snapshot1-Phase6` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
 subset, a bytecode backend and a **six-target ELF AOT backend** (amd64 /
 arm64 / arm32 / amd32 for Linux, plus `bare-arm64` / `bare-amd64` freestanding
@@ -166,6 +167,15 @@ across six targets; 0 mismatches; constructs for later snapshots are
 reported as skips). GitHub Actions runs the full matrix on x86-64 and native
 AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
 jobs succeeding.
+Phase 6 turns the AOT subset into something **you can actually write a kernel
+with**: `larkin-cpp emit-kernel` links all compiled Larkin functions into one
+image with a real stack frame, local slots, internal `call rel32`, conditional
+and unconditional `jmp rel32`, and arithmetic/comparison opcodes. Targets:
+`amd64` (Linux syscall) and `bare-amd64` (multiboot, COM1). `ci/cpp-kernel.py`
+runs the amd64 ELF against the frozen Python VM oracle, checks the ELF32
+multiboot image, and boots it in QEMU on the Actions runner. The earlier
+six-target `emit-elf` path is unchanged.
+
 Phase 5 adds **C/C++ interoperability on both lines without replacing anything**:
 `std::C` (`stdlib/std/C.lk`) reaches shared libraries on the Python line via
 `std::py` + `ctypes`, while `extern "C" fn` and `larkin-cpp emit-obj` emit a

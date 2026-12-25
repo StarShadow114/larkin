@@ -97,6 +97,20 @@ class Backend {
   virtual void push_num(int64_t v) { push_addr(static_cast<uint64_t>(v)); }
   virtual void call_extern(const std::string&, int) {}
 
+  // ---- Phase 6: linked-kernel subset (functions, locals, control flow) ----
+  // Defaults make every pre-Phase-6 backend behave exactly as before.
+  virtual bool kernel() const { return false; }
+  virtual void prologue(int /*params*/, int /*slots*/) {}
+  virtual void ret(int /*stack_slots*/) { exit(0); }
+  virtual void load_local(int /*slot*/) {}
+  virtual void store_local(int /*slot*/) {}
+  virtual void arith(int /*op*/) {}
+  // Both return the offset of the rel32 immediate inside .text for patching.
+  virtual size_t jump(bool /*conditional*/, bool /*if_true*/) { return 0; }
+  virtual size_t call_internal(int /*argc*/ = 0) { return 0; }
+  virtual void patch(size_t /*imm_off*/, size_t /*target_off*/) {}
+  size_t pc() const { return e_.out.size(); }
+
  protected:
   Emitter& e_;
 };
@@ -349,6 +363,182 @@ class BareAmd64Backend : public Amd32Backend {
   }
 };
 
+// --- Phase 6: linked-kernel subset ---------------------------------------
+// These two backends keep the pre-Phase-6 emitters (syscall / COM1 writes,
+// arithmetic helpers) but add a real stack frame, local slots, internal calls
+// and rel32 jumps, so the AOT subset can express functions and loops.
+// `patch` is called once the final code layout is known.
+class KernelAmd64Backend : public Amd64Backend {
+ public:
+  explicit KernelAmd64Backend(Emitter& e) : Amd64Backend(e) {}
+  bool kernel() const override { return true; }
+
+  void prologue(int params, int slots) override {
+    params_ = params;
+    e_.u8(0x55);                       // push rbp
+    e_.bytes({0x48, 0x89, 0xE5});     // mov rbp, rsp
+    int own = slots - params;
+    if (own > 0) { e_.bytes({0x48, 0x83, 0xEC});
+                   e_.u8(static_cast<uint8_t>(own * 8)); }
+  }
+  void ret(int) override {
+    e_.u8(0x58);                       // pop rax — the Larkin return value
+    e_.bytes({0x48, 0x89, 0xEC, 0x5D, 0xC3});  // mov rsp,rbp; pop rbp; ret
+  }
+  void load_local(int slot) override { load(slot); }
+  void store_local(int slot) override { store(slot); }
+  void arith(int op) override {
+    e_.bytes({0x5B, 0x58});           // pop rbx; pop rax
+    switch (op) {
+      case 26: e_.bytes({0x48, 0x01, 0xD8}); break;             // add
+      case 27: e_.bytes({0x48, 0x29, 0xD8}); break;             // sub
+      case 28: e_.bytes({0x48, 0x0F, 0xAF, 0xC3}); break;       // imul
+      case 29: e_.bytes({0x48, 0x99, 0x48, 0xF7, 0xFB}); break;// cqo; idiv
+      case 30: e_.bytes({0x48, 0x99, 0x48, 0xF7, 0xFB,
+                         0x48, 0x89, 0xD0}); break;             // remainder
+      case 35: case 36: case 37: case 38: case 39: case 40:
+        e_.bytes({0x48, 0x39, 0xD8, 0x0F});                     // cmp rax,rbx
+        e_.u8(cc_byte(op)); e_.u8(0xC0);                         // setcc al
+        e_.bytes({0x48, 0x0F, 0xB6, 0xC0});                     // movzx rax,al
+        break;
+      case 41: e_.bytes({0x48, 0x21, 0xD8}); break;
+      case 42: e_.bytes({0x48, 0x09, 0xD8}); break;
+      case 43: e_.bytes({0x48, 0x31, 0xD8}); break;
+      case 44: e_.bytes({0x48, 0x89, 0xD9, 0x48, 0xD3, 0xE0}); break;
+      case 45: e_.bytes({0x48, 0x89, 0xD9, 0x48, 0xD3, 0xE8}); break;
+      default: bad_ = "arithmetic opcode " + std::to_string(op);
+    }
+    e_.u8(0x50);                      // push rax
+  }
+  size_t jump(bool conditional, bool if_true) override {
+    if (conditional) {
+      e_.bytes({0x58, 0x48, 0x85, 0xC0});       // pop rax; test rax,rax
+      e_.u8(0x0F); e_.u8(if_true ? 0x85 : 0x84);
+    } else e_.u8(0xE9);
+    size_t imm = e_.out.size(); e_.u32(0);
+    return imm;
+  }
+  size_t call_internal(int argc) override {
+    e_.u8(0xE8); size_t imm = e_.out.size(); e_.u32(0);
+    if (argc > 0) { e_.bytes({0x48, 0x83, 0xC4});
+                    e_.u8(static_cast<uint8_t>(argc * 8)); }  // drop args
+    e_.u8(0x50);                     // push rax (call result)
+    return imm;
+  }
+  void patch(size_t imm, size_t target) override {
+    uint32_t rel = static_cast<uint32_t>(
+        static_cast<int64_t>(target) - static_cast<int64_t>(imm + 4));
+    for (int i = 0; i < 4; ++i) e_.out[imm + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
+  }
+  const std::string& bad() const { return bad_; }
+
+ public:
+  static uint8_t cc_byte_public(int op) { return cc_byte(op); }
+
+ protected:
+  static uint8_t cc_byte(int op) {
+    switch (op) { case 35: return 0x94; case 36: return 0x95;
+                  case 37: return 0x9C; case 38: return 0x9E;
+                  case 39: return 0x9F; default: return 0x9D; }
+  }
+  int params_ = 0;
+  std::string bad_;
+  int64_t disp(int slot) const {
+    if (slot < params_) return 16 + 8 * (params_ - 1 - slot);
+    return -8 * (slot - params_ + 1);
+  }
+  void load(int slot) {
+    e_.bytes({0x48, 0x8B, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+    e_.u8(0x50);
+  }
+  void store(int slot) {
+    e_.u8(0x58);
+    e_.bytes({0x48, 0x89, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+  }
+};
+
+// The bare-metal i386 twin: identical structure, 32-bit registers and 4-byte
+// slots, COM1 output inherited from BareAmd64Backend.
+class KernelBareAmd64Backend : public BareAmd64Backend {
+ public:
+  explicit KernelBareAmd64Backend(Emitter& e) : BareAmd64Backend(e) {}
+  bool kernel() const override { return true; }
+
+  void prologue(int params, int slots) override {
+    params_ = params;
+    e_.u8(0x55);                       // push ebp
+    e_.bytes({0x89, 0xE5});           // mov ebp, esp
+    int own = slots - params;
+    if (own > 0) { e_.bytes({0x83, 0xEC});
+                   e_.u8(static_cast<uint8_t>(own * 4)); }
+  }
+  void ret(int) override {
+    e_.u8(0x58);                       // pop eax
+    e_.bytes({0x89, 0xEC, 0x5D, 0xC3}); // mov esp,ebp; pop ebp; ret
+  }
+  void load_local(int slot) override {
+    e_.bytes({0x8B, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+    e_.u8(0x50);
+  }
+  void store_local(int slot) override {
+    e_.u8(0x58);
+    e_.bytes({0x89, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+  }
+  void arith(int op) override {
+    e_.bytes({0x5B, 0x58});           // pop ebx; pop eax
+    switch (op) {
+      case 26: e_.bytes({0x01, 0xD8}); break;
+      case 27: e_.bytes({0x29, 0xD8}); break;
+      case 28: e_.bytes({0x0F, 0xAF, 0xC3}); break;
+      case 29: e_.bytes({0x99, 0xF7, 0xFB}); break;
+      case 30: e_.bytes({0x99, 0xF7, 0xFB, 0x89, 0xD0}); break;
+      case 35: case 36: case 37: case 38: case 39: case 40:
+        e_.bytes({0x39, 0xD8, 0x0F});
+        e_.u8(KernelAmd64Backend::cc_byte_public(op)); e_.u8(0xC0);
+        e_.bytes({0x0F, 0xB6, 0xC0});
+        break;
+      case 41: e_.bytes({0x21, 0xD8}); break;
+      case 42: e_.bytes({0x09, 0xD8}); break;
+      case 43: e_.bytes({0x31, 0xD8}); break;
+      case 44: e_.bytes({0x89, 0xD9, 0xD3, 0xE0}); break;
+      case 45: e_.bytes({0x89, 0xD9, 0xD3, 0xE8}); break;
+      default: bad_ = "arithmetic opcode " + std::to_string(op);
+    }
+    e_.u8(0x50);
+  }
+  size_t jump(bool conditional, bool if_true) override {
+    if (conditional) {
+      e_.bytes({0x58, 0x85, 0xC0});
+      e_.u8(0x0F); e_.u8(if_true ? 0x85 : 0x84);
+    } else e_.u8(0xE9);
+    size_t imm = e_.out.size(); e_.u32(0);
+    return imm;
+  }
+  size_t call_internal(int argc) override {
+    e_.u8(0xE8); size_t imm = e_.out.size(); e_.u32(0);
+    if (argc > 0) { e_.bytes({0x83, 0xC4});
+                    e_.u8(static_cast<uint8_t>(argc * 4)); }  // drop args
+    e_.u8(0x50);
+    return imm;
+  }
+  void patch(size_t imm, size_t target) override {
+    uint32_t rel = static_cast<uint32_t>(
+        static_cast<int64_t>(target) - static_cast<int64_t>(imm + 4));
+    for (int i = 0; i < 4; ++i) e_.out[imm + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
+  }
+  const std::string& bad() const { return bad_; }
+
+ private:
+  int params_ = 0;
+  std::string bad_;
+  int64_t disp(int slot) const {
+    if (slot < params_) return 8 + 4 * (params_ - 1 - slot);
+    return -4 * (slot - params_ + 1);
+  }
+};
+
 struct ConstEntry;   // defined in the JSON helpers section below
 
 // --- Phase 5: relocatable x86-64 object for C/C++ interop -----------------
@@ -509,6 +699,13 @@ struct StackSlot {
   std::string text;      // folded text (bare-metal backend expands it)
 };
 
+struct KernelPatch {
+  size_t imm = 0;        // rel32 immediate offset inside .text
+  std::string fn;        // owning function (for pc lookup, or call target)
+  int pc = -1;           // target instruction index for jumps
+  bool is_call = false;
+};
+
 struct Translator {
   const Json& fn;
   Backend& be;
@@ -517,6 +714,9 @@ struct Translator {
   std::string unsupported;
   std::vector<StackSlot> stack;
   bool allow_extern = false;
+  bool allow_kernel = false;
+  std::vector<KernelPatch>* patches = nullptr;
+  std::vector<size_t> pc_offsets;
 
   Translator(const Json& f, Backend& b, std::vector<ConstEntry>& c, uint64_t nl)
       : fn(f), be(b), consts(c), newline_addr(nl) {}
@@ -536,6 +736,7 @@ struct Translator {
     const auto* consts_arr = json_arr(fn, "consts");
     if (!code_arr || !consts_arr) { fail("malformed function"); return; }
     for (const Json& iv : *code_arr) {
+      pc_offsets.push_back(be.pc());
       if (iv.kind != Json::Kind::Array || iv.arr.empty()) {
         fail("malformed instruction");
         continue;
@@ -553,7 +754,7 @@ struct Translator {
           }
           const ConstEntry& c = consts[num1];
           if (c.tag == "fn") { fail("first-class function"); break; }
-          if (c.tag == "int" && allow_extern) {
+          if (c.tag == "int" && (allow_extern || allow_kernel)) {
             // Object backend: a C ABI integer is an immediate value, not the
             // address of its folded text (which is what the syscall-only
             // executable backends use).
@@ -597,18 +798,43 @@ struct Translator {
             for (int k = 0; k < argc; ++k) pop_slot();
             be.call_extern(arg1.substr(8), argc);
             stack.push_back({Slot::Num, 0, ""});
+          } else if (allow_kernel && patches) {
+            int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+            size_t imm = be.call_internal(argc);
+            patches->push_back({imm, arg1, -1, true});
+            stack.push_back({Slot::Num, 0, ""});
           } else fail("call " + arg1);
           break;
         }
         case 22:  // RETURN
         case 0:   // HALT
-          be.exit(static_cast<int>(stack.size())); break;
+          if (allow_kernel) be.ret(static_cast<int>(stack.size()));
+          else be.exit(static_cast<int>(stack.size()));
+          break;
+        case 6:   // LOAD_LOCAL
+          if (allow_kernel) { be.load_local(static_cast<int>(num1));
+                              stack.push_back({Slot::Num, 0, ""}); }
+          else fail("opcode 6");
+          break;
+        case 7:   // STORE_LOCAL
+          if (allow_kernel) { be.store_local(static_cast<int>(num1));
+                              pop_slot(); }
+          else fail("opcode 7");
+          break;
+        case 23: case 24: case 25: {  // JUMP / JUMP_IF_FALSE / JUMP_IF_TRUE
+          if (!allow_kernel || !patches) { fail("jump opcode"); break; }
+          size_t imm = be.jump(op != 23, op == 25);
+          patches->push_back({imm, "", static_cast<int>(num1), false});
+          if (op != 23) pop_slot();
+          break;
+        }
         case 26: case 27: case 28: case 29: case 30: case 31:
         case 35: case 36: case 37: case 38: case 39: case 40:
         case 41: case 42: case 43: case 44: case 45: {
           if (stack.size() < 2) { fail("stack underflow"); break; }
           pop_slot(); pop_slot();
-          if (op == 26) be.add();
+          if (allow_kernel) be.arith(op);
+          else if (op == 26) be.add();
           else if (op == 27) be.sub();
           else fail("arithmetic opcode " + std::to_string(op));
           stack.push_back({Slot::Num, 0, ""});
@@ -936,6 +1162,149 @@ ElfResult emit_obj(const std::vector<Json>& functions,
     put_u64(image, p + 48, sc.align);
     put_u64(image, p + 56, sc.entsize);
   }
+  result.bytes = std::move(image);
+  result.code_size = code.out.size();
+  result.rodata_size = rodata.out.size();
+  return result;
+}
+
+// ---- Phase 6: multi-function linked kernel emitter ------------------------
+ElfResult emit_kernel(const std::vector<Json>& functions,
+                      const std::string& entry_function,
+                      const std::string& target_name) {
+  ElfResult result;
+  bool bare = target_name == "bare-amd64";
+  if (target_name != "amd64" && !bare) {
+    result.unsupported = "kernel target " + target_name + " not supported";
+    return result;
+  }
+  const TargetInfo* target = find_target(target_name);
+  if (!target) { result.unsupported = "unknown target " + target_name;
+                 return result; }
+
+  // Order functions so the entry is first (startup falls through / calls it).
+  std::vector<const Json*> ordered;
+  std::string suffix = "::" + entry_function;
+  for (const Json& f : functions) {
+    std::string name = json_str(f, "name");
+    if (name.size() >= suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      ordered.push_back(&f); break;
+    }
+  }
+  if (ordered.empty()) {
+    result.unsupported = "no entry function " + entry_function;
+    return result;
+  }
+  for (const Json& f : functions)
+    if (&f != ordered[0]) ordered.push_back(&f);
+
+  // All constants live in one .rodata; each ConstEntry remembers its address.
+  std::vector<std::vector<ConstEntry>> consts_by_fn;
+  Emitter rodata;
+  if (bare) {
+    rodata.u32(0x1BADB002); rodata.u32(0x00000003);
+    rodata.u32(0xE4524FFB);   // multiboot magic / flags / checksum
+  }
+  for (const Json* f : ordered) {
+    std::vector<ConstEntry> cs;
+    if (const auto* arr = json_arr(*f, "consts")) {
+      for (const Json& cv : *arr) {
+        ConstEntry c;
+        c.tag = json_str(cv, "t");
+        c.text = fold_const(cv);
+        size_t nul = c.text.find('\0');
+        if (nul != std::string::npos) c.text.resize(nul);
+        c.addr = target->vaddr + target->hdrsize + rodata.out.size();
+        for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
+        rodata.u8(0);
+        cs.push_back(std::move(c));
+      }
+    }
+    consts_by_fn.push_back(std::move(cs));
+  }
+  uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
+  rodata.u8('\n'); rodata.u8(0);
+
+  size_t code_offset = target->hdrsize + rodata.out.size();
+  code_offset = (code_offset + (target->is64 ? 15 : 3)) &
+                ~static_cast<size_t>(target->is64 ? 15 : 3);
+
+  Emitter code;
+  std::unique_ptr<KernelAmd64Backend> a64;
+  std::unique_ptr<KernelBareAmd64Backend> b32;
+  Backend* be = nullptr;
+  if (bare) { b32.reset(new KernelBareAmd64Backend(code)); be = b32.get(); }
+  else { a64.reset(new KernelAmd64Backend(code)); be = a64.get(); }
+
+  // Startup stub: set up the stack on bare metal, then call the entry and
+  // exit (syscall) or halt (cli;hlt;jmp .). `call` is patched after layout.
+  if (bare) be->init_stack(target->vaddr + 0x10000);
+  size_t startup_call = be->call_internal(0);
+  if (bare) code.bytes({0xFA, 0xF4, 0xEB, 0xFE});
+  else code.bytes({0xB8, 0x3C, 0x00, 0x00, 0x00, 0x48, 0x31, 0xFF,
+                   0x0F, 0x05});
+
+  std::map<std::string, size_t> fn_offsets;
+  std::map<std::string, std::vector<size_t>> pc_offsets;
+  std::vector<KernelPatch> patches;
+  for (size_t i = 0; i < ordered.size(); ++i) {
+    const Json& f = *ordered[i];
+    std::string name = json_str(f, "name");
+    fn_offsets[name] = code.out.size();
+    int params = 0, locals = 0;
+    const Json* p = json_get(f, "params");
+    const Json* l = json_get(f, "locals");
+    if (p && p->kind == Json::Kind::Int) params = static_cast<int>(p->i);
+    if (l && l->kind == Json::Kind::Int) locals = static_cast<int>(l->i);
+    be->prologue(params, locals);
+    Translator tr(f, *be, consts_by_fn[i], newline_addr);
+    tr.allow_kernel = true;
+    tr.patches = &patches;
+    tr.run();
+    if (!tr.unsupported.empty()) {
+      result.unsupported = name + ": " + tr.unsupported; return result;
+    }
+    // Tag the jump patches emitted by this function for pc lookup.
+    for (size_t k = 0; k < patches.size(); ++k)
+      if (!patches[k].is_call && patches[k].fn.empty())
+        patches[k].fn = name;
+    pc_offsets[name] = tr.pc_offsets;
+  }
+  const std::string& bad = bare ? b32->bad() : a64->bad();
+  if (!bad.empty()) { result.unsupported = bad; return result; }
+
+  // Patch all rel32 immediates now that the code layout is fixed.
+  be->patch(startup_call, fn_offsets[json_str(*ordered[0], "name")]);
+  for (const KernelPatch& pt : patches) {
+    size_t dest = 0;
+    if (pt.is_call) {
+      auto it = fn_offsets.find(pt.fn);
+      if (it == fn_offsets.end()) {
+        result.unsupported = "call to unknown function " + pt.fn;
+        return result;
+      }
+      dest = it->second;
+    } else {
+      auto it = pc_offsets.find(pt.fn);
+      if (it == pc_offsets.end() || pt.pc < 0 ||
+          static_cast<size_t>(pt.pc) >= it->second.size()) {
+        result.unsupported = "jump to bad pc in " + pt.fn;
+        return result;
+      }
+      dest = it->second[pt.pc];
+    }
+    be->patch(pt.imm, dest);
+  }
+
+  size_t total = code_offset + code.out.size();
+  std::vector<uint8_t> image(total, 0);
+  std::vector<uint8_t> header = build_elf_header(*target,
+      target->vaddr + code_offset, total, code_offset);
+  std::copy(header.begin(), header.end(), image.begin());
+  std::copy(rodata.out.begin(), rodata.out.end(),
+            image.begin() + target->hdrsize);
+  std::copy(code.out.begin(), code.out.end(), image.begin() + code_offset);
   result.bytes = std::move(image);
   result.code_size = code.out.size();
   result.rodata_size = rodata.out.size();

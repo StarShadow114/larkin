@@ -35,6 +35,16 @@ ElfResult emit_elf(const std::vector<Json>& functions,
 ElfResult emit_obj(const std::vector<Json>& functions,
                    const std::string& entry_function = "main");
 
+// Phase 6 — multi-function linked kernel subset. Unlike emit_elf (one
+// function, compile-time folded constants) this links every compiled Larkin
+// function into one image with a real stack frame, local slots, internal
+// `call rel32`, conditional/unconditional `jmp rel32` and arithmetic /
+// comparison opcodes. Targets: "amd64" (Linux syscall) and "bare-amd64"
+// (multiboot, COM1). Other targets report `unsupported` rather than faking it.
+ElfResult emit_kernel(const std::vector<Json>& functions,
+                      const std::string& entry_function = "main",
+                      const std::string& target = "amd64");
+
 bool write_file_bytes(const std::string& path, const std::vector<uint8_t>& bytes);
 
 }  // namespace larkin

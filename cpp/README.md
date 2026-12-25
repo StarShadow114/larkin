@@ -1,4 +1,4 @@
-# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase5
+# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase6
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
 release. It is **not a replacement, ever**: the Python toolchain in `../larkin/` is
@@ -33,6 +33,9 @@ chmod +x hello.elf && ./hello.elf     # no Python at run time
 ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk --target bare-arm64 -o k64.elf
 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel k64.elf -nographic -serial mon:stdio
 ./cpp/build/larkin-cpp emit-elf-targets   # 4 Linux + 2 bare-metal targets
+./cpp/build/larkin-cpp emit-kernel cpp/tests/kernel/main.lk -o kernel.elf
+./cpp/build/larkin-cpp emit-kernel cpp/tests/kernel/main.lk \
+    --target bare-amd64 -o kernel-bare.elf
 ./cpp/build/larkin-cpp emit-obj cpp/tests/c-bridge/main.lk -o main.o
 gcc -c -O2 cpp/tests/c-bridge/bridge.c -o bridge.o
 gcc bridge.o main.o -o cbridge && ./cbridge    # c_show: 42
@@ -69,7 +72,14 @@ implementation over the whole repository corpus. Token streams must match
 structurally; `dump-ast` must be byte-identical for ported constructs;
 `dump-unit` must emit the same Function JSON as `larkin.codegen.compile_module`;
 `emit-elf` must produce a native ELF whose stdout/stderr match
-`larkin.vm.VM`. `ci/cpp-cbridge.py` links the `emit-obj` output with real C code using gcc,
+`larkin.vm.VM`. Phase 6 adds `emit-kernel`: every compiled function is linked into one image
+with a real stack frame, local slots, internal calls, jumps, arithmetic and
+comparisons. `ci/cpp-kernel.py` compares the amd64 ELF's stdout with the
+Python VM oracle, inspects the ELF32 multiboot image and (when QEMU is
+present) boots it and checks the serial output against `cpp/tests/kernel/`.
+`emit-elf` and the six earlier targets are unchanged.
+
+`ci/cpp-cbridge.py` links the `emit-obj` output with real C code using gcc,
 runs it and asserts `c_show: 42`; it also inspects `ET_REL`, the symbol table
 and the two `R_X86_64_PLT32` relocations with `readelf`. On the Python line,
 `std::C` (`stdlib/std/C.lk`) reaches libc through `std::py` + `ctypes` and is

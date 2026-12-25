@@ -1,0 +1,14 @@
+/// Phase 6: a kernel-shaped program — functions, locals, loops, control flow.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn main() -> Void {
+    mut total = 0
+    mut i = 0
+    while i < 5 {
+        total = total + add(i, 1)
+        ++i
+    }
+    [total == 15] println("kernel ok")
+}
