@@ -105,6 +105,7 @@ class Backend {
   virtual void load_local(int /*slot*/) {}
   virtual void store_local(int /*slot*/) {}
   virtual void arith(int /*op*/) {}
+  virtual void unary(int /*op*/) {}
   // Both return the offset of the rel32 immediate inside .text for patching.
   virtual size_t jump(bool /*conditional*/, bool /*if_true*/) { return 0; }
   virtual size_t call_internal(int /*argc*/ = 0) { return 0; }
@@ -410,6 +411,16 @@ class KernelAmd64Backend : public Amd64Backend {
     }
     e_.u8(0x50);                      // push rax
   }
+  void unary(int op) override {
+    e_.u8(0x58);                      // pop rax
+    if (op == 32) e_.bytes({0x48, 0xF7, 0xD8});            // neg rax
+    else if (op == 33) e_.bytes({0x48, 0x85, 0xC0, 0x0F,
+                                  0x94, 0xC0, 0x48, 0x0F,
+                                  0xB6, 0xC0});              // sete al
+    else if (op == 34) e_.bytes({0x48, 0xF7, 0xD0});      // not rax
+    else bad_ = "unary opcode " + std::to_string(op);
+    e_.u8(0x50);                      // push rax
+  }
   size_t jump(bool conditional, bool if_true) override {
     if (conditional) {
       e_.bytes({0x58, 0x48, 0x85, 0xC0});       // pop rax; test rax,rax
@@ -505,6 +516,15 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
       case 45: e_.bytes({0x89, 0xD9, 0xD3, 0xE8}); break;
       default: bad_ = "arithmetic opcode " + std::to_string(op);
     }
+    e_.u8(0x50);
+  }
+  void unary(int op) override {
+    e_.u8(0x58);                      // pop eax
+    if (op == 32) e_.bytes({0xF7, 0xD8});                  // neg eax
+    else if (op == 33) e_.bytes({0x85, 0xC0, 0x0F, 0x94,
+                                  0xC0, 0x0F, 0xB6, 0xC0});
+    else if (op == 34) e_.bytes({0xF7, 0xD0});            // not eax
+    else bad_ = "unary opcode " + std::to_string(op);
     e_.u8(0x50);
   }
   size_t jump(bool conditional, bool if_true) override {
@@ -828,7 +848,7 @@ struct Translator {
           if (op != 23) pop_slot();
           break;
         }
-        case 26: case 27: case 28: case 29: case 30: case 31:
+        case 26: case 27: case 28: case 29: case 30:
         case 35: case 36: case 37: case 38: case 39: case 40:
         case 41: case 42: case 43: case 44: case 45: {
           if (stack.size() < 2) { fail("stack underflow"); break; }
@@ -837,6 +857,13 @@ struct Translator {
           else if (op == 26) be.add();
           else if (op == 27) be.sub();
           else fail("arithmetic opcode " + std::to_string(op));
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 32: case 33: case 34: {  // NEG / NOT / BITNOT (kernel mode)
+          if (!allow_kernel) { fail("opcode " + std::to_string(op)); break; }
+          be.unary(op);
+          pop_slot();
           stack.push_back({Slot::Num, 0, ""});
           break;
         }

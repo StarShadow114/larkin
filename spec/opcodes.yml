@@ -1,0 +1,768 @@
+# Larkin bytecode ISA — single source of truth.
+#
+# Authoritative declaration of the VM instruction set. Every consumer
+# is generated or verified from THIS file:
+#
+#   tools/gen-opcodes.py     -> cpp/include/larkin/opcodes_gen.hpp
+#   tools/gen-opcodes.py     -> docs/{en,zh}/aot-coverage.md (table)
+#   ci/aot-parity.py         -> verifies larkin/bytecode.py, the C++
+#                              codegen enum and the AOT Translator cases
+#
+# Adding a language feature that emits a new opcode: add ONE entry here,
+# run tools/gen-opcodes.py, implement the case in cpp/src/elf.cpp, and
+# let ci/aot-parity.py compute the remaining gap.
+#
+# fields: id, name, operands, pops, pushes, types, layer, aot_required, note
+#   pops/pushes: integer, 'n' (operand-driven) or 'flags' (SLICE)
+#   layer: L0 integer/control/call, L1 aggregates/globals, L2 runtime services
+#   aot_required: L0 opcodes the linked AOT kernel MUST implement
+version: 1
+
+opcodes:
+  - id: 0
+    name: HALT
+    operands: []
+    pops: 0
+    pushes: 0
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "HALT — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 1
+    name: CONST
+    operands: [const]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "CONST — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 2
+    name: NIL
+    operands: []
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "NIL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 3
+    name: POP
+    operands: []
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "POP — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 4
+    name: DUP
+    operands: []
+    pops: 1
+    pushes: 2
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "DUP — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 5
+    name: SWAP
+    operands: []
+    pops: 2
+    pushes: 2
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "SWAP — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 6
+    name: LOAD_LOCAL
+    operands: [local]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "LOAD_LOCAL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 7
+    name: STORE_LOCAL
+    operands: [local]
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "STORE_LOCAL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 8
+    name: MAKE_ARRAY
+    operands: [u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "MAKE_ARRAY — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 9
+    name: INDEX
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "INDEX — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 10
+    name: INDEX_SET
+    operands: []
+    pops: 3
+    pushes: 0
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "INDEX_SET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 11
+    name: SLICE
+    operands: [flags]
+    pops: 'flags'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "SLICE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 12
+    name: MAKE_TUPLE
+    operands: [u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "MAKE_TUPLE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 13
+    name: TUPLE_GET
+    operands: [u]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "TUPLE_GET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 14
+    name: MAKE_STRUCT
+    operands: [name, u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "MAKE_STRUCT — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 15
+    name: FIELD_GET
+    operands: [u]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "FIELD_GET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 16
+    name: FIELD_SET
+    operands: [u]
+    pops: 2
+    pushes: 0
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "FIELD_SET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 17
+    name: MAKE_ENUM
+    operands: [name, tag, u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "MAKE_ENUM — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 18
+    name: ENUM_TAG
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "ENUM_TAG — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 19
+    name: ENUM_GET
+    operands: [u]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "ENUM_GET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 20
+    name: CALL
+    operands: [call, u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "CALL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 21
+    name: CALL_VALUE
+    operands: [u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "CALL_VALUE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 22
+    name: RETURN
+    operands: []
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "RETURN — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 23
+    name: JUMP
+    operands: [target]
+    pops: 0
+    pushes: 0
+    types: [any]
+    layer: L0
+    aot_required: true
+    note: "JUMP — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 24
+    name: JUMP_IF_FALSE
+    operands: [target]
+    pops: 1
+    pushes: 0
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "JUMP_IF_FALSE — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 25
+    name: JUMP_IF_TRUE
+    operands: [target]
+    pops: 1
+    pushes: 0
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "JUMP_IF_TRUE — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 26
+    name: ADD
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "ADD — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 27
+    name: SUB
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "SUB — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 28
+    name: MUL
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "MUL — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 29
+    name: DIV
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "DIV — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 30
+    name: MOD
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "MOD — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 31
+    name: POW
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L1
+    aot_required: false
+    note: "POW — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 32
+    name: NEG
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "NEG — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 33
+    name: NOT
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "NOT — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 34
+    name: BITNOT
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "BITNOT — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 35
+    name: EQ
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "EQ — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 36
+    name: NE
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "NE — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 37
+    name: LT
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "LT — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 38
+    name: LE
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "LE — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 39
+    name: GT
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "GT — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 40
+    name: GE
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [bool]
+    layer: L0
+    aot_required: true
+    note: "GE — bool operands; see docs/ARCHITECTURE.md section 5"
+  - id: 41
+    name: BITAND
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "BITAND — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 42
+    name: BITOR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "BITOR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 43
+    name: BITXOR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "BITXOR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 44
+    name: SHL
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "SHL — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 45
+    name: SHR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L0
+    aot_required: true
+    note: "SHR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 46
+    name: CAST
+    operands: [cast]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "CAST — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 47
+    name: UNWRAP
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "UNWRAP — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 48
+    name: ITER_NEW
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "ITER_NEW — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 49
+    name: ITER_NEXT
+    operands: [target]
+    pops: 1
+    pushes: 2
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "ITER_NEXT — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 50
+    name: MAKE_RANGE
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "MAKE_RANGE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 51
+    name: JUMP_IF_NOT_NIL
+    operands: [target]
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "JUMP_IF_NOT_NIL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 52
+    name: GLOBAL_GET
+    operands: [call]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "GLOBAL_GET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 53
+    name: GLOBAL_SET
+    operands: [call]
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "GLOBAL_SET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 54
+    name: LAZY_GET
+    operands: [call, call]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "LAZY_GET — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 55
+    name: RAISE
+    operands: []
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "RAISE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 56
+    name: ERROR_KIND
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ERROR_KIND — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 57
+    name: ERROR_CODE
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ERROR_CODE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 58
+    name: ERROR_FIELD
+    operands: [call]
+    pops: 2
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ERROR_FIELD — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 59
+    name: NEW_CLASS
+    operands: [name]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "NEW_CLASS — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 60
+    name: CALL_METHOD
+    operands: [call, u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L1
+    aot_required: false
+    note: "CALL_METHOD — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 61
+    name: LADD
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LADD — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 62
+    name: LSUB
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LSUB — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 63
+    name: LMUL
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LMUL — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 64
+    name: LDIV
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LDIV — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 65
+    name: LMOD
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LMOD — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 66
+    name: LPOW
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LPOW — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 67
+    name: LNEG
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LNEG — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 68
+    name: LBITAND
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LBITAND — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 69
+    name: LBITOR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LBITOR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 70
+    name: LBITXOR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LBITXOR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 71
+    name: LSHL
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LSHL — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 72
+    name: LSHR
+    operands: []
+    pops: 2
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LSHR — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 73
+    name: LBITNOT
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [int]
+    layer: L2
+    aot_required: false
+    note: "LBITNOT — int operands; see docs/ARCHITECTURE.md section 5"
+  - id: 74
+    name: ADDR_LOCAL
+    operands: [local]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ADDR_LOCAL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 75
+    name: ADDR_GLOBAL
+    operands: [call]
+    pops: 0
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ADDR_GLOBAL — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 76
+    name: LOAD_PTR
+    operands: []
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "LOAD_PTR — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 77
+    name: STORE_PTR
+    operands: []
+    pops: 2
+    pushes: 0
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "STORE_PTR — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 78
+    name: ADDR_FIELD
+    operands: [u]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ADDR_FIELD — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 79
+    name: TYPE_IS
+    operands: [type]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "TYPE_IS — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 80
+    name: SAFE_CAST
+    operands: [type]
+    pops: 1
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "SAFE_CAST — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 81
+    name: MAKE_CLOSURE
+    operands: [call, u]
+    pops: 'n'
+    pushes: 1
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "MAKE_CLOSURE — any operands; see docs/ARCHITECTURE.md section 5"
+  - id: 82
+    name: ASSERT
+    operands: [name]
+    pops: 1
+    pushes: 0
+    types: [any]
+    layer: L2
+    aot_required: false
+    note: "ASSERT — any operands; see docs/ARCHITECTURE.md section 5"

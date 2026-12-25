@@ -13,7 +13,7 @@
 #include "larkin/parser.hpp"
 
 #ifndef LARKIN_CPP_VERSION
-#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase6"
+#define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase7"
 #endif
 
 namespace {
@@ -265,7 +265,7 @@ int cmd_emit_kernel(const std::string& path, const std::string& out_path,
 
 void usage() {
   std::fprintf(stderr,
-      "larkin-cpp %s — C++ compiler line (Phase 6)\n"
+      "larkin-cpp %s — C++ compiler line (Phase 7)\n"
       "usage: larkin-cpp --version\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"

@@ -352,9 +352,11 @@ pid 标识的任务，每个任务具有静态优先级、以拍计的时间片�
 内核不会使异步任务饥饿。
 
 ## 15 配置 DSL
-项目可使用 `project.yml` 或 Larkin 配置 DSL。`*.lkc`、`*.lkconfig` 与
-`.config.lks` 应共用同一套声明式语言。项目发现应先查 `project.yml`，再查
-`.config.lks`，最后按名称顺序查 `*.lkc`/`*.lkconfig`。
+项目可使用 `project.yml` 或 Larkin 配置 DSL。`.config.lk`、`*.lkc`、
+`*.lkconfig` 与 `.config.lks` 应共用同一套声明式语言。项目发现应先查
+`.config.lk`，再查 `project.yml`、`.config.lks`，最后按名称顺序查
+`*.lkc`/`*.lkconfig`。符合本规范的实现可将 `project.yml` 视为 `.config.lk`
+生成的兼容视图。
 
 DSL 应接受 `key = value` 或 `key: value`、`section { ... }`、
 `task <name> = "command"`、`task <name> { ... }`、`task { ... }` 以及可选的

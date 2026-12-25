@@ -1,4 +1,4 @@
-# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase6
+# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase7
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
 release. It is **not a replacement, ever**: the Python toolchain in `../larkin/` is
@@ -53,14 +53,15 @@ cpp/
 │   ├── parser.hpp          Snapshot 1 subset of larkin/parser.py
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
-│   └── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
+│   ├── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
+│   └── opcodes_gen.hpp     GENERATED from spec/opcodes.yml (Phase 7)
 └── src/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
     ├── lexer.cpp           Unicode code-point lexer, 1:1 with Python
     ├── parser.cpp          recursive-descent parser subset
     ├── astdump.cpp         canonical AST field order + dump-ast JSON
     ├── checker.cpp         checker→codegen annotations (subset)
-    ├── codegen.cpp         Function-JSON bytecode emitter (subset)
+    ├── codegen.cpp         Function-JSON bytecode emitter (uses generated ISA enum)
     ├── elf.cpp             ELF32/64 headers + 6-target + ET_REL emitters
     └── main.cpp            CLI entry point
 ```
@@ -113,6 +114,23 @@ additions needed to write a real kernel (`volatile`, raw pointers, inline
 framebuffer), VM, LSP and lmm. Bilingual diagnostic rendering (155 codes) is likewise a later
 snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md` and
 `docs/zh/version/v0.3.1.md`.
+
+## Phase 7 — one ISA declaration
+
+`spec/opcodes.yml` (in the repository root) declares all 83 opcodes once.
+`tools/gen-opcodes.py` generates `cpp/include/larkin/opcodes_gen.hpp`, which
+`codegen.cpp` now includes instead of keeping its own `enum Op`, plus the
+bilingual `docs/{en,zh}/aot-coverage.md` report. Its "AOT supported" column
+is computed from the `case` labels of `Translator::run` in `elf.cpp`; no
+second list is maintained. `ci/aot-parity.py` fails if the Python VM tables,
+the generated enum, a required L0 `case`, or any derived file drifts, then
+runs `ci/cpp-kernel.py` as a byte-for-byte VM-vs-ELF differential suite.
+
+`spec/config-schema.yml` and the root `.config.lk` play the same role for
+project configuration: `tools/gen-config-spec.py` generates
+`larkin/config_keys_gen.py` and the `project.yml` compatibility view;
+`ci/config-parity.py` guards them. Graphics and `core`/`bare` stdlib tiers
+move to Phase 8.
 
 ## CI
 

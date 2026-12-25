@@ -1587,3 +1587,54 @@ The script now mirrors the workflow's `timeout 20 qemu-system-x86_64 ...`
 step — output goes to a log file, `TimeoutExpired` is the expected outcome,
 and the serial text is checked against the VM's lines afterwards. No other
 line of the Phase 6 implementation changed.
+
+### Phase 32 — 0.3.1-Snapshot1-Phase7: single-source ISA / config parity
+
+The user's directive: "AOT subset must match the language; language and AOT
+stay in sync — change one file and the second follows automatically", plus
+"`.config.lk` must be rebuilt". Before this phase the instruction set had
+three hand-maintained understandings (`larkin/bytecode.py` tables,
+`codegen.cpp`'s `enum Op`, and `elf.cpp`'s `Translator` cases), so the AOT
+was permanently a subset.
+
+**Two declarations.** `spec/opcodes.yml`: 83 opcodes with id, name, operand
+kinds, stack effect, operand types, layer (L0/L1/L2) and an `aot_required`
+contract flag. `spec/config-schema.yml`: 17 top-level keys and 8 sections
+with bilingual hover text.
+
+**Generated, never hand-copied.** `tools/opcode_spec.py` derives the C++
+codegen enum, the VM tables and the `Translator` case set from source text;
+`tools/gen-opcodes.py` writes `cpp/include/larkin/opcodes_gen.hpp` (now
+included by `codegen.cpp`, replacing its private enum) and the bilingual
+`docs/{en,zh}/aot-coverage.md`, whose AOT column is computed from those
+cases. `tools/gen-config-spec.py` writes `larkin/config_keys_gen.py`
+(consumed by `config_dsl.py` for completion/hover/validation) and the
+generated `project.yml` compatibility view.
+
+**Gates.** `ci/aot-parity.py`: spec ↔ VM ↔ C++ enum ↔ required L0 cases,
+derived-file freshness, then `ci/cpp-kernel.py` as a differential suite (VM
+vs native/kernel ELF stdout byte-for-byte). `ci/config-parity.py`: schema,
+`.config.lk`, generated keys/YAML, and that `project.load_project` actually
+selects `.config.lk`. Both are wired into `ci/run-tests.sh` and Actions
+(the Python job and the C++ job respectively).
+
+**Config DSL rebuilt.** Root `.config.lk` is authoritative; `find_project`
+prefers it over `project.yml`; `.config.lks` / `*.lkc` / `*.lkconfig` remain
+supported spellings. DSL gained nested `task { name { ... } }` blocks and
+nested mappings inside sections. `lmm add` now edits `.config.lk` through
+`config_dsl.edit_lkc_packages` (`_config_packages` / `_edit_config_packages`
+in `lmm.py`) instead of assuming YAML text.
+
+**Kernel follow-through.** `NEG`/`NOT`/`BITNOT` (32/33/34) got kernel-mode
+`Translator` cases and `Backend::unary` implementations on amd64 and i386;
+they moved to L0 / `aot_required`. `POW` moved to L1. New corpus
+`cpp/tests/kernel/unary.lk` exercises all three; VM and ELF agree. Result:
+32/83 opcodes in AOT, 32/32 L0 implemented, computed gap 51 (L1 25, L2 26).
+Corpus: 211 token streams, 131 ASTs, 57 bytecode units, 18 native ELF runs,
+0 mismatches; 66 symmetric bilingual documents.
+
+**Docs:** README (Phases 1–7, Phase 8 = graphics/stdlib tiers), bilingual
+`version/v0.3.1.md` §13, bilingual `project-config.md` §15, `content.md`,
+`cpp/README.md`, `tools/check-docs.py` REQUIRED list. Version strings in
+`cpp/build.sh`, `CMakeLists.txt`, `main.cpp`, `cpp/README.md`. Ecosystem
+preservation holds: one language, two compilers, one oracle.

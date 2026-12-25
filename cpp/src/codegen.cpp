@@ -1,6 +1,7 @@
 // C++ bytecode backend — Phase 2 of the 0.3.1 line.
 // Emits the same Function JSON shape as larkin/bytecode.py.
 #include "larkin/codegen.hpp"
+#include "larkin/opcodes_gen.hpp"
 
 #include <algorithm>
 #include <map>
@@ -9,22 +10,8 @@
 namespace larkin {
 
 namespace {
-enum Op {
-  HALT = 0, CONST = 1, NIL = 2, POP = 3, DUP = 4, SWAP = 5,
-  LOAD_LOCAL = 6, STORE_LOCAL = 7, MAKE_ARRAY = 8, INDEX = 9,
-  INDEX_SET = 10, SLICE = 11, MAKE_TUPLE = 12, TUPLE_GET = 13,
-  CALL = 20, CALL_VALUE = 21, RETURN = 22, JUMP = 23,
-  JUMP_IF_FALSE = 24, JUMP_IF_TRUE = 25,
-  ADD = 26, SUB = 27, MUL = 28, DIV = 29, MOD = 30, POW = 31,
-  NEG = 32, NOT = 33, BITNOT = 34, EQ = 35, NE = 36, LT = 37,
-  LE = 38, GT = 39, GE = 40, BITAND = 41, BITOR = 42, BITXOR = 43,
-  SHL = 44, SHR = 45, CAST = 46, UNWRAP = 47, ITER_NEW = 48,
-  ITER_NEXT = 49, MAKE_RANGE = 50, GLOBAL_GET = 52, GLOBAL_SET = 53,
-  LAZY_GET = 54,
-  LADD = 61, LSUB = 62, LMUL = 63, LDIV = 64, LMOD = 65, LPOW = 66,
-  LNEG = 67, LBITAND = 68, LBITOR = 69, LBITXOR = 70, LSHL = 71,
-  LSHR = 72, LBITNOT = 73,
-};
+// The ISA enum comes from the generated header (spec/opcodes.yml).
+using namespace larkin::op;
 
 const std::map<std::string, int>& binary_ops() {
   static const std::map<std::string, int> m = {

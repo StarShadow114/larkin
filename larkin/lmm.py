@@ -44,6 +44,8 @@ Design notes
 
 from __future__ import annotations
 
+from . import config_dsl
+
 import argparse
 import base64
 import datetime as _dt
@@ -1933,6 +1935,30 @@ def edit_project_packages(
     return new_text
 
 
+def _config_packages(path: Any) -> Dict[str, Tuple[str, Optional[str]]]:
+    """Read ``packages`` from either flavour of the project config."""
+    from pathlib import Path as _Path
+    p = _Path(path)
+    if config_dsl.is_lkc_path(p):
+        return _normalize_package_entries(config_dsl.parse_config_packages(p))
+    return _parse_packages_for_edit(p.read_text(encoding="utf-8"))
+
+
+def _edit_config_packages(
+    path: Any, packages: Dict[str, Tuple[str, Optional[str]]]
+) -> str:
+    """Rewrite ``packages`` in `.config.lk` (DSL) or project.yml (YAML)."""
+    from pathlib import Path as _Path
+    p = _Path(path)
+    if config_dsl.is_lkc_path(p):
+        mapping = {}
+        for name, (requirement, registry) in packages.items():
+            mapping[name] = ({"version": requirement, "registry": registry}
+                             if registry is not None else requirement)
+        return config_dsl.edit_lkc_packages(p, mapping)
+    return edit_project_packages(p, packages)
+
+
 def write_project_packages(
     config_path: Any, packages: Dict[str, Tuple[str, Optional[str]]]
 ) -> Optional[str]:
@@ -2759,9 +2785,9 @@ class _Cli:
             print(f"error: cannot read {config_path}: {exc}", file=sys.stderr)
             return 1
         try:
-            existing = _parse_packages_for_edit(text)
-        except _EditError as exc:
-            print(f"error: {exc.reason}", file=sys.stderr)
+            existing = _config_packages(config_path)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
             return 1
         explicit_registry = getattr(self.ns, "registry", None)
         old_entry = existing.get(name)
@@ -2780,9 +2806,10 @@ class _Cli:
         new_packages = dict(existing)
         new_packages[name] = (requirement, store_registry)
         try:
-            new_text = edit_project_packages(config_path, new_packages)
-        except _EditError as exc:
-            print(f"error: {exc.reason}", file=sys.stderr)
+            new_text = _edit_config_packages(config_path, new_packages)
+        except (ValueError, _EditError) as exc:
+            reason = getattr(exc, "reason", str(exc))
+            print(f"error: {reason}", file=sys.stderr)
             return 1
         try:
             _atomic_write_text(config_path, new_text)
@@ -2840,9 +2867,9 @@ class _Cli:
             print(f"error: cannot read {config_path}: {exc}", file=sys.stderr)
             return 1
         try:
-            existing = _parse_packages_for_edit(text)
-        except _EditError as exc:
-            print(f"error: {exc.reason}", file=sys.stderr)
+            existing = _config_packages(config_path)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
             return 1
         if name not in existing:
             print(
@@ -2853,9 +2880,10 @@ class _Cli:
         new_packages = dict(existing)
         del new_packages[name]
         try:
-            new_text = edit_project_packages(config_path, new_packages)
-        except _EditError as exc:
-            print(f"error: {exc.reason}", file=sys.stderr)
+            new_text = _edit_config_packages(config_path, new_packages)
+        except (ValueError, _EditError) as exc:
+            reason = getattr(exc, "reason", str(exc))
+            print(f"error: {reason}", file=sys.stderr)
             return 1
         try:
             _atomic_write_text(config_path, new_text)

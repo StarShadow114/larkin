@@ -1,0 +1,70 @@
+# Larkin project configuration schema — single source of truth.
+#
+# tools/gen-config-spec.py derives larkin/config_keys_gen.py from this file;
+# config_dsl.py consumes that module for completion, hover and validation.
+# A new top-level or section key is added here once, never by hand in three
+# places. Spec version 1.
+version: 1
+
+keys:
+  - name: name
+    en: Project name (defaults to the directory name)
+    zh: 项目名（默认取目录名）
+  - name: version
+    en: Free-form version string recorded in generated artefacts
+    zh: 写入生成物的自由格式版本串
+  - name: authors
+    en: Sequence of author names (metadata only)
+    zh: 作者名序列（仅元数据）
+  - name: description
+    en: Free-form project description
+    zh: 自由格式项目描述
+  - name: lang
+    en: "Diagnostic language: en or zh"
+    zh: 诊断语言：en 或 zh
+  - name: entry
+    en: Root module, usually src/main.lk (may be a .lks script)
+    zh: 根模块，通常为 src/main.lk（也可是 .lks 脚本）
+  - name: output
+    en: Output path, relative to the project root
+    zh: 输出路径，相对项目根
+  - name: dependencies
+    en: External source dependencies (path or git + tag)
+    zh: 外部源码依赖（path 或 git + tag）
+  - name: packages
+    en: Third-party lmm packages (name: version)
+    zh: 第三方 lmm 包（name: version）
+  - name: lmm
+    en: Package-manager settings (registry, venv, timeout)
+    zh: 包管理器设置（registry、venv、timeout）
+  - name: compiler
+    en: Code generation options (optimization, debug_info, target)
+    zh: 代码生成选项（optimization、debug_info、target）
+  - name: incremental
+    en: Cache behaviour (enabled, cache_dir, lock_timeout_ms)
+    zh: 缓存行为（enabled、cache_dir、lock_timeout_ms）
+  - name: nestle
+    en: Obfuscator settings (output, encrypt, strip_debug)
+    zh: 混淆器设置（output、encrypt、strip_debug）
+  - name: format
+    en: Formatter settings (indent, max_width, trailing_comma)
+    zh: 格式化设置（indent、max_width、trailing_comma）
+  - name: test
+    en: Test discovery (dir, pattern)
+    zh: 测试发现（dir、pattern）
+  - name: task
+    en: Named shell tasks run with larkin task <name>
+    zh: 由 larkin task <name> 运行的命名任务
+  - name: extra_source_roots
+    en: Extra directories scanned for modules
+    zh: 额外扫描模块的目录
+
+sections:
+  compiler: [optimization, debug_info, warnings_as_errors, target]
+  incremental: [enabled, cache_dir, lock_timeout_ms]
+  format: [indent, max_width, trailing_comma]
+  test: [dir, pattern]
+  nestle: [output, encrypt, strip_debug, mangle, junk, junk_count]
+  lmm: [registry, venv, timeout]
+  task: [command, description]
+  dependencies: [path, git, tag]

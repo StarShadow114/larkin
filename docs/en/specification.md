@@ -451,9 +451,11 @@ FakeOS kernel driven by explicit ticks cannot starve asynchronous tasks.
 
 ## 15 Configuration DSL
 A project may use `project.yml` or the Larkin configuration DSL. The same
-declarative language shall be used by `*.lkc`, `*.lkconfig` and `.config.lks`.
-Project discovery shall search `project.yml` first, then `.config.lks`, then
-`*.lkc`/`*.lkconfig` in name order.
+declarative language shall be used by `.config.lk`, `*.lkc`, `*.lkconfig` and
+`.config.lks`. Project discovery shall search `.config.lk` first, then
+`project.yml`, then `.config.lks`, then `*.lkc`/`*.lkconfig` in name order.
+A conforming implementation may treat `project.yml` as a generated
+compatibility view of `.config.lk`.
 
 The DSL shall accept `key = value` or `key: value`, `section { ... }`,
 `task <name> = "command"`, `task <name> { ... }`, `task { ... }` and an

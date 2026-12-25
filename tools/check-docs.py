@@ -47,6 +47,7 @@ REQUIRED = [
     "lmm.md",
     "stdlib.md",
     "c-interop.md",
+    "aot-coverage.md",
     "version/v0.2.md",
     "version/v0.2.1.md",
     "version/v0.2.2.md",

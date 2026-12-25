@@ -1,0 +1,7 @@
+/// Phase 7: unary opcodes share the single ISA contract.
+fn main() -> Void {
+    let n = 7
+    [(-n) == -7] println("neg ok")
+    [not (n == 8)] println("not ok")
+    [(~n) == -8] println("bitnot ok")
+}

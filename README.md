@@ -125,8 +125,9 @@ users write:
 * **Staged plan.** Phase 0 freezes this release as the oracle; Phase 1 is
   C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
   Phase 4 bare-metal QEMU boot; Phase 5 C ABI bridge on both lines; Phase 6
-  linked-kernel AOT subset (functions, locals, control flow); Phase 7 graphics
-  and standard-library tiers (`core` / `alloc` / `io` / `bare`).
+  linked-kernel AOT subset (functions, locals, control flow); Phase 7
+  single-source ISA/config parity; Phase 8 graphics and standard-library
+  tiers (`core` / `alloc` / `io` / `bare`).
 * **The Python ecosystem is preserved, never retired.** The C/C++ line is
   **additive, not a replacement**. Everything in `larkin/` stays: the Python
   compiler, bytecode VM, incremental cache, bilingual diagnostics and message
@@ -148,7 +149,7 @@ Python implementation itself. 0.2.5 keeps those rules intact as the last
 fully Python, fully bytecode release, and that release stays supported
 alongside the 0.3 line.
 
-**Phases 1–6 are now live** as `0.3.1-Snapshot1-Phase6` under `cpp/`: a
+**Phases 1–7 are now live** as `0.3.1-Snapshot1-Phase7` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
 subset, a bytecode backend and a **six-target ELF AOT backend** (amd64 /
 arm64 / arm32 / amd32 for Linux, plus `bare-arm64` / `bare-amd64` freestanding
@@ -161,12 +162,24 @@ produces a native executable that prints `hello, larkin` with no Python at
 run time. With `--target bare-arm64` or `--target bare-amd64` it produces a
 kernel that `qemu-system-… -kernel` boots straight to a serial port.
 `ci/cpp-oracle.py` and `ci/cpp-elf-targets.py` check all of it against the
-frozen Python toolchain over a 215-file corpus (211 token streams, 127 ASTs,
-54 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
+frozen Python toolchain over a 215-file corpus (211 token streams, 131 ASTs,
+57 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
 across six targets; 0 mismatches; constructs for later snapshots are
 reported as skips). GitHub Actions runs the full matrix on x86-64 and native
 AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
 jobs succeeding.
+Phase 7 makes the **language and the AOT share one declaration**.
+`spec/opcodes.yml` is the single source of truth for the 83-opcode ISA;
+`tools/gen-opcodes.py` derives `cpp/include/larkin/opcodes_gen.hpp` (which the
+C++ emitter now consumes) and the bilingual `aot-coverage.md` report, whose
+"AOT supported" column is *computed* from the `case` labels in
+`cpp/src/elf.cpp`. `ci/aot-parity.py` fails if the Python VM tables, the C++
+enum, a required L0 `case` or any derived file drifts, then runs the
+differential suite (VM vs native ELF, byte-for-byte). `.config.lk` is rebuilt
+as the project's authoritative config, with `spec/config-schema.yml` driving
+`larkin/config_keys_gen.py` and a generated `project.yml` compatibility view;
+`ci/config-parity.py` guards it. One declaration, everything else derived.
+
 Phase 6 turns the AOT subset into something **you can actually write a kernel
 with**: `larkin-cpp emit-kernel` links all compiled Larkin functions into one
 image with a real stack frame, local slots, internal `call rel32`, conditional

@@ -324,8 +324,9 @@ task:
 
 ## 17. `larkin config`
 
-查看、校验或转换生效的项目配置。支持 `project.yml` 与 0.2.5 配置 DSL
-（`.lkc`、`.lkconfig`、`.config.lks`）：
+查看、校验或转换生效的项目配置。支持 `project.yml` 与配置 DSL
+（`.config.lk`、`.lkc`、`.lkconfig`、`.config.lks`）；阶段七起 `.config.lk`
+是项目根的权威写法，`project.yml` 是其生成的兼容视图：
 
 ```sh
 larkin config                  # 以 YAML 打印生效配置

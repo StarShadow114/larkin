@@ -1,11 +1,14 @@
-"""The Larkin configuration DSL: ``.lkc`` / ``.lkconfig`` / ``.config.lks``.
+"""The Larkin configuration DSL: ``.config.lk`` / ``.lkc`` / ``.config.lks``.
 
 0.2.5-Snapshot2 gives Larkin its own configuration language instead of only
-borrowing YAML for ``project.yml``.  The same small, declarative DSL is used by
-three spellings:
+borrowing YAML for ``project.yml``.  0.3.1-Snapshot1-Phase7 rebuilds it:
+``.config.lk`` is now the project-root single source of truth, and
+``project.yml`` is generated from it by ``tools/gen-config-spec.py``.  The
+same small, declarative DSL is used by four spellings:
 
+* ``.config.lk`` — the project-root config (Larkin source flavour, authoritative);
 * ``<name>.lkc`` or ``<name>.lkconfig`` — a Larkin config file ("lkc(onfig)");
-* ``.config.lks`` — the project-root config script (Larkin-script flavour).
+* ``.config.lks`` — the legacy project-root config script (Larkin-script flavour).
 
 Grammar (whitespace and ``#`` / ``//`` / ``/* */`` comments are free-form)::
 
@@ -14,7 +17,8 @@ Grammar (whitespace and ``#`` / ``//`` / ``/* */`` comments are free-form)::
                  | IDENT ( "=" | ":" ) value
                  | IDENT "{" item* "}"
                  | "task" IDENT ( ( "=" | ":" ) value | "{" item* "}" )
-                 | "task" "{" item* "}"
+                 | "task" "{" task_item* "}"
+    task_item   := IDENT ( ( "=" | ":" ) value | "{" item* "}" )
     value       := STRING | NUMBER | "true" | "false" | "nil"
                  | "[" [ value ( "," value )* ] "]"
                  | "{" [ IDENT ( "=" | ":" ) value ( "," ... )* ] "}"
@@ -40,12 +44,15 @@ from typing import Any, Iterable
 from .yamlparse import dump_yaml
 
 __all__ = [
+    "CONFIG_FILE_NAME",
     "CONFIG_SCRIPT_NAME",
     "LKC_SUFFIXES",
     "ConfigIssue",
     "ConfigSyntaxError",
     "config_file_candidates",
+    "edit_lkc_packages",
     "find_config_file",
+    "parse_config_packages",
     "is_lkc_path",
     "lkc_to_yaml",
     "parse_lkc",
@@ -53,42 +60,14 @@ __all__ = [
     "top_level_keys",
 ]
 
+CONFIG_FILE_NAME = ".config.lk"
 CONFIG_SCRIPT_NAME = ".config.lks"
 LKC_SUFFIXES = (".lkc", ".lkconfig")
 _CONFIG_YAML = "project.yml"
 
-#: Top-level keys accepted by the project schema, with short help for hover and
-#: completion.  Mirrors ``larkin/project.py`` and ``docs/*/project-config.md``.
-_KEYS: dict[str, str] = {
-    "name": "Project name (defaults to the directory name).",
-    "version": "Free-form version string recorded in generated artefacts.",
-    "authors": "Sequence of author names (metadata only).",
-    "description": "Free-form project description.",
-    "lang": "Diagnostic language: `en` or `zh`.",
-    "entry": "Root module, usually `src/main.lk` (may be a `.lks` script).",
-    "output": "Output path, relative to the project root.",
-    "dependencies": "External source dependencies (`path` or `git` + `tag`).",
-    "packages": "Third-party `lmm` packages (`name: version`).",
-    "lmm": "Package-manager settings (registry, venv, timeout).",
-    "compiler": "Code generation options (optimization, debug_info, target...).",
-    "incremental": "Cache behaviour (enabled, cache_dir, lock_timeout_ms).",
-    "nestle": "Obfuscator settings (output, encrypt, strip_debug, ...).",
-    "format": "Formatter settings (indent, max_width, trailing_comma).",
-    "test": "Test discovery (dir, pattern).",
-    "task": "Named shell tasks run with `larkin task <name>`.",
-    "extra_source_roots": "Extra directories scanned for modules.",
-}
-
-_SECTION_KEYS: dict[str, tuple[str, ...]] = {
-    "compiler": ("optimization", "debug_info", "warnings_as_errors", "target"),
-    "incremental": ("enabled", "cache_dir", "lock_timeout_ms"),
-    "format": ("indent", "max_width", "trailing_comma"),
-    "test": ("dir", "pattern"),
-    "nestle": ("output", "encrypt", "strip_debug", "mangle", "junk", "junk_count"),
-    "lmm": ("registry", "venv", "timeout"),
-    "task": ("command", "description"),
-    "dependencies": ("path", "git", "tag"),
-}
+#: Key tables are generated from spec/config-schema.yml (single source).
+#: Never hand-edit them here: run tools/gen-config-spec.py instead.
+from .config_keys_gen import CONFIG_KEYS as _KEYS, SECTION_KEYS as _SECTION_KEYS
 
 
 @dataclass(frozen=True)
@@ -121,17 +100,24 @@ _NUMBER_RE = re.compile(r"^[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*(\.[
 
 
 def is_lkc_path(path: Path | str | None) -> bool:
-    """True for ``.lkc`` / ``.lkconfig`` / ``.config.lks`` files."""
+    """True for ``.config.lk`` / ``.lkc`` / ``.lkconfig`` / ``.config.lks``."""
     if path is None:
         return False
     text = str(path)
     lowered = text.lower()
-    return lowered.endswith(LKC_SUFFIXES) or lowered.endswith(CONFIG_SCRIPT_NAME)
+    return (lowered.endswith(LKC_SUFFIXES)
+            or lowered.endswith(CONFIG_SCRIPT_NAME)
+            or lowered.endswith(CONFIG_FILE_NAME))
 
 
 def config_file_candidates(root: Path) -> list[Path]:
     """Config files in ``root``, in the order the loader searches them."""
     candidates: list[Path] = []
+    # .config.lk is the single source of truth; project.yml is the generated
+    # compatibility view, so it is only used when no .config.lk is present.
+    primary = root / CONFIG_FILE_NAME
+    if primary.is_file():
+        candidates.append(primary)
     yaml = root / _CONFIG_YAML
     if yaml.is_file():
         candidates.append(yaml)
@@ -335,8 +321,13 @@ class _Parser:
             key = self.take()
             if key.kind != "word":
                 raise self.error("expected a config key", key)
+            if self.accept("{"):
+                result[key.value] = self.mapping_body("}")
+                self.accept(",")
+                self.accept(";")
+                continue
             if not (self.accept("=") or self.accept(":")):
-                raise self.error(f"expected `=` or `:` after `{key.value}`")
+                raise self.error(f"expected `=`, `:` or `{{` after `{key.value}`")
             result[key.value] = self.value()
             self.accept(",")
             self.accept(";")
@@ -370,10 +361,16 @@ class _Parser:
                 raise self.error("`task` must be a mapping", token)
             if self.current.value == "{":
                 self.take()
-                nested = self.mapping_body("}")
-                for task_name, command in nested.items():
-                    tasks[task_name] = ({"command": command}
-                                        if not isinstance(command, dict) else command)
+                while not self.accept("}"):
+                    if self.current.kind == "eof":
+                        raise self.error("unterminated task block")
+                    if self.current.value in (",", ";"):
+                        self.take()
+                        continue
+                    task_token = self.take()
+                    if task_token.kind != "word":
+                        raise self.error("expected a task name", task_token)
+                    tasks[task_token.value] = self.task_body(task_token.value)
                 return
             task_token = self.take()
             if task_token.kind != "word":
@@ -442,3 +439,94 @@ def config_keys_for_path(path: str, data: dict[str, Any] | None = None) -> Itera
         if isinstance(tasks, dict):
             return [f"task.{name}" for name in tasks]
     return list(_SECTION_KEYS.get(head, ()))
+
+
+# --- Phase 7: editing the authoritative `.config.lk` ----------------------
+
+def parse_config_packages(path: Path | str) -> dict[str, Any]:
+    """Read the ``packages`` mapping from a config file of either flavour."""
+    from pathlib import Path as _Path
+    from .yamlparse import parse_yaml as _parse_yaml
+    p = _Path(path)
+    text = p.read_text(encoding="utf-8")
+    if is_lkc_path(p):
+        data, issues = parse_lkc(text, str(p))
+        if issues:
+            raise ValueError(f"{p.name}: {issues[0].message} "
+                             f"(line {issues[0].line}, column {issues[0].col})")
+        raw = data.get("packages", {})
+        if not isinstance(raw, dict):
+            raise ValueError(f"{p.name}: `packages` must be a mapping")
+        return raw
+    data = _parse_yaml(text)
+    raw = data.get("packages", {}) if isinstance(data, dict) else {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{p.name}: `packages` must be a mapping")
+    return raw
+
+
+def edit_lkc_packages(path: Path | str,
+                      packages: dict[str, Any]) -> str:
+    """Rewrite the ``packages`` block of a `.config.lk` file in place-safe form.
+
+    Returns the new text; the caller writes it atomically. Packaging entries
+    may be plain requirements (``"*"``) or nested mappings with ``version``
+    and ``registry`` keys. Everything outside the block is preserved byte for
+    byte, including comments and the `config { ... }` wrapper.
+    """
+    from pathlib import Path as _Path
+    import json as _json
+    p = _Path(path)
+    text = p.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    start = None
+    for i, line in enumerate(lines):
+        if line.strip().startswith("packages") and (
+                line.strip() == "packages {" or
+                line.strip().startswith("packages {")):
+            start = i
+            break
+    if not packages:
+        block = ["packages {}\n"]
+    else:
+        block = ["packages {\n"]
+        for name in sorted(packages):
+            value = packages[name]
+            if isinstance(value, dict):
+                version = value.get("version", "")
+                registry = value.get("registry")
+                block.append(f"    {name} {{\n")
+                block.append(f"        version = {_json.dumps(str(version), ensure_ascii=False)}\n")
+                if registry is not None:
+                    block.append(f"        registry = {_json.dumps(str(registry), ensure_ascii=False)}\n")
+                block.append("    }\n")
+            else:
+                block.append(f"    {name} = {_json.dumps(str(value), ensure_ascii=False)}\n")
+        block.append("}\n")
+    if start is None:
+        new_text = text.rstrip() + "\n" + "".join("    " + b for b in block)
+        # A top-level `config { ... }` wrapper must contain the new block.
+        if "config {" in text:
+            closing = text.rstrip().rfind("}")
+            if closing >= 0:
+                new_text = (text[:closing].rstrip() + "\n"
+                            + "".join("    " + b for b in block)
+                            + "}\n")
+    else:
+        end = start + 1
+        depth = 1
+        while end < len(lines) and depth > 0:
+            depth += lines[end].count("{") - lines[end].count("}")
+            end += 1
+        indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
+        block = [indent + b for b in block] if indent else block
+        new_text = "".join(lines[:start]) + "".join(block) + "".join(lines[end:])
+    data, issues = parse_lkc(new_text, str(p))
+    if issues:
+        raise ValueError(f"edited config is invalid: {issues[0].message}")
+    got = data.get("packages", {})
+    want = {k: (dict(v) if isinstance(v, dict) else v)
+            for k, v in packages.items()}
+    if got != want:
+        raise ValueError("edited config does not round-trip `packages`")
+    return new_text

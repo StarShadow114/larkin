@@ -39,6 +39,7 @@ Larkin 文档的总索引。每篇文档都有英文与中文版本；使用下�
 | [标准库](stdlib.md) | `std::io`、os、sys、json、yml、base64、ast、network、crawler、py、time、random、path、hash、isyu、thread、future 与 sched 的 API 参考 |
 | [VirtualASM（`vas`）](vas/index.md) | 嵌入式虚拟汇编与 FakeOS：用途、安装、[指令集](vas/instructions.md)、[API](vas/api.md)、[中断](vas/interrupts.md)、[错误](vas/errors.md)、[FakeOS](vas/fakeos.md) 与[入门](vas/primer.md)、[VC784 适配](vas/adaptation.md) |
 | [增量构建](incremental-build.md) | 缓存键、manifest、锁、命中/未命中报告与损坏恢复 |
+| [AOT / 虚拟机操作码覆盖率](aot-coverage.md) | 自动生成的同步报告：ISA 只声明一次，AOT 差集由源码计算 |
 
 ## 4. 第二阶段快捷入口
 
