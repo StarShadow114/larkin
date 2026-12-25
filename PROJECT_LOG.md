@@ -1507,8 +1507,11 @@ parameter.
 functions and a `main` that calls `larkin_main`; gcc links both and the
 program prints `c_show: 42`. `ci/cpp-cbridge.py` inspects the object with
 `readelf -h/-s/-r`, compiles/links/runs with gcc and asserts
-`expected.txt`; Actions runs it on both x86-64 and native AArch64 runners
-(the bridge itself is x86-64 only, gcc is present on both).
+`expected.txt`; Actions runs it on both x86-64 and native AArch64 runners.
+The first arm64 run failed with `ld: error adding symbols: file in wrong
+format` because `emit-obj` emits EM_X86_64; the script now branches on
+`platform.machine()` so link+run happens on amd64 and the AArch64 runner does
+static ELF inspection with an honest "static only" skip.
 
 **Editor/docs sync:** `extern` added to LazyVim syntax, Tree-sitter
 highlights, VSCode TextMate and LSP keywords + hover (130 completions in the

@@ -7,8 +7,10 @@ R_X86_64_PLT32 relocations. This script links that object with real C code
 using the system C toolchain, runs the resulting executable and asserts it
 matches cpp/tests/c-bridge/expected.txt.
 
-No C compiler here means an honest skip, never a fabricated pass. On GitHub
-Actions gcc is present, so the bridge is really executed on both runners.
+No C compiler here means an honest skip, never a fabricated pass. Since the
+object is EM_X86_64, link + run happens on the amd64 runner; on the native
+AArch64 runner the same script verifies the ET_REL header, symbols and
+relocations and reports an honest static-only skip.
 """
 from __future__ import annotations
 
@@ -83,6 +85,18 @@ def main() -> int:
                 print("FAIL expected two R_X86_64_PLT32 relocations",
                       file=sys.stderr)
                 return 1
+
+        # emit-obj targets EM_X86_64; the link+run stage only makes sense on
+        # an x86-64 host. On the native AArch64 runner we still verify the
+        # object's header, symbol table and relocations, then report an
+        # honest skip instead of asking a cross linker for the wrong format.
+        import platform
+        host = platform.machine().lower()
+        if host not in ("x86_64", "amd64"):
+            print(f"link/run skipped (host {host}, object is EM_X86_64); "
+                  "static ELF inspection passed")
+            print("C ABI bridge check passed (static only on this runner)")
+            return 0
 
         p = subprocess.run([cc, "-c", "-O2", "-o", str(c_obj), str(bridge_c)],
                            capture_output=True, text=True)
