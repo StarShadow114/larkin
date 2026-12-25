@@ -1,4 +1,4 @@
-# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase3
+# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase4
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
 release. It is **not** a replacement yet: the Python toolchain in `../larkin/`
@@ -25,7 +25,9 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk -o hello.elf
 chmod +x hello.elf && ./hello.elf     # no Python at run time
 ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk --target arm64 -o hello_arm64.elf
-./cpp/build/larkin-cpp emit-elf-targets   # amd64 / arm64 / arm32 / amd32
+./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk --target bare-arm64 -o k64.elf
+qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel k64.elf -nographic -serial mon:stdio
+./cpp/build/larkin-cpp emit-elf-targets   # 4 Linux + 2 bare-metal targets
 ```
 
 ## Layout
@@ -40,7 +42,7 @@ cpp/
 │   ├── parser.hpp          Snapshot 1 subset of larkin/parser.py
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
-│   └── elf.hpp             Phase 3 multi-target ELF backend
+│   └── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
 └── src/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
     ├── lexer.cpp           Unicode code-point lexer, 1:1 with Python
@@ -48,7 +50,7 @@ cpp/
     ├── astdump.cpp         canonical AST field order + dump-ast JSON
     ├── checker.cpp         checker→codegen annotations (subset)
     ├── codegen.cpp         Function-JSON bytecode emitter (subset)
-    ├── elf.cpp             ELF32/64 headers + 4-target machine-code emitters
+    ├── elf.cpp             ELF32/64 headers + 6-target machine-code emitters
     └── main.cpp            CLI entry point
 ```
 
@@ -59,10 +61,11 @@ implementation over the whole repository corpus. Token streams must match
 structurally; `dump-ast` must be byte-identical for ported constructs;
 `dump-unit` must emit the same Function JSON as `larkin.codegen.compile_module`;
 `emit-elf` must produce a native ELF whose stdout/stderr match
-`larkin.vm.VM`. `ci/cpp-elf-targets.py` additionally checks ELF headers and
-machine-code words for `arm64`, `arm32` and `amd32` (static verification —
-this machine has no AArch64/ARM CPU or emulator, and sandboxes commonly
-block i386 `int 0x80` with `SIGSYS`).
+`larkin.vm.VM`. `ci/cpp-elf-targets.py` additionally
+checks ELF headers and machine-code words for all six targets. Locally
+without QEMU it uses static verification (this machine has no AArch64/ARM
+CPU or emulator, and sandboxes commonly block i386 `int 0x80` with
+`SIGSYS`); on GitHub Actions every target is really executed or booted.
 A file that uses a construct scheduled for a later snapshot is reported as
 `SKIP` (exit code 2), never as a fabricated success — see
 `ParseResult::unsupported` and `CheckResult::unsupported` / `UnitResult::unsupported`.
@@ -80,10 +83,11 @@ It is also wired into `ci/run-tests.sh` and `.github/workflows/ci.yml`.
 Macros/directives, the full checker (qualified calls, field access, type
 tests, safe casts, methods, exceptions, pattern matching, generics,
 contracts), the full AOT backend (user-function calls, locals, control flow,
-runtime integer formatting, monomorphisation, relocations), a CPU/emulator for
-native arm64/arm32 execution, VM, LSP, lmm and
-the bare-metal target. Bilingual diagnostic rendering (155 codes) is likewise
-a later snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md` and
+runtime integer formatting, monomorphisation, relocations), the language
+additions needed to write a real kernel (`volatile`, raw pointers, inline
+`asm`, `no_std` / `no_main`, `#[link_section]`, `extern fn`, interrupts,
+framebuffer), VM, LSP and lmm. Bilingual diagnostic rendering (155 codes) is likewise a later
+snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md` and
 `docs/zh/version/v0.3.1.md`.
 
 ## CI
@@ -91,16 +95,19 @@ a later snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md
 The authoritative CI is `.github/workflows/ci.yml` (this script's
 `ci/run-tests.sh` is a local offline mirror). The `cpp` job runs on both
 `ubuntu-latest` (x86-64) and the native AArch64 runner `ubuntu-24.04-arm`.
-Both install `qemu-user-static` so that **all four ELF targets are really
-executed** and compared with `larkin.vm.VM`, not just inspected:
+Both install `qemu-user` plus `qemu-system-arm` / `qemu-system-x86` so that
+**all six ELF targets are really executed or booted** and compared with
+`larkin.vm.VM`, not just inspected:
 
 ```sh
-# on the x86-64 runner
-python ci/cpp-elf-targets.py --runner arm64=qemu-aarch64-static \
-    --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static
+# on the x86-64 runner (plus --boot for the two bare-metal kernels)
+# --boot 'bare-arm64=qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel {elf} -nographic -serial mon:stdio'
+# --boot 'bare-amd64=qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio' 
+python ci/cpp-elf-targets.py --runner arm64=qemu-aarch64 \
+    --runner arm32=qemu-arm --runner amd32=qemu-i386
 # on the AArch64 runner
-python ci/cpp-elf-targets.py --runner amd64=qemu-x86_64-static \
-    --runner arm32=qemu-arm-static --runner amd32=qemu-i386-static
+python ci/cpp-elf-targets.py --runner amd64=qemu-x86_64 \
+    --runner arm32=qemu-arm --runner amd32=qemu-i386
 ```
 
 `ci/cpp-oracle.py --elf-target <host-abi>` keeps its Phase 3 run check

@@ -6,10 +6,12 @@
 // by byte by the compiler itself.
 //
 // Targets:
-//   amd64  ELF64 / EM_X86_64  (Linux x86-64, syscall)
-//   arm64  ELF64 / EM_AARCH64 (Linux AArch64, svc #0)
-//   arm32  ELF32 / EM_ARM     (Linux ARM EABI, svc #0)
-//   amd32  ELF32 / EM_386     (Linux i386, int 0x80)
+//   amd64       ELF64 / EM_X86_64  (Linux x86-64, syscall)
+//   arm64       ELF64 / EM_AARCH64 (Linux AArch64, svc #0)
+//   arm32       ELF32 / EM_ARM     (Linux ARM EABI, svc #0)
+//   amd32       ELF32 / EM_386     (Linux i386, int 0x80)
+//   bare-arm64  ELF64 / EM_AARCH64 (QEMU virt EL1, PL011 UART at 0x09000000)
+//   bare-amd64  ELF32 / EM_386     (multiboot, QEMU -kernel, COM1 at 0x3f8)
 //
 // String constants are NUL-terminated in rodata and their lengths are known
 // at compile time, so print/println/eprintln become direct write syscalls
@@ -48,6 +50,8 @@ const TargetInfo kTargets[] = {
     {"arm64", true, 183, 0x400000, 64, 56, 120, 0},
     {"arm32", false, 40, 0x00010000, 52, 32, 84, 0x05000000},  // EABI v5
     {"amd32", false, 3, 0x08048000, 52, 32, 84, 0},
+    {"bare-arm64", true, 183, 0x40080000, 64, 56, 120, 0},     // QEMU virt
+    {"bare-amd64", false, 3, 0x00100000, 52, 32, 84, 0},       // multiboot 1 MiB
 };
 
 const TargetInfo* find_target(const std::string& name) {
@@ -82,7 +86,7 @@ class Backend {
   virtual void dup() = 0;                      // DUP
   virtual void swap() = 0;                     // SWAP
   virtual void write(uint32_t fd, bool newline, uint64_t newline_addr,
-                     size_t len) = 0;          // CALL print/println/eprintln
+                     size_t len, const std::string& text) = 0;  // CALL print/…
   virtual void exit() = 0;                     // RETURN / HALT
   virtual void add() = 0;                      // ADD
   virtual void sub() = 0;                      // SUB
@@ -104,7 +108,8 @@ class Amd64Backend : public Backend {
   void pop() override { e_.bytes({0x48, 0x83, 0xC4, 0x08}); } // add rsp,8
   void dup() override { e_.bytes({0x58, 0x50, 0x50}); }       // pop rax; push rax; push rax
   void swap() override { e_.bytes({0x58, 0x5B, 0x50, 0x53}); } // pop rax; pop rbx; push rax; push rbx
-  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+              const std::string&) override {
     e_.u8(0x5E);                                               // pop rsi
     mov_edx(len); mov_edi(fd); mov_eax(1); e_.bytes({0x0F, 0x05});
     e_.u8(0x50);                                               // push rax (result)
@@ -140,7 +145,8 @@ class Amd32Backend : public Backend {
   void pop() override { e_.bytes({0x83, 0xC4, 0x04}); }          // add esp,4
   void dup() override { e_.bytes({0x58, 0x50, 0x50}); }
   void swap() override { e_.bytes({0x58, 0x5B, 0x50, 0x53}); }
-  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+              const std::string&) override {
     e_.u8(0x59);                                                 // pop ecx
     mov_ebx(fd); mov_edx(len); mov_eax(4); syscall();
     e_.u8(0x50);
@@ -154,7 +160,7 @@ class Amd32Backend : public Backend {
   void add() override { binary(0x01, 0xD8); }
   void sub() override { binary(0x29, 0xD8); }
 
- private:
+ protected:
   void syscall() { e_.bytes({0xCD, 0x80}); }
   void mov_eax(uint32_t v) { e_.u8(0xB8); e_.u32(v); }
   void mov_ebx(uint32_t v) { e_.u8(0xBB); e_.u32(v); }
@@ -182,7 +188,8 @@ class Arm64Backend : public Backend {
     push_x0();                        // push a
     e_.u32(0xF81F0FE1);              // str x1, [sp, #-16]! -> push b
   }
-  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+              const std::string&) override {
     e_.u32(0xF84107E1);              // ldr x1, [sp], #16  (buf)
     mov_imm(0, fd);                  // x0 = fd
     mov_imm(2, len);                 // x2 = len
@@ -197,7 +204,7 @@ class Arm64Backend : public Backend {
   void add() override { binary(0x8B010000); }
   void sub() override { binary(0xCB010000); }
 
- private:
+ protected:
   void svc() { e_.u32(0xD4000001); }
   // 16-byte slots keep sp 16-byte aligned at every svc, as required on real
   // AArch64 hardware (QEMU tolerates the 8-byte variant; hardware SIGBUSes).
@@ -238,7 +245,8 @@ class Arm32Backend : public Backend {
     push_r0();
     e_.u32(0xE52D1004);              // str r1, [sp, #-4]!
   }
-  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len) override {
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+              const std::string&) override {
     e_.u32(0xE49D1004);              // ldr r0, [sp], #4 (buf)
     e_.u32(0xE1A01000);              // mov r1, r0
     mov_imm(0, fd); mov_imm(2, len); mov_imm(7, 4);
@@ -252,7 +260,7 @@ class Arm32Backend : public Backend {
   void add() override { binary(0xE0800001); }
   void sub() override { binary(0xE0400001); }
 
- private:
+ protected:
   void svc() { e_.u32(0xEF000000); }
   void push_r0() { e_.u32(0xE52D0004); }        // str r0, [sp, #-4]!
   void pop_r0() { e_.u32(0xE49D0004); }         // ldr r0, [sp], #4
@@ -269,6 +277,59 @@ class Arm32Backend : public Backend {
     e_.u32(0xE49D0004);              // ldr r0, [sp], #4
     e_.u32(insn);
     push_r0();
+  }
+};
+
+// --- Bare-metal AArch64 (QEMU virt, PL011 UART) ---------------------------
+// No kernel, no syscalls, no libc: characters go straight to the memory-
+// mapped UART. The folded string text is expanded at compile time into one
+// movz + one strb per character, so the kernel needs no loop, no strlen and
+// no runtime integer formatting.
+class BareArm64Backend : public Arm64Backend {
+ public:
+  explicit BareArm64Backend(Emitter& e) : Arm64Backend(e) {}
+  void write(uint32_t, bool nl, uint64_t, size_t,
+             const std::string& text) override {
+    pop();                         // consume the CONST address slot
+    mov_imm(2, 0x09000000);        // PL011 UARTDR on the QEMU virt machine
+    for (unsigned char ch : text) emit_char(ch);
+    if (nl) emit_char('\n');
+    push_nil();                    // CALL still pushes one result
+  }
+  void exit() override {
+    e_.u32(0xD503205F);            // wfe
+    e_.u32(0x14000000);            // b . (never returns)
+  }
+
+ private:
+  void emit_char(unsigned char ch) {
+    mov_imm(3, ch);                // movz x3, #ch (or movk chain)
+    e_.u32(0x39000043);            // strb w3, [x2]
+  }
+};
+
+// --- Bare-metal i386 (multiboot, QEMU -kernel, COM1) ----------------------
+// QEMU loads a multiboot ELF at 1 MiB in 32-bit protected mode with no OS
+// beneath it. Characters go to the 16550 COM1 data register via `out dx, al`.
+class BareAmd64Backend : public Amd32Backend {
+ public:
+  explicit BareAmd64Backend(Emitter& e) : Amd32Backend(e) {}
+  void write(uint32_t, bool nl, uint64_t, size_t,
+             const std::string& text) override {
+    pop();                         // consume the CONST address slot
+    e_.u8(0xBA); e_.u32(0x3F8);   // mov edx, COM1
+    for (unsigned char ch : text) emit_char(ch);
+    if (nl) emit_char('\n');
+    push_nil();
+  }
+  void exit() override {
+    e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});  // cli; hlt; jmp .
+  }
+
+ private:
+  void emit_char(unsigned char ch) {
+    e_.u8(0xB0); e_.u8(ch);       // mov al, #ch
+    e_.u8(0xEE);                  // out dx, al
   }
 };
 
@@ -330,7 +391,8 @@ std::string fold_const(const Json& c) {
 enum class Slot { Str, Num, Nil, Fn, Other };
 struct StackSlot {
   Slot kind;
-  size_t len = 0;  // compiled length of a string constant
+  size_t len = 0;        // compiled length of a string constant
+  std::string text;      // folded text (bare-metal backend expands it)
 };
 
 struct Translator {
@@ -348,7 +410,7 @@ struct Translator {
     if (unsupported.empty()) unsupported = reason;
   }
   StackSlot pop_slot() {
-    if (stack.empty()) return {Slot::Other, 0};
+    if (stack.empty()) return {Slot::Other, 0, ""};
     StackSlot s = stack.back();
     stack.pop_back();
     return s;
@@ -377,16 +439,16 @@ struct Translator {
           const ConstEntry& c = consts[num1];
           if (c.tag == "fn") { fail("first-class function"); break; }
           be.push_addr(c.addr);
-          stack.push_back({Slot::Str, c.text.size()});
+          stack.push_back({Slot::Str, c.text.size(), c.text});
           break;
         }
         case 2:  // NIL
-          be.push_nil(); stack.push_back({Slot::Nil, 0}); break;
+          be.push_nil(); stack.push_back({Slot::Nil, 0, ""}); break;
         case 3:  // POP
           be.pop(); pop_slot(); break;
         case 4:  // DUP
           be.dup();
-          stack.push_back(stack.empty() ? StackSlot{Slot::Other, 0} : stack.back());
+          stack.push_back(stack.empty() ? StackSlot{Slot::Other, 0, ""} : stack.back());
           break;
         case 5:  // SWAP
           be.swap();
@@ -400,8 +462,8 @@ struct Translator {
             if (s.kind != Slot::Str) { fail("printing a non-constant value"); break; }
             uint32_t fd = arg1 == "builtin::eprintln" ? 2 : 1;
             bool nl = arg1 == "builtin::println";
-            be.write(fd, nl, newline_addr, s.len);
-            stack.push_back({Slot::Num, 0});
+            be.write(fd, nl, newline_addr, s.len, s.text);
+            stack.push_back({Slot::Num, 0, ""});
           } else fail("call " + arg1);
           break;
         }
@@ -416,7 +478,7 @@ struct Translator {
           if (op == 26) be.add();
           else if (op == 27) be.sub();
           else fail("arithmetic opcode " + std::to_string(op));
-          stack.push_back({Slot::Num, 0});
+          stack.push_back({Slot::Num, 0, ""});
           break;
         }
         default: fail("opcode " + std::to_string(op)); break;
@@ -514,6 +576,11 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   }
 
   Emitter rodata;
+  if (target_name == "bare-amd64") {
+    rodata.u32(0x1BADB002);   // MULTIBOOT_MAGIC
+    rodata.u32(0x00000003);   // ALIGN | MEMINFO
+    rodata.u32(0xE4524FFB);   // -(magic + flags)
+  }
   for (ConstEntry& c : consts) {
     c.addr = target->vaddr + target->hdrsize + rodata.out.size();
     for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
@@ -531,7 +598,9 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   if (target_name == "amd64") be.reset(new Amd64Backend(code));
   else if (target_name == "arm64") be.reset(new Arm64Backend(code));
   else if (target_name == "arm32") be.reset(new Arm32Backend(code));
-  else be.reset(new Amd32Backend(code));
+  else if (target_name == "amd32") be.reset(new Amd32Backend(code));
+  else if (target_name == "bare-arm64") be.reset(new BareArm64Backend(code));
+  else be.reset(new BareAmd64Backend(code));
 
   Translator tr(*entry, *be, consts, newline_addr);
   tr.run();

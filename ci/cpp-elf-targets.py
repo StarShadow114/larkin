@@ -4,8 +4,10 @@
 For each of amd64 / arm64 / arm32 / amd32 the C++ compiler emits an ELF from
 the Phase 2 Function JSON. Every emitted image is verified by parsing its ELF
 header directly. GitHub Actions runs this on both x86-64 and native AArch64
-runners, supplying the remaining targets via --runner TARGET=qemu-*-static;
-locally, without QEMU, targets fall back to static verification. Specifically:
+runners, supplying the remaining Linux targets via --runner
+TARGET=qemu-*-static and booting the bare-metal images with --boot
+TARGET="qemu-system-* … {elf}"; locally, without QEMU, targets fall back to
+static verification. Specifically:
   * Every target whose ELF can be executed here (natively, or through a
     --runner TARGET=CMD emulator such as qemu-arm / qemu-i386) has its
     stdout/stderr compared with larkin.vm.VM.
@@ -42,7 +44,10 @@ TARGETS = {
     "arm64": (64, 183),
     "arm32": (32, 40),
     "amd32": (32, 3),
+    "bare-arm64": (64, 183),
+    "bare-amd64": (32, 3),
 }
+BARE = {"bare-arm64", "bare-amd64"}
 
 
 def parse_header(data: bytes):
@@ -125,11 +130,32 @@ def code_words(data: bytes, bits: int, phoff: int, phentsize: int):
 
 def static_instruction_check(data: bytes, target: str,
                             phoff: int, phentsize: int) -> str:
-    bits = 64 if target in ("amd64", "arm64") else 32
+    bits = TARGETS[target][0]
     words = code_words(data, bits, phoff, phentsize)
     if not words:
         return "no code words"
-    if target == "arm64":
+    if target == "bare-arm64":
+        allowed_exact = {0xD4000001, 0x910043FF, 0xF81F0FE0, 0xF81F0FE1,
+                         0xF84107E0, 0xF84107E1, 0x8B010000, 0xCB010000,
+                         0x39000043, 0xD503205F, 0x14000000}
+        for w in words:
+            if w in allowed_exact:
+                continue
+            if (w & 0xFF800000) in (0xD2800000, 0xF2800000):  # movz / movk
+                continue
+            return f"unexpected bare AArch64 instruction {w:#010x}"
+        if 0xD4000001 in words:
+            return "bare-metal image must not issue a Linux svc"
+    elif target == "bare-amd64":
+        if b"\xee" in data and b"\xba\xf8\x03\x00\x00" not in data:
+            return "out dx, al without COM1 port setup"
+        if b"\xfa\xf4" in data and b"\xeb\xfe" not in data:
+            return "halt without a spin loop"
+        if b"\xcd\x80" in data:
+            return "bare-metal image must not use int 0x80"
+        if data[84:88] != b"\x02\xb0\xad\x1b":
+            return "missing multiboot magic"
+    elif target == "arm64":
         allowed_exact = {0xD4000001, 0x910043FF, 0xF81F0FE0, 0xF81F0FE1,
                          0xF84107E0, 0xF84107E1, 0x8B010000, 0xCB010000}
         for w in words:
@@ -193,7 +219,21 @@ def main() -> int:
     ap.add_argument("--cpp", default=str(REPO_ROOT / "cpp/build/larkin-cpp"))
     ap.add_argument("--runner", action="append", default=[], metavar="TARGET=CMD",
                     help="execute a target's ELF through CMD (e.g. arm32=qemu-arm)")
+    ap.add_argument("--boot", action="append", default=[], metavar="TARGET=CMD",
+                    help="boot a bare-metal ELF in QEMU; {elf} is replaced by the image")
     args = ap.parse_args()
+    boots = {}
+    for spec in args.boot:
+        if "=" not in spec:
+            print(f"error: bad --boot {spec!r}; expected TARGET=CMD",
+                  file=sys.stderr)
+            return 2
+        name, cmd = spec.split("=", 1)
+        if name not in BARE:
+            print(f"error: --boot is only for bare targets, got {name!r}",
+                  file=sys.stderr)
+            return 2
+        boots[name] = shlex.split(cmd)
     runners = {}
     for spec in args.runner:
         if "=" not in spec:
@@ -214,7 +254,8 @@ def main() -> int:
         return 2
 
     files = oracle.corpus()
-    totals = {t: {"emit": 0, "skip": 0, "run": 0, "static": 0, "fail": 0}
+    totals = {t: {"emit": 0, "skip": 0, "run": 0, "boot": 0,
+                  "static": 0, "fail": 0}
               for t in TARGETS}
     failures = []
 
@@ -248,8 +289,34 @@ def main() -> int:
                 totals[target]["emit"] += 1
 
                 ran = False
+                if (target in boots and want_run is not None
+                        and (want_run[0] or want_run[1])):
+                    # A real QEMU boot of a freestanding kernel. QEMU never
+                    # exits because the kernel halts in wfe/hlt, so a timeout
+                    # with the expected serial text captured is a pass.
+                    cmd = [out if a == "{elf}" else a for a in boots[target]]
+                    try:
+                        rr = subprocess.run(cmd, capture_output=True, timeout=25)
+                        text = (rr.stdout + b"\n" + rr.stderr).decode(
+                            "utf-8", "replace")
+                    except subprocess.TimeoutExpired as exc:
+                        text = ((exc.stdout or b"") + b"\n" +
+                                (exc.stderr or b"")).decode("utf-8", "replace")
+                    except OSError as exc:
+                        totals[target]["fail"] += 1
+                        failures.append((rel, target, f"boot failed: {exc}"))
+                        continue
+                    if want_run[0].strip() in text:
+                        totals[target]["boot"] += 1
+                        ran = True
+                    else:
+                        totals[target]["fail"] += 1
+                        failures.append((rel, target,
+                                         f"QEMU serial output {text[-300:]!r} "
+                                         f"missing {want_run[0]!r}"))
+                        continue
                 cmd = None
-                if target in runners:
+                if not ran and target in runners:
                     cmd = runners[target] + [out]
                 elif target == host or (target == "amd32" and host == "amd64"):
                     cmd = [out]
@@ -298,12 +365,14 @@ def main() -> int:
                     else:
                         totals[target]["static"] += 1
 
-    print(f"C++ ELF targets: {len(files)} corpus files × {len(TARGETS)} targets")
+    print(f"C++ ELF targets: {len(files)} corpus files × "
+          f"{len(TARGETS)} targets ({len(TARGETS)-len(BARE)} Linux + "
+          f"{len(BARE)} bare-metal)")
     for target in TARGETS:
         s = totals[target]
-        print(f"  {target:<6}: {s['emit']} emitted, {s['run']} executed & "
-              f"matched VM, {s['static']} static-verified, "
-              f"{s['skip']} skipped, {s['fail']} failed")
+        print(f"  {target:<11}: {s['emit']} emitted, {s['run']} executed & "
+              f"matched VM, {s['boot']} QEMU boots, {s['static']} "
+              f"static-verified, {s['skip']} skipped, {s['fail']} failed")
     for rel, target, reason in failures[:20]:
         print(f"  FAIL {target} {rel}: {reason}")
     if any(s["fail"] for s in totals.values()):

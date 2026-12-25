@@ -178,8 +178,9 @@ int cmd_emit_elf(const std::string& path, const std::string& out_path,
   Json j = Json::object();
   j.add("output", Json::string(out_file));
   j.add("target", Json::string(target));
-  j.add("format", Json::string(target == "arm32" || target == "amd32"
-                                   ? "ELF32 ET_EXEC" : "ELF64 ET_EXEC"));
+  j.add("format", Json::string(
+      target == "arm32" || target == "amd32" || target == "bare-amd64"
+          ? "ELF32 ET_EXEC" : "ELF64 ET_EXEC"));
   j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
   j.add("code_bytes", Json::integer(static_cast<int64_t>(e.code_size)));
   j.add("rodata_bytes", Json::integer(static_cast<int64_t>(e.rodata_size)));
@@ -195,7 +196,7 @@ void usage() {
       "       larkin-cpp dump-ast FILE\n"
       "       larkin-cpp check FILE\n"
       "       larkin-cpp dump-unit FILE\n"
-      "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32]\n"
+      "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32|bare-arm64|bare-amd64]\n"
       "       larkin-cpp emit-elf-targets\n",
       LARKIN_CPP_VERSION);
 }
@@ -211,14 +212,24 @@ int main(int argc, char** argv) {
   }
   if (args[0] == "emit-elf-targets") {
     Json arr = Json::array();
-    const char* names[] = {"amd64", "arm64", "arm32", "amd32"};
-    const char* machines[] = {"EM_X86_64", "EM_AARCH64", "EM_ARM", "EM_386"};
-    const char* classes[] = {"ELF64", "ELF64", "ELF32", "ELF32"};
-    for (int i = 0; i < 4; ++i) {
+    const char* names[] = {"amd64", "arm64", "arm32", "amd32",
+                           "bare-arm64", "bare-amd64"};
+    const char* machines[] = {"EM_X86_64", "EM_AARCH64", "EM_ARM", "EM_386",
+                              "EM_AARCH64", "EM_386"};
+    const char* classes[] = {"ELF64", "ELF64", "ELF32", "ELF32",
+                             "ELF64", "ELF32"};
+    const char* kinds[] = {"linux", "linux", "linux", "linux",
+                           "bare-metal", "bare-metal"};
+    const char* boots[] = {"", "", "", "",
+                           "qemu-system-aarch64 -M virt -kernel",
+                           "qemu-system-x86_64 -kernel"};
+    for (int i = 0; i < 6; ++i) {
       Json t = Json::object();
       t.add("name", Json::string(names[i]));
       t.add("class", Json::string(classes[i]));
       t.add("machine", Json::string(machines[i]));
+      t.add("kind", Json::string(kinds[i]));
+      if (boots[i][0]) t.add("qemu", Json::string(boots[i]));
       arr.push(std::move(t));
     }
     Json j = Json::object();

@@ -131,20 +131,25 @@ This decision deliberately reverses the "route A will not switch" and
 "Python 3.12, standard library only" rules recorded above. 0.2.5 keeps those
 rules intact as the last fully Python, fully bytecode release.
 
-**Phases 1–3 are now live** as `0.3.1-Snapshot1-Phase3` under `cpp/`: a
+**Phases 1–4 are now live** as `0.3.1-Snapshot1-Phase4` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
-subset, a bytecode backend and a **real multi-target ELF AOT backend**
-(amd64 / arm64 / arm32 / amd32 — no linker, assembler, libc or cross
-toolchain; the ELF headers and machine code are emitted byte by byte).
-Subcommands: `dump-tokens` / `dump-ast` / `check` / `dump-unit` /
-`emit-elf` / `emit-elf-targets`. `cpp/build/larkin-cpp emit-elf
-examples/hello/src/main.lk -o hello.elf` produces a native executable that
-prints `hello, larkin` with no Python at run time; `--target arm64|arm32|amd32`
-selects the other three ABIs. `ci/cpp-oracle.py` and
-`ci/cpp-elf-targets.py` check all of it against the frozen Python toolchain
-over a 214-file corpus (210 token streams, 126 ASTs, 54 bytecode units and
-18 native amd64 ELF runs match; 72 images emitted across four targets; 0
-mismatches; constructs for later snapshots are reported as skips).
+subset, a bytecode backend and a **six-target ELF AOT backend** (amd64 /
+arm64 / arm32 / amd32 for Linux, plus `bare-arm64` / `bare-amd64` freestanding
+kernels; no linker, assembler, libc or cross toolchain — ELF headers and
+machine code are emitted byte by byte). Subcommands: `dump-tokens` /
+`dump-ast` / `check` / `dump-unit` / `emit-elf` / `emit-elf-targets`.
+
+`cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk -o hello.elf`
+produces a native executable that prints `hello, larkin` with no Python at
+run time. With `--target bare-arm64` or `--target bare-amd64` it produces a
+kernel that `qemu-system-… -kernel` boots straight to a serial port.
+`ci/cpp-oracle.py` and `ci/cpp-elf-targets.py` check all of it against the
+frozen Python toolchain over a 214-file corpus (210 token streams, 126 ASTs,
+54 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
+across six targets; 0 mismatches; constructs for later snapshots are
+reported as skips). GitHub Actions runs the full matrix on x86-64 and native
+AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
+jobs succeeding.
 See [What's new in v0.3.1](docs/en/version/v0.3.1.md)
 for the mapping and status. The `./bin/larkin` toolchain described everywhere
 else in this README is still the Python 0.2.5 reference implementation.

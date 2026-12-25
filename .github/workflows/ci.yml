@@ -103,7 +103,7 @@ jobs:
             sudo apt-get install -y --no-install-recommends g++
           fi
           g++ --version | head -1
-      - name: Install QEMU user-mode emulators
+      - name: Install QEMU (user-mode + system emulators)
         run: |
           set -eu
           # On recent Ubuntu qemu-user-static is only a virtual package
@@ -115,10 +115,14 @@ jobs:
             sudo apt-get install -y --no-install-recommends qemu-user ||
               sudo apt-get install -y --no-install-recommends qemu-user-binfmt
           fi
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-arm qemu-system-x86
           for q in qemu-aarch64 qemu-arm qemu-i386 qemu-x86_64; do
             printf '%s: ' "$q"
             command -v "$q" || command -v "$q-static"
           done
+          command -v qemu-system-aarch64
+          command -v qemu-system-x86_64
       - name: Assemble QEMU runner flags for the non-host targets
         id: qemu
         run: |
@@ -141,6 +145,25 @@ jobs:
           done
           echo "flags=$flags" >> "$GITHUB_OUTPUT"
           echo "runner flags: $flags"
+      - name: Assemble QEMU boot flags for the bare-metal targets
+        id: boot
+        run: |
+          set -eu
+          flags=""
+          if command -v qemu-system-aarch64 >/dev/null 2>&1; then
+            flags="$flags --boot 'bare-arm64=qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel {elf} -nographic -serial mon:stdio'"
+          else
+            echo "::error::qemu-system-aarch64 unavailable for bare-arm64"
+            exit 1
+          fi
+          if command -v qemu-system-x86_64 >/dev/null 2>&1; then
+            flags="$flags --boot 'bare-amd64=qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio'"
+          else
+            echo "::error::qemu-system-x86_64 unavailable for bare-amd64"
+            exit 1
+          fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+          echo "boot flags: $flags"
       - name: Build the C++ compiler line
         run: sh ./cpp/build.sh
       - name: Report host architecture and compiler version
@@ -159,24 +182,37 @@ jobs:
             tail -40 /tmp/oracle.log | sed 's/^/::error::oracle: /'
           fi
           exit "$rc"
-      - name: ELF headers + machine code for all four targets
+      - name: ELF headers + machine code for all six targets
         run: |
           set +e
           python ci/cpp-elf-targets.py ${{ steps.qemu.outputs.flags }} \
-            > /tmp/elf-targets.log 2>&1
+            ${{ steps.boot.outputs.flags }} > /tmp/elf-targets.log 2>&1
           rc=$?
           cat /tmp/elf-targets.log
           if [ "$rc" -ne 0 ]; then
             tail -40 /tmp/elf-targets.log | sed 's/^/::error::elf: /'
           fi
           exit "$rc"
-      - name: Emit and inspect the four hello ELFs
+      - name: Emit and inspect the six hello ELFs
         run: |
-          for t in amd64 arm64 arm32 amd32; do
+          for t in amd64 arm64 arm32 amd32 bare-arm64 bare-amd64; do
             ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk \
               --target "$t" -o "/tmp/hello_$t.elf"
             readelf -h "/tmp/hello_$t.elf"
           done
+      - name: Boot the bare-metal hello kernels in QEMU (visual proof)
+        run: |
+          set +e
+          timeout 20 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 \
+            -kernel /tmp/hello_bare-arm64.elf -nographic -serial mon:stdio \
+            > /tmp/boot-arm64.log 2>&1
+          timeout 20 qemu-system-x86_64 -m 64 \
+            -kernel /tmp/hello_bare-amd64.elf -nographic -serial mon:stdio \
+            > /tmp/boot-amd64.log 2>&1
+          echo "=== bare-arm64 serial ==="; cat /tmp/boot-arm64.log
+          echo "=== bare-amd64 serial ==="; cat /tmp/boot-amd64.log
+          grep -q 'hello, larkin' /tmp/boot-arm64.log
+          grep -q 'hello, larkin' /tmp/boot-amd64.log
       - name: Run hello natively on this runner's architecture
         run: |
           chmod +x "/tmp/hello_${{ matrix.host-target }}.elf"

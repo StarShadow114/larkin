@@ -1197,11 +1197,11 @@ bilingual diagnostic renderer are all explicitly out of scope here.
 `cpp/README.md`, README Phase-1 note, `tools/check-docs.py` REQUIRED list
 now has 31 pages per language (62 symmetric files).
 
-## Phase 24 — 0.3.1-Snapshot1-Phase3: checker subset + bytecode backend
+## Phase 24 — 0.3.1-Snapshot1-Phase4: checker subset + bytecode backend
 
 Phase 2 of the route-change plan, keeping the same frozen Python 0.2.5
 oracle and the same restricted C++17 discipline. Version string:
-`larkin-cpp 0.3.1-Snapshot1-Phase3`.
+`larkin-cpp 0.3.1-Snapshot1-Phase4`.
 
 **New modules:** `cpp/include/larkin/checker.hpp` + `cpp/src/checker.cpp`
 reproduce the checker→codegen annotation contract (§3 of
@@ -1237,9 +1237,9 @@ Build is warning-clean; `tools/check-docs.py` passes (62 symmetric files).
 Docs: bilingual `version/v0.3.1.md` §7, `cpp/README.md`, README Phase 1+2+3
 note, CMake and `ci/run-tests.sh` version strings.
 
-## Phase 25 — 0.3.1-Snapshot1-Phase3: multi-target ELF AOT backend
+## Phase 25 — 0.3.1-Snapshot1-Phase4: multi-target ELF AOT backend
 
-Version string `larkin-cpp 0.3.1-Snapshot1-Phase3`. New modules
+Version string `larkin-cpp 0.3.1-Snapshot1-Phase4`. New modules
 `cpp/include/larkin/elf.hpp` + `cpp/src/elf.cpp` translate the Phase 2
 Function JSON into a **freestanding ELF executable for four Linux ABIs**,
 with no linker, assembler, libc, cross toolchain or third-party tool: ELF
@@ -1381,3 +1381,61 @@ does not hide the diagnosis.
 for real — amd64 and arm64 natively on their respective runners, arm32 and
 amd32 through QEMU — and match `larkin.vm.VM`. Local `ci/run-tests.sh`
 still passes with its honest static fallback.
+
+## Phase 28 — 0.3.1-Snapshot1-Phase4: bare-metal QEMU kernels
+
+Phase 4 of the route-change plan. Version string
+`larkin-cpp 0.3.1-Snapshot1-Phase4`. The ELF backend grows from four Linux
+ABIs to **six targets**: `bare-arm64` and `bare-amd64` produce freestanding
+kernels that QEMU boots with `-kernel`, with no OS, libc, syscall, runtime or
+Python in the execution path.
+
+**`bare-arm64`** — ELF64 / `EM_AARCH64`, loaded at `0x40080000` on
+`qemu-system-aarch64 -M virt` (EL1, MMU off). `BareArm64Backend` inherits
+`Arm64Backend`, overrides only `write` and `exit`: `movz`/`movk` loads the
+PL011 UART base `0x09000000` into `x2`, then one `movz x3, #ch` +
+`strb w3, [x2]` (`0x39000043`) per compile-time-folded character. `RETURN` /
+`HALT` become `wfe` (`0xD503205F`) + `b .` (`0x14000000`).
+
+**`bare-amd64`** — ELF32 / `EM_386`, loaded at `0x00100000` in 32-bit
+protected mode. A multiboot1 header (`0x1BADB002`, flags `ALIGN|MEMINFO`,
+checksum `0xE4524FFB`) is written into the first 12 bytes of rodata — offset
+84, 4-byte aligned, inside `PT_LOAD`, where QEMU scans the first 8 KiB.
+`BareAmd64Backend` inherits `Amd32Backend` and emits
+`mov edx, 0x3f8` + `mov al, #ch` + `out dx, al` (`0xEE`); halt is
+`cli; hlt; jmp .` (`FA F4 EB FE`). No 32→64-bit switch is needed yet.
+
+`Backend::write` gained a `const std::string& text` parameter so the bare
+backends can expand folded constants; `StackSlot` now carries the text. All
+four Linux backends are unchanged in behaviour. `emit-elf-targets` lists six
+targets with `"kind"` and the QEMU command that boots the bare ones.
+
+**Checks:** `ci/cpp-elf-targets.py` now covers six targets, learned
+`--boot TARGET=CMD` with an `{elf}` placeholder, boots every emitted bare
+image with a non-empty expected output in real system QEMU (timeout is the
+expected result because a halted kernel never exits QEMU), and asserts the
+serial text against `larkin.vm.VM`. Instruction-word whitelists for the bare
+targets additionally forbid Linux `svc` / `int 0x80` encodings, and the
+bare-amd64 check verifies the multiboot magic. GitHub Actions installs
+`qemu-system-arm` and `qemu-system-x86`, assembles `--boot` flags by probing
+the binaries, and adds a "Boot the bare-metal hello kernels in QEMU" step
+that prints the serial logs as visible proof.
+
+Local verification (no QEMU in the sandbox): `cpp-oracle.py` 210/126/54/18
+match, 0 mismatches; `cpp-elf-targets.py` **18 emitted images per target ×
+6 targets = 108 emitted**, 18 amd64 executions matching the VM, 90 static
+verifications, 0 failures; `tools/check-docs.py` passes (62 symmetric
+files). Whether QEMU actually boots both freestanding kernels is asserted by
+the Actions matrix on the `develop` push.
+
+**Honest boundary:** this is the backend milestone, not "write an OS in
+Larkin like Linux is written in C" yet. The AOT subset still covers only
+constant printing and arithmetic; `volatile`, raw pointers, inline `asm`,
+`no_std` / `no_main`, `#[link_section]`, `extern fn`, interrupt vectors and
+framebuffer, plus user-function calls / locals / control flow in the AOT
+backend, remain for later phases. Phase 5 keeps graphics and `core`/`bare`
+stdlib tiers on the roadmap.
+
+Docs: bilingual `version/v0.3.1.md` §10, README Phases 1–4 note,
+`cpp/README.md`, `cpp/include/larkin/elf.hpp`, `ci/run-tests.sh` version
+string.

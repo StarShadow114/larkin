@@ -18,9 +18,10 @@ struct ElfResult {
 };
 
 // Translate the Function JSON produced by compile_unit() into a freestanding
-// ELF executable. Targets: amd64, arm64, arm32, amd32. No linker, assembler
-// or libc is used: ELF headers, program header and machine code are emitted
-// byte by byte.
+// ELF executable. Linux targets: amd64, arm64, arm32, amd32. Bare-metal
+// targets (Phase 4): bare-arm64 (QEMU virt, PL011) and bare-amd64 (multiboot,
+// COM1). No linker, assembler or libc is used: ELF headers, program header
+// and machine code are emitted byte by byte.
 ElfResult emit_elf(const std::vector<Json>& functions,
                    const std::string& entry_function = "main",
                    const std::string& target = "amd64");
