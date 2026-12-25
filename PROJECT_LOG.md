@@ -1340,3 +1340,44 @@ next `develop` push.
 
 Docs: bilingual `version/v0.3.1.md` §9, `cpp/README.md`, `ci/run-tests.sh`
 header comment, `ci/cpp-elf-targets.py` docstring.
+
+## Phase 27 — Actions matrix finds two real AArch64 bugs
+
+The first `develop` push under the new workflow failed where the local
+static checks had been green, which is exactly what the architecture matrix
+was for. Fixing the CI plumbing first: `cpp/build.sh` was mode 100644 in
+git (`Permission denied` on the runner — it was only ever run locally from
+a writable mount), and on current Ubuntu `qemu-user-static` is a virtual
+package with no installation candidate, so the workflow now installs
+`qemu-user` (falling back to `qemu-user-binfmt`) and assembles
+`--runner` flags by probing the available `qemu-*` / `qemu-*-static`
+binaries. Node 22 replaces the deprecated Node 20 in `setup-node`.
+
+**Bug 1 — wrong AArch64 stack encodings.** `cpp/src/elf.cpp` used
+`0xF81F83E0` / `0xF84083E0`, which disassemble (Capstone-verified) as
+`stur x0, [sp, #-8]` and `ldur x0, [sp, #8]`: unscaled offsets that never
+move `sp`. The `write` call therefore read a startup-stack pointer instead
+of the rodata address and printed `/tmp/tmpXXXX` (the temp ELF path,
+truncated to the compiled string length), then died with `SIGBUS`. Correct
+words: `str x0, [sp, #-16]!` = `0xF81F0FE0`,
+`ldr x0, [sp], #16` = `0xF84107E0`, plus the `x1` variants,
+`add sp, sp, #16` = `0x910043FF`.
+
+**Bug 2 — sp alignment at syscalls.** Even with correct pre/post-index
+instructions, 8-byte slots left `sp` only 8-byte aligned before the second
+`svc` of `println`. QEMU accepts this; the native `ubuntu-24.04-arm` runner
+sends `SIGBUS` (`exit -7`). Slots are now 16 bytes so `sp` is 16-byte
+aligned at every syscall. Prior to this fix the arm64 job reported
+`17 runs match, 1 mismatch`; after it, all 18 match natively.
+
+`ci/cpp-elf-targets.py`'s instruction-word whitelist was updated to the
+corrected words (it would otherwise reject the fixed code locally), and
+failing steps now emit `::error::` annotations so a blocked log download
+does not hide the diagnosis.
+
+**Final Actions result for `806e49c`: all 6 check-runs success**, including
+`All checks passed`, `C++ line + ELF targets (amd64-runner)` and
+`C++ line + ELF targets (arm64-runner)`. All four ELF targets now execute
+for real — amd64 and arm64 natively on their respective runners, arm32 and
+amd32 through QEMU — and match `larkin.vm.VM`. Local `ci/run-tests.sh`
+still passes with its honest static fallback.
