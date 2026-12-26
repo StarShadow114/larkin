@@ -147,6 +147,10 @@ class Backend {
   virtual size_t iter_next() { return 0; }
   virtual bool iter_new() { return false; }
   virtual bool assert_value() { return false; }
+  // Emits a one-shot lazy initializer: if the flag is unset, call the thunk
+  // (returned rel32 immediate for fn_offsets patching), cache the result in
+  // the global slot and set the flag; then push the global value.
+  virtual size_t lazy_get(int /*slot*/) { return 0; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -652,6 +656,26 @@ class KernelAmd64Backend : public Amd64Backend {
     e_.out[j2 + 1] = static_cast<uint8_t>(e_.out.size() - (j2 + 2));
     return imm;
   }
+  size_t lazy_get(int slot) override {
+    uint64_t flag = heap_ + 0x800 + static_cast<uint64_t>(slot) * 8;
+    uint64_t gslot = heap_ + (static_cast<uint64_t>(slot) + 1) * 8;
+    e_.bytes({0x48, 0xB8}); e_.u64(flag);          // movabs rax, flag
+    e_.bytes({0x48, 0x8B, 0x18});                  // mov rbx,[rax]
+    e_.bytes({0x48, 0x85, 0xDB});                  // test rbx,rbx
+    size_t jnz = e_.out.size(); e_.u8(0x0F); e_.u8(0x85); e_.u32(0);
+    e_.u8(0xE8); size_t imm = e_.out.size(); e_.u32(0);  // call thunk
+    e_.u8(0x50);                                    // push rax
+    e_.u8(0x5A);                                    // pop rdx
+    e_.bytes({0x48, 0xB9}); e_.u64(gslot);         // movabs rcx,gslot
+    e_.bytes({0x48, 0x89, 0x11});                  // mov [rcx],rdx
+    e_.bytes({0x48, 0xB8}); e_.u64(flag);
+    e_.bytes({0x48, 0xC7, 0x00, 0x01, 0, 0, 0});  // mov qword[rax],1
+    patch(jnz + 2, e_.out.size());
+    e_.bytes({0x48, 0xB8}); e_.u64(gslot);
+    e_.bytes({0x48, 0x8B, 0x00, 0x50});           // push qword[gslot]
+    return imm;
+  }
+
   bool assert_value() override {
     // AOT has no bilingual runtime trap: a failed assertion halts the image
     // with a nonzero exit, matching the VM's "enforce" mode observable effect.
@@ -933,6 +957,26 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     e_.out[j2 + 1] = static_cast<uint8_t>(e_.out.size() - (j2 + 2));
     return imm;
   }
+  size_t lazy_get(int slot) override {
+    uint32_t flag = static_cast<uint32_t>(heap_ + 0x800 + slot * 4);
+    uint32_t gslot = static_cast<uint32_t>(heap_ + (slot + 1) * 4);
+    e_.u8(0xB8); e_.u32(flag);                     // mov eax,flag
+    e_.bytes({0x8B, 0x18});                        // mov ebx,[eax]
+    e_.bytes({0x85, 0xDB});                        // test ebx,ebx
+    size_t jnz = e_.out.size(); e_.u8(0x0F); e_.u8(0x85); e_.u32(0);
+    e_.u8(0xE8); size_t imm = e_.out.size(); e_.u32(0);
+    e_.u8(0x50);                                   // push eax
+    e_.u8(0x5A);                                   // pop edx
+    e_.u8(0xB9); e_.u32(gslot);                    // mov ecx,gslot
+    e_.bytes({0x89, 0x11});                        // mov [ecx],edx
+    e_.u8(0xB8); e_.u32(flag);
+    e_.bytes({0xC7, 0x00, 0x01, 0, 0, 0});        // mov dword[eax],1
+    patch(jnz + 2, e_.out.size());
+    e_.u8(0xB8); e_.u32(gslot);
+    e_.bytes({0x8B, 0x00, 0x50});                  // push dword[gslot]
+    return imm;
+  }
+
   bool assert_value() override {
     e_.u8(0x58);
     e_.bytes({0x85, 0xC0});
@@ -1380,6 +1424,20 @@ struct Translator {
           break;
         }
         // ---- Phase 10: range, iterators, assertions --------------------
+        case 54: {  // LAZY_GET (name, thunk)
+          if (!allow_kernel || !patches) { fail("opcode 54"); break; }
+          auto it = globals_.find(arg1);
+          if (it == globals_.end())
+            it = globals_.emplace(arg1, static_cast<int>(globals_.size())).first;
+          std::string thunk = iv.arr.size() > 2 &&
+              iv.arr[2].kind == Json::Kind::Str ? iv.arr[2].s : "";
+          if (thunk.empty()) { fail("lazy thunk"); break; }
+          size_t imm = be.lazy_get(it->second);
+          if (imm == 0) { fail("opcode 54"); break; }
+          patches->push_back({imm, thunk, -1, true});
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
         case 50: {  // MAKE_RANGE: [start, end], tag 50
           if (!allow_kernel || !be.make_aggregate(2, 50)) {
             fail("opcode 50"); break;

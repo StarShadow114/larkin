@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 68 |
-| Remaining gap | 15 |
+| Implemented in the AOT translator | 69 |
+| Remaining gap | 14 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -55,7 +55,7 @@
 
 ### L1 — 聚合类型、全局量与分配
 
-17/25 已实现
+18/25 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
@@ -81,7 +81,7 @@
 | 51 | `JUMP_IF_NOT_NIL` | target | 1→0 | any | yes |
 | 52 | `GLOBAL_GET` | call | 0→1 | any | yes |
 | 53 | `GLOBAL_SET` | call | 1→0 | any | yes |
-| 54 | `LAZY_GET` | call,call | 0→1 | any | no |
+| 54 | `LAZY_GET` | call,call | 0→1 | any | yes |
 | 59 | `NEW_CLASS` | name | n→1 | any | no |
 | 60 | `CALL_METHOD` | call,u | n→1 | any | no |
 
@@ -122,7 +122,7 @@
 
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
-- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
+- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `NEW_CLASS`, `CALL_METHOD`
 - **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`
 
 ## 4. 同步工作流

@@ -1,0 +1,13 @@
+/// Phase 11: LAZY_GET — one-shot initializer with a cached global slot.
+fn compute_table() -> Int {
+    println("computing")
+    41
+}
+
+lazy let table = compute_table()
+
+fn main() -> Void {
+    println("main")
+    [table == 41] println("lazy ok")
+    [table == 41] println("second ok")
+}

@@ -1829,3 +1829,17 @@ aggregate copying), not another machine-code translation.
 new corpora automatically; generated `aot-coverage.md`, bilingual version
 §18, README, `cpp/README.md` updated. `slice.lk` was drafted and removed:
 SLICE needs a runtime copy loop on both backends and belongs to the next phase.
+
+### Phase 38 — Phase 11 opens: LAZY_GET (69/83)
+
+First item of the 15-item gap cleared immediately after the phase-10 push.
+`elf.cpp`: `lazy_get(slot)` on both kernel backends — flag region at
+`heap_+0x800+slot*slot_size`, one-shot `call` to the thunk patched through
+KernelPatch, result cached in the global slot, then the value pushed.
+`case 54` reuses the globals_ name->slot map. Generated coverage 68 -> 69/83,
+gap 15 -> 14, `spec/opcodes.yml` untouched, 0 mismatches.
+
+`cpp/tests/kernel/lazy.lk`: 3 functions, unit byte-identical to Python
+codegen, amd64 ELF == VM ("computing" printed exactly once → one-shot
+semantics proven), bare-amd64 image built. 12 kernel corpora total.
+Bilingual v0.3.1 §19 updated.
