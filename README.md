@@ -183,6 +183,13 @@ and wait on front-end support for their syntax. No `spec/opcodes.yml` edit
 was needed for any of this — the coverage report and C++ enum simply followed
 the new `case` labels. AOT: 43/83 opcodes, gap 40 (L1 14, L2 26).
 
+A Phase 8 follow-up closes the four "machine code ready, no corpus" cases:
+the C++ front end now parses `Cell { v: 17 }`, annotates field/tuple access
+and emits `MAKE_STRUCT` / `TUPLE_GET` / `FIELD_GET` / `FIELD_SET` byte-identically
+to the Python codegen; `field.lk` and `ops.lk` prove it (plus `POW`, identity
+`CAST` and `UNWRAP`). AOT: 46/83, gap 37, seven kernel corpus files, 0
+mismatches. `spec/opcodes.yml` remains untouched throughout.
+
 Phase 7 makes the **language and the AOT share one declaration**.
 `spec/opcodes.yml` is the single source of truth for the 83-opcode ISA;
 `tools/gen-opcodes.py` derives `cpp/include/larkin/opcodes_gen.hpp` (which the

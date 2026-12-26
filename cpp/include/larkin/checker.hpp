@@ -19,6 +19,10 @@ struct Annotation {
   std::string target_name;   // call target / mono key
   std::string type_name;     // inferred primitive type name
   std::string cast_kind;     // int_float, float_int, ...
+  // Phase 8 follow-up: field/tuple access and struct literal layout.
+  int field_index = -1;      // FIELD_GET / TUPLE_GET / FIELD_SET operand
+  bool tuple_field = false;  // numeric `.0` field -> TUPLE_GET
+  std::string field_order;   // comma-separated struct field order (MAKE_STRUCT)
 };
 
 using AnnotationMap = std::map<const Node*, Annotation>;

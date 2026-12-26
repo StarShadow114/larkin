@@ -402,7 +402,32 @@ class Parser {
       advance();
       NodePtr var = node("Var", sp, {{"name", s(tok.text)}});
       if (allow_struct_literal_ && at("{")) {
-        unsupported("struct literal"); return var;
+        advance();  // {
+        std::vector<NodePtr> fields;
+        skip_newlines();
+        while (!at("}")) {
+          Token fname = current();
+          if (fname.kind != "IDENT") { unsupported("struct field name");
+                                       return var; }
+          advance();
+          skip_newlines();
+          if (at("=") || at(":")) advance();
+          else { unsupported("struct field initializer"); return var; }
+          skip_newlines();
+          NodePtr value = parse_expr();
+          fields.push_back(node("FieldInit", merge(fname.span, value->span),
+              {{"name", s(fname.text)}, {"value", n(value)}}));
+          skip_newlines();
+          if (at(",") || at(";")) { advance(); skip_newlines(); }
+          else break;
+        }
+        skip_newlines();
+        expect("}");
+        NodePtr ty = node("TypeName", sp,
+            {{"name", s(tok.text)}, {"args", NodeValue::values({})},
+             {"qualifier", NodeValue::values({})}});
+        return node("StructLit", merge(sp, prev_span()),
+            {{"type_expr", n(ty)}, {"fields", nlist(fields)}});
       }
       return var;
     }
@@ -453,6 +478,16 @@ class Parser {
     if (tok.kind == "defer") { unsupported("defer"); return node("NilLit", sp, {}); }
     if (tok.kind == "together") { unsupported("together"); return node("NilLit", sp, {}); }
     if (tok.kind == "contract_assert") { unsupported("contract_assert"); return node("NilLit", sp, {}); }
+    // A type name in expression position is a turbofish (`identity[Int](5)`),
+    // not a syntax error: report it as an unported construct so the oracle
+    // records an honest skip instead of a mismatch.
+    if (tok.kind == "Int" || tok.kind == "Long" || tok.kind == "Float" ||
+        tok.kind == "Bool" || tok.kind == "Char" || tok.kind == "Str" ||
+        tok.kind == "Void" || tok.kind == "Any") {
+      unsupported("turbofish");
+      advance();
+      return node("NilLit", sp, {});
+    }
     error("E1002", sp);
     advance();
     return node("NilLit", sp, {});

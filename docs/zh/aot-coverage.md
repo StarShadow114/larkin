@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 43 |
-| Remaining gap | 40 |
+| Implemented in the AOT translator | 46 |
+| Remaining gap | 37 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -55,7 +55,7 @@
 
 ### L1 — 聚合类型、全局量与分配
 
-11/25 已实现
+14/25 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
@@ -72,9 +72,9 @@
 | 18 | `ENUM_TAG` | — | 1→1 | any | no |
 | 19 | `ENUM_GET` | u | 1→1 | any | no |
 | 21 | `CALL_VALUE` | u | n→1 | any | no |
-| 31 | `POW` | — | 2→1 | int | no |
-| 46 | `CAST` | cast | 1→1 | any | no |
-| 47 | `UNWRAP` | — | 1→1 | any | no |
+| 31 | `POW` | — | 2→1 | int | yes |
+| 46 | `CAST` | cast | 1→1 | any | yes |
+| 47 | `UNWRAP` | — | 1→1 | any | yes |
 | 48 | `ITER_NEW` | — | 1→1 | any | no |
 | 49 | `ITER_NEXT` | target | 1→2 | any | no |
 | 50 | `MAKE_RANGE` | — | 2→1 | any | no |
@@ -122,7 +122,7 @@
 
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
-- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `POW`, `CAST`, `UNWRAP`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
+- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
 - **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `LADD`, `LSUB`, `LMUL`, `LDIV`, `LMOD`, `LPOW`, `LNEG`, `LBITAND`, `LBITOR`, `LBITXOR`, `LSHL`, `LSHR`, `LBITNOT`, `ADDR_LOCAL`, `ADDR_GLOBAL`, `LOAD_PTR`, `STORE_PTR`, `ADDR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`, `ASSERT`
 
 ## 4. 同步工作流

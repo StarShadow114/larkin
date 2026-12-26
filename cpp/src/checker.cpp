@@ -163,7 +163,8 @@ class Checker {
   const NodePtr& module_;
   std::string path_;
   CheckResult result_;
-  std::map<std::string, std::string> fn_types_;   // short name -> return type
+  std::map<std::string, std::string> fn_types_;
+  std::map<std::string, std::vector<std::string>> struct_fields_;   // short name -> return type
   std::vector<std::string> fn_names_;
   std::set<std::string> extern_fns_;    // Phase 5: `extern "C" fn` names
   std::map<std::string, GlobalMeta> globals_;
@@ -188,6 +189,11 @@ class Checker {
         meta.thunk = path_ + "::" + (meta.lazy ? "__lazy_" : "__init_") + name;
         globals_[name] = meta;
         result_.globals[meta.name] = meta;
+      } else if (decl->kind == "StructDecl") {
+        std::vector<std::string> fields;
+        for (const NodePtr& f : node_list(decl, "fields"))
+          fields.push_back(node_str(f, "name"));
+        struct_fields_[node_str(decl, "name")] = fields;
       } else if (decl->kind == "ImportDecl") {
         // Cross-module interfaces are a later phase; keep annotation local.
         (void)decl;
@@ -361,6 +367,50 @@ class Checker {
       annotate(first_node(n, "obj"));
       annotate(first_node(n, "start"));
       annotate(first_node(n, "end"));
+      ann.type_name = "Any";
+    } else if (k == "StructLit") {
+      std::string type = type_expr_name(first_node(n, "type_expr"));
+      auto fit = struct_fields_.find(type);
+      std::vector<std::string> order;
+      if (fit != struct_fields_.end()) order = fit->second;
+      else for (const NodePtr& f : node_list(n, "fields"))
+             order.push_back(node_str(f, "name"));
+      std::map<std::string, NodePtr> by_name;
+      for (const NodePtr& f : node_list(n, "fields"))
+        by_name[node_str(f, "name")] = f;
+      for (const std::string& fname : order) {
+        auto it = by_name.find(fname);
+        if (it == by_name.end()) { unsupported("missing struct field " + fname);
+                                   break; }
+        annotate(first_node(it->second, "value"));
+      }
+      std::string joined;
+      for (size_t i = 0; i < order.size(); ++i) {
+        if (i) joined += ",";
+        joined += order[i];
+      }
+      ann.field_order = joined;
+      ann.type_name = type;
+    } else if (k == "FieldAccess") {
+      std::string obj = annotate(first_node(n, "obj"));
+      std::string field = node_str(n, "name");
+      bool numeric = !field.empty();
+      for (char c : field) if (c < '0' || c > '9') numeric = false;
+      if (numeric) {
+        ann.tuple_field = true;
+        ann.field_index = std::atoi(field.c_str());
+      } else {
+        auto it = struct_fields_.find(obj);
+        if (it == struct_fields_.end()) {
+          unsupported("unresolved field " + field);
+        } else {
+          int idx = -1;
+          for (size_t i = 0; i < it->second.size(); ++i)
+            if (it->second[i] == field) idx = static_cast<int>(i);
+          if (idx < 0) unsupported("unknown field " + field);
+          ann.field_index = idx;
+        }
+      }
       ann.type_name = "Any";
     } else if (k == "RangeExpr") {
       annotate(first_node(n, "start"));

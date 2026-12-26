@@ -149,6 +149,17 @@ support for their syntax. `spec/opcodes.yml` was not edited — the generated
 enum and coverage report followed the new `case` labels automatically:
 43/83 opcodes in AOT, gap 40 (L1 14, L2 26).
 
+## Phase 8 follow-up — front-end parity
+
+The four L1 cases that previously had machine code but no corpus now have
+both. `parser.cpp` parses struct literals; `checker.cpp` records struct field
+order and annotates `FieldAccess`; `codegen.cpp` emits `MAKE_STRUCT` (qualified
+type name), `TUPLE_GET` / `FIELD_GET` / `FIELD_SET` exactly like the Python
+codegen. `cpp/tests/kernel/field.lk` and `ops.lk` add differential coverage
+for these plus `POW`, identity `CAST` and `UNWRAP` (46/83 opcodes, gap 37).
+Type names in expression position are an honest `unsupported` skip, so the
+oracle stays at 0 mismatches.
+
 ## CI
 
 The authoritative CI is `.github/workflows/ci.yml` (this script's

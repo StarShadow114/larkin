@@ -263,6 +263,42 @@ class FunctionCompiler {
       }
       return;
     }
+    if (k == "StructLit") {
+      const Annotation* a = ann(n);
+      std::vector<std::string> order;
+      if (a && !a->field_order.empty()) {
+        std::string cur;
+        for (char c : a->field_order) {
+          if (c == ',') { order.push_back(cur); cur.clear(); }
+          else cur += c;
+        }
+        if (!cur.empty()) order.push_back(cur);
+      }
+      std::map<std::string, NodePtr> by_name;
+      for (const NodePtr& f : children(n, "fields"))
+        by_name[node_str(f, "name")] = f;
+      if (order.empty())
+        for (const auto& kv : by_name) order.push_back(kv.first);
+      for (const std::string& fname : order) {
+        auto it = by_name.find(fname);
+        if (it == by_name.end()) { unsupported("missing struct field " + fname);
+                                   return; }
+        compile_expr(first(it->second, "value"));
+      }
+      std::string type = module_path_ + "::" + type_name_of(first(n, "type_expr"));
+      emit(MAKE_STRUCT, {Json::string(type), Json::integer(order.size())},
+           n->span);
+      return;
+    }
+    if (k == "FieldAccess") {
+      const Annotation* a = ann(n);
+      int idx = a ? a->field_index : -1;
+      if (idx < 0) { unsupported("unresolved field access"); return; }
+      compile_expr(first(n, "obj"));
+      emit(a && a->tuple_field ? TUPLE_GET : FIELD_GET,
+           {Json::integer(idx)}, n->span);
+      return;
+    }
     if (k == "ArrayLit") {
       auto items = children(n, "items");
       for (const auto& item : items) compile_expr(item);
@@ -486,6 +522,22 @@ class FunctionCompiler {
         emit(LOAD_LOCAL, {Json::integer(idx)}, n->span);
         emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
         emit(INDEX_SET, {}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
+      } else if (target && target->kind == "FieldAccess") {
+        const Annotation* a = ann(target);
+        int idx = a ? a->field_index : -1;
+        if (idx < 0 || (a && a->tuple_field)) {
+          unsupported("assignment target"); return;
+        }
+        int temp = new_temp();
+        compile_expr(first(target, "obj"));
+        int obj = new_temp();
+        emit(STORE_LOCAL, {Json::integer(obj)}, n->span);
+        compile_expr(value);
+        emit(STORE_LOCAL, {Json::integer(temp)}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(obj)}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
+        emit(FIELD_SET, {Json::integer(idx)}, n->span);
         emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
       } else unsupported("assignment target");
       return;

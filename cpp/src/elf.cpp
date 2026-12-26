@@ -132,6 +132,9 @@ class Backend {
   virtual bool field_set(int /*idx*/) { return false; }
   virtual bool global_get(int /*slot*/) { return false; }
   virtual bool global_set(int /*slot*/) { return false; }
+  virtual bool pow_int() { return false; }
+  virtual bool cast_noop(int /*kind*/) { return false; }
+  virtual bool unwrap_value() { return false; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -517,6 +520,28 @@ class KernelAmd64Backend : public Amd64Backend {
     return true;
   }
 
+  bool pow_int() override {
+    e_.bytes({0x59, 0x58});                             // pop rcx; pop rax
+    e_.bytes({0x48, 0x85, 0xC9, 0x79, 0x02, 0x0F, 0x0B});  // jns +2; ud2
+    e_.bytes({0x48, 0xC7, 0xC2, 0x01, 0x00, 0x00, 0x00});   // mov rdx,1
+    e_.bytes({0x48, 0x85, 0xC9, 0x74, 0x09,             // test/jz
+              0x48, 0x0F, 0xAF, 0xD0,                   // imul rdx,rax
+              0x48, 0xFF, 0xC9,                         // dec rcx
+              0xEB, 0xF2});                              // jmp loop
+    e_.bytes({0x48, 0x89, 0xD0, 0x50});                 // mov rax,rdx; push
+    return true;
+  }
+  bool cast_noop(int kind) override {
+    // Kinds whose VM semantics are an identity on kernel integers:
+    // char_int(3), int_int(4), subtype(6), long_long(9), newtype(12).
+    return kind == 3 || kind == 4 || kind == 6 || kind == 9 || kind == 12;
+  }
+  bool unwrap_value() override {
+    e_.bytes({0x58, 0x48, 0x85, 0xC0, 0x75, 0x02,
+              0x0F, 0x0B, 0x50});   // pop; test; jnz +2; ud2; push
+    return true;
+  }
+
   const std::string& bad() const { return bad_; }
 
  public:
@@ -674,6 +699,25 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     e_.u8(0x5A);
     e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_ + (slot + 1) * 4));
     e_.bytes({0x89, 0x10});
+    return true;
+  }
+
+  bool pow_int() override {
+    e_.bytes({0x59, 0x58});
+    e_.bytes({0x85, 0xC9, 0x79, 0x02, 0x0F, 0x0B});
+    e_.bytes({0xBA, 0x01, 0x00, 0x00, 0x00});
+    e_.bytes({0x85, 0xC9, 0x74, 0x06,
+              0x0F, 0xAF, 0xD0,
+              0x49,
+              0xEB, 0xF6});
+    e_.bytes({0x89, 0xD0, 0x50});
+    return true;
+  }
+  bool cast_noop(int kind) override {
+    return kind == 3 || kind == 4 || kind == 6 || kind == 9 || kind == 12;
+  }
+  bool unwrap_value() override {
+    e_.bytes({0x58, 0x85, 0xC0, 0x75, 0x02, 0x0F, 0x0B, 0x50});
     return true;
   }
 
@@ -1055,6 +1099,24 @@ struct Translator {
           if (!ok) { fail("global opcode " + std::to_string(op)); break; }
           if (op == 52) stack.push_back({Slot::Num, 0, ""});
           else pop_slot();
+          break;
+        }
+        // ---- Phase 8 follow-up: integer power, no-op casts, unwrap ------
+        case 31: {  // POW (Int ** Int, mod 2^64)
+          if (!allow_kernel || !be.pow_int()) { fail("opcode 31"); break; }
+          pop_slot(); pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 46: {  // CAST (only kinds with no runtime representation)
+          int kind = static_cast<int>(num1);
+          if (!allow_kernel || !be.cast_noop(kind)) {
+            fail("cast kind " + std::to_string(kind)); break;
+          }
+          break;  // value stays on the stack, exactly as the VM does
+        }
+        case 47: {  // UNWRAP (nil -> trap rather than a bilingual R0001)
+          if (!allow_kernel || !be.unwrap_value()) { fail("opcode 47"); break; }
           break;
         }
         default: fail("opcode " + std::to_string(op)); break;

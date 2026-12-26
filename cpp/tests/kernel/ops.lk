@@ -1,0 +1,7 @@
+fn main() -> Void {
+    [2 ** 10 == 1024] println("pow ok")
+    let a = 7 as Int
+    [a == 7] println("cast ok")
+    let maybe: Int? = 9
+    [maybe! == 9] println("unwrap ok")
+}

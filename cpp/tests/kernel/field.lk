@@ -1,0 +1,11 @@
+struct Cell { v: Int }
+
+fn main() -> Void {
+    let pair = (11, 13)
+    [pair.0 == 11] println("tuple ok")
+    [pair.1 == 13] println("tuple1 ok")
+    mut c = Cell { v: 17 }
+    [c.v == 17] println("field ok")
+    c.v = 19
+    [c.v == 19] println("field_set ok")
+}

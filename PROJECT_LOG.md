@@ -1677,3 +1677,33 @@ differentially verified.
 five kernel corpus files, 0 mismatches. Version strings, README (Phases
 1–8, Phase 9 = graphics/stdlib tiers), bilingual `version/v0.3.1.md` §14,
 `cpp/README.md` and `ci/run-tests.sh` updated. Ecosystem preservation holds.
+
+### Phase 34 — Phase 8 follow-up: front end catches up, 46/83 opcodes
+
+No version bump (still `0.3.1-Snapshot1-Phase8`); this is the second slice of
+clearing the computed gap. **`spec/opcodes.yml` remains untouched.**
+
+**Front-end parity for the four unverified L1 cases.** `parser.cpp` now
+parses `Cell { v: 17 }` into `StructLit` / `FieldInit` (with
+`TypeName.qualifier` as an empty list, matching the Python AST), and reports
+type names in expression position (turbofish) as `unsupported("turbofish")`
+instead of raising a parse diagnostic — this keeps the golden oracle honest
+at 0 mismatches. `checker.hpp` gained `field_index`, `tuple_field` and
+`field_order`; `checker.cpp` collects `StructDecl` field order, annotates
+`FieldAccess` (numeric fields → `tuple_field`) and computes the struct
+literal field order. `codegen.cpp` emits `MAKE_STRUCT` with the qualified
+type name, `TUPLE_GET`/`FIELD_GET`, and `FIELD_SET` for field assignment.
+`cpp/tests/kernel/field.lk` matches the Python `compile_module` unit exactly
+and its amd64 ELF matches the VM byte-for-byte.
+
+**Three more translator cases.** 31 `POW` (integer-power loop, `ud2` trap on
+a negative exponent), 46 `CAST` (only identity kinds 3/4/6/9/12), 47
+`UNWRAP` (nil traps with `ud2` instead of a bilingual R0001). `ops.lk`
+covers all three differentially. New `Backend` hooks `pow_int`,
+`cast_noop`, `unwrap_value` are implemented on both kernel backends.
+
+**Result:** 46/83 opcodes in AOT, L0 32/32, L1 14/25, computed gap 37
+(L1 11, L2 26). Seven kernel corpus files; oracle 136 AST matches, 57
+bytecode unit matches, 211 token streams, 0 mismatches. Docs: bilingual
+`version/v0.3.1.md` §15, README, `cpp/README.md`, generated coverage
+reports. Ecosystem preservation holds.
