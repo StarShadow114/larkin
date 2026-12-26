@@ -109,7 +109,8 @@ struct NodeValue;
 using Field = std::pair<std::string, NodeValue>;
 
 struct NodeValue {
-  enum class Kind { None, Bool, Int, Float, Str, Node, List, RawNumber, EmptyObject };
+  enum class Kind { None, Bool, Int, Float, Str, Node, List, RawNumber,
+                    EmptyObject, ObjectMap };
   Kind kind = Kind::None;
   bool b = false;
   int64_t i = 0;
@@ -117,6 +118,7 @@ struct NodeValue {
   std::string s;
   NodePtr node;
   std::vector<NodeValue> list;
+  std::vector<std::pair<std::string, NodeValue>> object;
 
   static NodeValue none() { return NodeValue{}; }
   static NodeValue boolean(bool v);
@@ -128,6 +130,7 @@ struct NodeValue {
   static NodeValue nodes(std::vector<NodePtr> v);
   static NodeValue values(std::vector<NodeValue> v);
   static NodeValue empty_object();
+  static NodeValue object_map(std::vector<std::pair<std::string, NodeValue>> v);
 };
 
 struct Node {

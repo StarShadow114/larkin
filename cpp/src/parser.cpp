@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <set>
+#include <functional>
 
 namespace larkin {
 
@@ -45,6 +46,8 @@ class Parser {
   int bracket_depth_ = 0;
   bool no_range_ = false;  // inside `[ ... ]`, `..` belongs to a slice
   bool allow_struct_literal_ = true;  // false while parsing a condition
+  bool suppress_assign_ = false;      // believe's lhs uses _parse_range
+  std::vector<NodePtr> pending_type_args_;
 
   const Token& current() const { return t_[std::min(index_, t_.size() - 1)]; }
   const Token& peek(size_t off = 1) const {
@@ -213,7 +216,7 @@ class Parser {
                   {{"op", s(op)}, {"left", n(left)}, {"right", n(right)}});
     }
     // assignment binds looser than all binary levels
-    if (level == 0 && kAssignOps.count(kind())) {
+    if (level == 0 && !suppress_assign_ && kAssignOps.count(kind())) {
       std::string op = advance().kind;
       NodePtr value = parse_binary(0);
       return node("Assign", merge(left->span, value->span),
@@ -273,6 +276,43 @@ class Parser {
     return left;
   }
 
+  // 1:1 with larkin/parser.py::_try_generic_type_args (speculative).
+  bool try_generic_type_args(std::vector<NodePtr>& types, size_t& close_index) {
+    size_t save = index_;
+    size_t bag_size = bag_.items.size();
+    size_t i = index_;
+    int depth = 0;
+    while (i < t_.size()) {
+      if (t_[i].kind == "[") ++depth;
+      else if (t_[i].kind == "]") { --depth; if (depth == 0) break; }
+      ++i;
+    }
+    bool ok = true;
+    if (depth != 0 || i + 1 >= t_.size()) ok = false;
+    std::string after;
+    if (ok) {
+      after = t_[i + 1].kind;
+      if (after != "(" && after != "{" && after != "::") ok = false;
+    }
+    if (ok) {
+      advance();  // [
+      if (at("]")) ok = false;
+      while (ok && !at("]") && !at("EOF")) {
+        size_t before = index_;
+        types.push_back(parse_type());
+        if (index_ == before) { ok = false; break; }
+        if (bag_.items.size() != bag_size) { ok = false; break; }
+        if (at(",")) { advance(); continue; }
+        break;
+      }
+      if (!at("]")) ok = false;
+      if (ok) close_index = index_;
+    }
+    bag_.items.resize(bag_size);
+    if (!ok) { index_ = save; types.clear(); return false; }
+    return true;
+  }
+
   NodePtr parse_postfix() {
     Span start = current().span;
     NodePtr expr = parse_primary();
@@ -287,13 +327,29 @@ class Parser {
         expect(")");
         expr = node("Call", merge(start, prev_span()),
                     {{"callee", n(expr)}, {"args", nlist(args)}});
+        if (!pending_type_args_.empty()) {
+          add_extra(expr, "type_args", NodeValue::nodes(pending_type_args_));
+          pending_type_args_.clear();
+        }
         continue;
       }
       if (at(".") || at("::")) {
         Token dot = advance();
-        if (dot.kind == "::" && (current().kind == "<")) {
-          unsupported("turbofish");
-          return expr;
+        if (dot.kind == "::" && current().kind == "<") {
+          advance();  // <
+          skip_newlines();
+          std::vector<NodePtr> targs;
+          while (!at(">") && !at("EOF")) {
+            size_t before = index_;
+            targs.push_back(parse_type());
+            if (index_ == before) break;
+            if (at(",")) { advance(); skip_newlines(); continue; }
+            break;
+          }
+          skip_newlines();
+          expect(">");
+          if (!targs.empty()) pending_type_args_ = targs;
+          continue;
         }
         if (current().kind == "IDENT" || is_ascii_digit_str(current().text)) {
           std::string name = advance().text;
@@ -321,6 +377,29 @@ class Parser {
         break;
       }
       if (at("[")) {
+        std::vector<NodePtr> targs;
+        size_t ci = 0;
+        if (try_generic_type_args(targs, ci)) {
+          std::string after = t_[ci + 1].kind;
+          if (after == "(" || after == "::") {
+            index_ = ci + 1;
+            pending_type_args_ = targs;
+            if (expr->kind == "FieldAccess")
+              add_extra(expr, "type_args", NodeValue::nodes(targs));
+            if (after == "::") continue;
+            // "(" is handled by the call branch at the top of the loop.
+            continue;
+          }
+          if (after == "{") {
+            index_ = ci + 1;
+            NodePtr ty = node("TypeName", expr->span,
+                {{"name", s(var_name(expr))},
+                 {"args", NodeValue::nodes(targs)},
+                 {"qualifier", NodeValue::values({})}});
+            expr = parse_struct_literal(ty);
+            continue;
+          }
+        }
         advance();
         if (at("..")) {
           advance();
@@ -379,6 +458,473 @@ class Parser {
     return !s.empty() && s[0] >= '0' && s[0] <= '9';
   }
 
+  std::string var_name(const NodePtr& n) {
+    for (const auto& f : n->fields)
+      if (f.first == "name" && f.second.kind == NodeValue::Kind::Str) return f.second.s;
+    return "";
+  }
+
+  static int64_t int_of(const Json& j) {
+    if (j.kind == Json::Kind::Int) return j.i;
+    if (j.kind == Json::Kind::RawNumber)
+      return std::strtoll(j.s.c_str(), nullptr, 10);
+    return 0;
+  }
+
+  // ---- 0.2.5 expression constructs (phase 12) ------------------------
+  NodePtr parse_pattern() {
+    Token tok = current();
+    Span sp = tok.span;
+    if (tok.kind == "IDENT" && tok.text == "_") {
+      advance(); return node("WildcardPat", sp, {});
+    }
+    if (tok.kind == "nil") { advance(); return node("NilPat", sp, {}); }
+    if (tok.kind == "true" || tok.kind == "false") {
+      advance();
+      return node("LitPat", sp,
+                  {{"lit", n(node("BoolLit", sp, {{"value", b(tok.kind == "true")}}))}});
+    }
+    if (tok.kind == "INT") {
+      advance();
+      int64_t v = int_of(tok.value);
+      if (at("..")) {
+        advance();
+        if (at("INT")) {
+          Token hi = advance();
+          int64_t hv = int_of(hi.value);
+          return node("RangePat", merge(sp, hi.span),
+                      {{"lo", NodeValue::integer(v)}, {"hi", NodeValue::integer(hv)}});
+        }
+        error("E1005", current().span);
+        return node("LitPat", sp, {{"lit", n(node("IntLit", sp, {{"value", NodeValue::integer(v)}}))}});
+      }
+      return node("LitPat", sp, {{"lit", n(node("IntLit", sp, {{"value", NodeValue::integer(v)}}))}});
+    }
+    if (tok.kind == "FLOAT") {
+      advance();
+      return node("LitPat", sp, {{"lit", n(node("FloatLit", sp,
+          {{"value", NodeValue::floating(tok.value.f)}}))}});
+    }
+    if (tok.kind == "STR") {
+      advance();
+      return node("LitPat", sp, {{"lit", n(node("StrLit", sp, {{"value", s(tok.value.s)}}))}});
+    }
+    if (tok.kind == "CHAR") {
+      advance();
+      return node("LitPat", sp, {{"lit", n(node("CharLit", sp,
+          {{"value", json_to_value(tok.value)}}))}});
+    }
+    if (tok.kind == "-") {
+      advance(); Token num = current();
+      if (num.kind == "INT") {
+        advance();
+        int64_t v = -int_of(num.value);
+        Span litsp = merge(sp, num.span);
+        if (at("..")) {
+          advance();
+          int sign = 1;
+          if (at("-")) { sign = -1; advance(); }
+          Token hi = current();
+          if (hi.kind == "INT") {
+            advance();
+            int64_t hv = int_of(hi.value);
+            return node("RangePat", merge(litsp, hi.span),
+                        {{"lo", NodeValue::integer(v)},
+                         {"hi", NodeValue::integer(sign * hv)}});
+          }
+          error("E1005", current().span);
+        }
+        return node("LitPat", litsp, {{"lit", n(node("IntLit", litsp,
+                     {{"value", NodeValue::integer(v)}}))}});
+      }
+      error("E1005", current().span);
+      return node("LitPat", sp, {{"lit", n(node("IntLit", sp,
+                   {{"value", NodeValue::integer(0)}}))}});
+    }
+    if (tok.kind == "(") {
+      Token open = advance();
+      std::vector<NodePtr> items;
+      while (!at(")") && !at("EOF")) {
+        size_t before = index_;
+        items.push_back(parse_pattern());
+        if (index_ == before) break;
+        if (at(",")) { advance(); continue; }
+        break;
+      }
+      Token close = current(); expect(")");
+      return node("TuplePat", merge(open.span, close.span), {{"items", nlist(items)}});
+    }
+    if (tok.kind == "IDENT") {
+      Token first = advance();
+      std::vector<std::string> segs{first.text};
+      while (at("::")) {
+        advance();
+        if (at("IDENT")) segs.push_back(advance().text);
+        else { error("E1006", current().span); break; }
+      }
+      std::string name = segs.back();
+      std::string qualifier;
+      for (size_t i = 0; i + 1 < segs.size(); ++i) {
+        if (i) qualifier += "::";
+        qualifier += segs[i];
+      }
+      std::vector<NodePtr> payload;
+      if (at("(")) {
+        advance();
+        while (!at(")") && !at("EOF")) {
+          size_t before = index_;
+          payload.push_back(parse_pattern());
+          if (index_ == before) break;
+          if (at(",")) { advance(); continue; }
+          break;
+        }
+        expect(")");
+      }
+      Span span = merge(first.span, prev_span());
+      if (!payload.empty() || !qualifier.empty() ||
+          (!name.empty() && name[0] >= 'A' && name[0] <= 'Z'))
+        return node("EnumPat", span,
+                    {{"name", s(name)},
+                     {"qualifier", qualifier.empty() ? NodeValue::none() : s(qualifier)},
+                     {"payload", nlist(payload)}});
+      return node("BindingPat", span, {{"name", s(name)}});
+    }
+    error("E1005", sp);
+    if (tok.kind != "EOF" && tok.kind != "NEWLINE" && tok.kind != "}" &&
+        tok.kind != ")" && tok.kind != "]" && tok.kind != ",") advance();
+    return node("WildcardPat", sp, {});
+  }
+
+  NodePtr parse_match_arm() {
+    Span start = current().span;
+    NodePtr pattern = parse_pattern();
+    NodePtr guard;
+    if (at("if")) { advance(); guard = parse_expr(); }
+    if (at("=>")) advance();
+    else error("E1001", current().span);
+    skip_newlines();
+    NodePtr body = parse_expr();
+    return node("MatchArm", merge(start, prev_span()),
+                {{"pattern", n(pattern)},
+                 {"guard", guard ? n(guard) : NodeValue::none()},
+                 {"body", n(body)}});
+  }
+
+  NodePtr parse_match() {
+    Token start = advance();
+    NodePtr subject = parse_cond_expr();
+    if (!at("{")) {
+      error("E1001", current().span);
+      return node("MatchExpr", merge(start.span, prev_span()),
+                  {{"subject", n(subject)}, {"arms", empty()}});
+    }
+    Token open = current();
+    advance();
+    std::vector<NodePtr> arms;
+    skip_newlines();
+    while (!at("}") && !at("EOF")) {
+      size_t before = index_;
+      arms.push_back(parse_match_arm());
+      skip_newlines();
+      if (at(",")) { advance(); skip_newlines(); }
+      if (index_ == before) advance();
+    }
+    Token close = current();
+    if (at("}")) advance(); else error("E1007", open.span);
+    return node("MatchExpr", merge(start.span, close.span),
+                {{"subject", n(subject)}, {"arms", nlist(arms)}});
+  }
+
+  NodePtr parse_switch() {
+    Token start = advance();
+    NodePtr subject = parse_cond_expr();
+    if (!at("{")) {
+      error("E1001", current().span);
+      return node("MatchExpr", merge(start.span, prev_span()),
+                  {{"subject", n(subject)}, {"arms", empty()}});
+    }
+    advance(); skip_newlines();
+    std::vector<NodePtr> arms;
+    while (!at("}") && !at("EOF")) {
+      size_t before = index_;
+      if (at("case")) {
+        advance(); skip_newlines();
+        std::vector<NodePtr> patterns;
+        patterns.push_back(parse_pattern());
+        while (at(",")) { advance(); skip_newlines(); patterns.push_back(parse_pattern()); }
+        if (at(":") || at("=>")) advance();
+        else if (!at("{")) error("E1001", current().span);
+        skip_newlines();
+        NodePtr body = parse_expr();
+        for (const auto& p : patterns)
+          arms.push_back(node("MatchArm", merge(p->span, body->span),
+                             {{"pattern", n(p)}, {"guard", NodeValue::none()},
+                              {"body", n(body)}}));
+      } else if (at("default")) {
+        Token tok = advance();
+        if (at(":") || at("=>")) advance();
+        skip_newlines();
+        NodePtr body = parse_expr();
+        NodePtr pat = node("WildcardPat", tok.span, {});
+        arms.push_back(node("MatchArm", merge(tok.span, body->span),
+                           {{"pattern", n(pat)}, {"guard", NodeValue::none()},
+                            {"body", n(body)}}));
+      } else {
+        error("E1002", current().span);
+        while (!at_any({"NEWLINE", ";", "}", "case", "default", "EOF"})) advance();
+      }
+      if (at(";") || at("NEWLINE")) skip_newlines();
+      if (index_ == before) advance();
+    }
+    Token close = current();
+    if (at("}")) advance(); else error("E1007", start.span);
+    return node("MatchExpr", merge(start.span, close.span),
+                {{"subject", n(subject)}, {"arms", nlist(arms)}});
+  }
+
+  NodePtr parse_error_pattern() {
+    Span start = current().span;
+    if (at("{")) return node("ErrorPattern", start, {});
+    std::string kind;
+    NodePtr code;
+    if (at("IDENT") && (current().text == "E" || current().text == "W" ||
+                        current().text == "R")) kind = advance().text;
+    else if (at("IDENT") && current().text == "CustomError") {
+      advance(); expect("("); skip_newlines();
+      if (at("IDENT") && (current().text == "E" || current().text == "W" ||
+                          current().text == "R")) kind = advance().text;
+      else {
+        error("E2002", current().span);
+        if (!at_any({"EOF", ",", ")"})) advance();
+      }
+      skip_newlines();
+      if (at(",")) {
+        advance(); skip_newlines();
+        if (at("IDENT") && current().text == "_") advance();
+        else if (!at(")")) code = parse_expr();
+      }
+      expect(")");
+    } else error("E2002", current().span);
+    std::string name;
+    if (at("as")) { advance(); if (at("IDENT")) name = advance().text;
+                    else error("E1006", current().span); }
+    return node("ErrorPattern", merge(start, prev_span()),
+                {{"kind", kind.empty() ? NodeValue::none() : s(kind)},
+                 {"code", code ? n(code) : NodeValue::none()},
+                 {"name", name.empty() ? NodeValue::none() : s(name)}});
+  }
+
+  NodePtr parse_try() {
+    Token start = advance();
+    NodePtr body = parse_block();
+    std::vector<NodePtr> handlers;
+    while (true) {
+      size_t checkpoint = index_;
+      skip_newlines();
+      if (!at("except")) { index_ = checkpoint; break; }
+      Token ex = advance(); skip_newlines();
+      NodePtr pattern = parse_error_pattern();
+      skip_newlines();
+      NodePtr hbody = parse_block();
+      handlers.push_back(node("ExceptHandler", merge(ex.span, prev_span()),
+                             {{"pattern", n(pattern)}, {"body", n(hbody)}}));
+    }
+    NodePtr finally_body;
+    size_t checkpoint = index_;
+    skip_newlines();
+    if (at("finally")) { advance(); skip_newlines(); finally_body = parse_block(); }
+    else index_ = checkpoint;
+    return node("TryExpr", merge(start.span, prev_span()),
+                {{"body", n(body)}, {"handlers", nlist(handlers)},
+                 {"finally_body", finally_body ? n(finally_body) : NodeValue::none()}});
+  }
+
+  NodePtr parse_lambda() {
+    Span start = current().span;
+    advance();  // fn
+    std::vector<NodePtr> params;
+    expect("(");
+    if (!at(")")) {
+      params.push_back(parse_param());
+      while (at(",")) { advance(); if (!at(")")) params.push_back(parse_param()); }
+    }
+    expect(")");
+    skip_newline_before({"->", "{"});
+    NodePtr ret;
+    if (at("->")) { advance(); skip_newlines(); ret = parse_type(); skip_newline_before({"{"}); }
+    NodePtr body;
+    if (at("{")) body = parse_block();
+    else { error("E1011", current().span);
+           body = node("Block", current().span, {{"items", empty()}}); }
+    return node("LambdaExpr", merge(start, prev_span()),
+                {{"params", nlist(params)},
+                 {"ret", ret ? n(ret) : NodeValue::none()}, {"body", n(body)}});
+  }
+
+  NodePtr parse_believe() {
+    Token start = advance();
+    if (!at("{")) {
+      error("E1001", current().span);
+      return node("BelieveExpr", start.span, {{"beliefs", empty()}});
+    }
+    advance();
+    std::vector<NodePtr> beliefs;
+    while (true) {
+      skip_newlines();
+      if (at("EOF")) { error("E1007", start.span); break; }
+      if (at("}")) { advance(); break; }
+      if (at("COMMENT") || at("DOC_COMMENT")) { advance(); continue; }
+      Span bstart = current().span;
+      bool saved = suppress_assign_;
+      suppress_assign_ = true;
+      NodePtr lhs = parse_expr();
+      suppress_assign_ = saved;
+      if (!at("=")) {
+        error("E1001", current().span);
+        while (!at_any({"NEWLINE", ";", "}", "EOF"})) advance();
+        if (at("NEWLINE") || at(";")) advance();
+        continue;
+      }
+      advance(); skip_newlines();
+      NodePtr rhs = parse_expr();
+      beliefs.push_back(node("Belief", merge(bstart, prev_span()),
+                            {{"lhs", n(lhs)}, {"rhs", n(rhs)}}));
+      if (at(";")) { advance(); continue; }
+      if (at("NEWLINE")) { skip_newlines(); continue; }
+      if (at("}")) continue;
+      error("E1001", current().span);
+      while (!at_any({"NEWLINE", ";", "}", "EOF"})) advance();
+      if (at(";") || at("NEWLINE")) advance();
+    }
+    return node("BelieveExpr", merge(start.span, prev_span()),
+                {{"beliefs", nlist(beliefs)}});
+  }
+
+  NodePtr parse_together() {
+    Token start = advance();
+    if (!at("{")) {
+      error("E1001", current().span);
+      return node("TogetherExpr", start.span, {{"shares", empty()}});
+    }
+    advance();
+    std::vector<NodePtr> shares;
+    while (true) {
+      skip_newlines();
+      if (at("COMMENT") || at("DOC_COMMENT") || at(";")) { advance(); continue; }
+      if (at("}")) { advance(); break; }
+      if (at("EOF")) { error("E1007", start.span); break; }
+      if (!at("share")) {
+        error("E1001", current().span);
+        while (!at_any({"NEWLINE", ";", "}", "share", "EOF"})) advance();
+        continue;
+      }
+      Token sh = advance(); skip_newlines();
+      NodePtr value;
+      if (can_start_expr(current().kind)) value = parse_expr();
+      else { error("E1003", current().span);
+             value = node("NilLit", current().span, {}); }
+      shares.push_back(node("ShareExpr", merge(sh.span, value->span),
+                           {{"value", n(value)}}));
+      if (at(";")) { advance(); continue; }
+      if (at("NEWLINE")) { skip_newlines(); continue; }
+      if (at("}") || at("EOF")) continue;
+      error("E1001", current().span);
+      while (!at_any({"NEWLINE", ";", "}", "EOF"})) advance();
+    }
+    return node("TogetherExpr", merge(start.span, prev_span()),
+                {{"shares", nlist(shares)}});
+  }
+
+  bool can_start_expr(const std::string& k) const {
+    return k == "IDENT" || k == "INT" || k == "LONG" || k == "FLOAT" ||
+           k == "STR" || k == "CHAR" || k == "true" || k == "false" ||
+           k == "nil" || k == "(" || k == "[" || k == "{" || k == "-" ||
+           k == "!" || k == "not" || k == "~" || k == "++" || k == "--" ||
+           k == "&" || k == "move" || k == "async" || k == "await" ||
+           k == "share" || k == "fn" || k == "if" || k == "match" ||
+           k == "switch" || k == "loop" || k == "try" || k == "with" ||
+           k == "believe" || k == "together" || k == "super" || k == "$";
+  }
+
+  NodePtr parse_with() {
+    Token start = advance();
+    std::vector<NodePtr> managers;
+    while (true) {
+      skip_newlines();
+      Span mstart = current().span;
+      NodePtr manager = parse_expr();
+      std::string name;
+      if (at("as")) { advance(); if (at("IDENT")) name = advance().text;
+                      else error("E1006", current().span); }
+      managers.push_back(node("WithBinding", merge(mstart, prev_span()),
+                             {{"manager", n(manager)},
+                              {"name", name.empty() ? NodeValue::none() : s(name)}}));
+      if (at(",")) { advance(); continue; }
+      break;
+    }
+    skip_newlines();
+    NodePtr body = parse_block();
+    NodePtr result = body;
+    for (int idx = static_cast<int>(managers.size()) - 1; idx >= 0; --idx) {
+      NodePtr binding = managers[idx];
+      Span sp = binding->span;
+      NodePtr mgr, nm;
+      std::string bname;
+      for (const auto& f : binding->fields) {
+        if (f.first == "manager") mgr = f.second.node;
+        else if (f.first == "name" && f.second.kind == NodeValue::Kind::Str) bname = f.second.s;
+      }
+      std::string temp = "_with_mgr_" + std::to_string(start.span.start_offset) +
+                         "_" + std::to_string(idx);
+      NodePtr tv = node("Var", sp, {{"name", s(temp)}});
+      NodePtr enter_call = node("Call", sp,
+          {{"callee", n(node("FieldAccess", sp, {{"obj", n(tv)}, {"name", s("enter")}}))},
+           {"args", empty()}});
+      NodePtr manager_let = node("LetStmt", sp,
+          {{"name", s(temp)}, {"type", NodeValue::none()},
+           {"init", n(mgr)}, {"mutable", b(false)}});
+      NodePtr enter_let = node("LetStmt", sp,
+          {{"name", s(bname.empty() ? "_with_value_" + std::to_string(idx) : bname)},
+           {"type", NodeValue::none()}, {"init", n(enter_call)}, {"mutable", b(false)}});
+      NodePtr tv2 = node("Var", sp, {{"name", s(temp)}});
+      NodePtr exit_call = node("Call", sp,
+          {{"callee", n(node("FieldAccess", sp, {{"obj", n(tv2)}, {"name", s("exit")}}))},
+           {"args", empty()}});
+      NodePtr finally_block = node("Block", sp, {{"items", nlist({exit_call})}});
+      NodePtr try_node = node("TryExpr", sp,
+          {{"body", n(result)}, {"handlers", empty()},
+           {"finally_body", n(finally_block)}});
+      result = node("Block", sp,
+          {{"items", nlist({manager_let, enter_let, try_node})}});
+    }
+    return result;
+  }
+
+  NodePtr parse_struct_literal(const NodePtr& ty) {
+    Span sp = ty->span;
+    advance();  // {
+    std::vector<NodePtr> fields;
+    skip_newlines();
+    while (!at("}") && !at("EOF")) {
+      Token fname = current();
+      if (fname.kind != "IDENT") { unsupported("struct field name"); break; }
+      advance(); skip_newlines();
+      if (at("=") || at(":")) advance();
+      else { unsupported("struct field initializer"); break; }
+      skip_newlines();
+      NodePtr value = parse_expr();
+      fields.push_back(node("FieldInit", merge(fname.span, value->span),
+          {{"name", s(fname.text)}, {"value", n(value)}}));
+      skip_newlines();
+      if (at(",") || at(";")) { advance(); skip_newlines(); }
+      else break;
+    }
+    skip_newlines();
+    expect("}");
+    return node("StructLit", merge(sp, prev_span()),
+                {{"type_expr", n(ty)}, {"fields", nlist(fields)}});
+  }
+
   NodePtr parse_primary() {
     Token tok = current();
     Span sp = tok.span;
@@ -402,32 +948,10 @@ class Parser {
       advance();
       NodePtr var = node("Var", sp, {{"name", s(tok.text)}});
       if (allow_struct_literal_ && at("{")) {
-        advance();  // {
-        std::vector<NodePtr> fields;
-        skip_newlines();
-        while (!at("}")) {
-          Token fname = current();
-          if (fname.kind != "IDENT") { unsupported("struct field name");
-                                       return var; }
-          advance();
-          skip_newlines();
-          if (at("=") || at(":")) advance();
-          else { unsupported("struct field initializer"); return var; }
-          skip_newlines();
-          NodePtr value = parse_expr();
-          fields.push_back(node("FieldInit", merge(fname.span, value->span),
-              {{"name", s(fname.text)}, {"value", n(value)}}));
-          skip_newlines();
-          if (at(",") || at(";")) { advance(); skip_newlines(); }
-          else break;
-        }
-        skip_newlines();
-        expect("}");
         NodePtr ty = node("TypeName", sp,
             {{"name", s(tok.text)}, {"args", NodeValue::values({})},
              {"qualifier", NodeValue::values({})}});
-        return node("StructLit", merge(sp, prev_span()),
-            {{"type_expr", n(ty)}, {"fields", nlist(fields)}});
+        return parse_struct_literal(ty);
       }
       return var;
     }
@@ -456,6 +980,11 @@ class Parser {
     if (tok.kind == "if") return parse_if();
     if (tok.kind == "while") return parse_while();
     if (tok.kind == "for") return parse_for();
+    if (tok.kind == "raise") {
+      Token st = advance(); skip_newlines();
+      NodePtr err = parse_expr();
+      return node("RaiseExpr", merge(st.span, prev_span()), {{"error", n(err)}});
+    }
     if (tok.kind == "return") {
       advance();
       NodePtr value = nullptr;
@@ -466,17 +995,54 @@ class Parser {
     }
     if (tok.kind == "break") { advance(); return node("BreakExpr", sp, {}); }
     if (tok.kind == "continue") { advance(); return node("ContinueExpr", sp, {}); }
-    if (tok.kind == "match") { unsupported("match"); return node("NilLit", sp, {}); }
-    if (tok.kind == "loop") { unsupported("loop"); return node("NilLit", sp, {}); }
-    if (tok.kind == "do") { unsupported("do-while"); return node("NilLit", sp, {}); }
-    if (tok.kind == "try") { unsupported("try/except"); return node("NilLit", sp, {}); }
-    if (tok.kind == "with") { unsupported("with"); return node("NilLit", sp, {}); }
-    if (tok.kind == "believe") { unsupported("believe"); return node("NilLit", sp, {}); }
-    if (tok.kind == "switch") { unsupported("switch"); return node("NilLit", sp, {}); }
-    if (tok.kind == "fn") { unsupported("lambda"); return node("NilLit", sp, {}); }
-    if (tok.kind == "guard") { unsupported("guard"); return node("NilLit", sp, {}); }
-    if (tok.kind == "defer") { unsupported("defer"); return node("NilLit", sp, {}); }
-    if (tok.kind == "together") { unsupported("together"); return node("NilLit", sp, {}); }
+    if (tok.kind == "match") return parse_match();
+    if (tok.kind == "switch") return parse_switch();
+    if (tok.kind == "loop") {
+      Token st = advance();
+      NodePtr body = parse_block();
+      return node("LoopExpr", merge(st.span, prev_span()), {{"body", n(body)}});
+    }
+    if (tok.kind == "do") {
+      Token st = advance(); skip_newlines();
+      NodePtr body = parse_block();
+      skip_newline_before({"while", "until"});
+      bool until = false;
+      NodePtr cond;
+      if (at("while") || at("until")) {
+        until = at("until"); advance(); cond = parse_cond_expr();
+      } else {
+        error("E1001", current().span);
+        cond = node("NilLit", current().span, {});
+      }
+      return node("DoWhileExpr", merge(st.span, prev_span()),
+                  {{"body", n(body)}, {"cond", n(cond)}, {"until", b(until)}});
+    }
+    if (tok.kind == "try") return parse_try();
+    if (tok.kind == "with") return parse_with();
+    if (tok.kind == "believe") return parse_believe();
+    if (tok.kind == "fn") return parse_lambda();
+    if (tok.kind == "guard") {
+      Token st = advance();
+      NodePtr cond = parse_cond_expr();
+      skip_newline_before({"else"});
+      NodePtr else_block;
+      if (at("else")) { advance(); skip_newlines(); else_block = parse_block(); }
+      else { error("E1001", current().span);
+             else_block = node("Block", current().span, {{"items", empty()}}); }
+      return node("GuardStmt", merge(st.span, prev_span()),
+                  {{"cond", n(cond)}, {"else_", n(else_block)}});
+    }
+    if (tok.kind == "defer") {
+      Token st = advance(); skip_newlines();
+      NodePtr body;
+      if (at("{")) body = parse_block();
+      else {
+        NodePtr e = parse_expr();
+        body = node("Block", e->span, {{"items", nlist({e})}});
+      }
+      return node("DeferStmt", merge(st.span, prev_span()), {{"body", n(body)}});
+    }
+    if (tok.kind == "together") return parse_together();
     if (tok.kind == "contract_assert") {
       Token kw = advance();
       skip_newlines();
@@ -484,16 +1050,6 @@ class Parser {
       Span csp = merge_spans(&kw.span, &cond->span);
       return node("ContractAssert", csp,
                   {{"cond", n(cond)}, {"label", s("contract_assert")}});
-    }
-    // A type name in expression position is a turbofish (`identity[Int](5)`),
-    // not a syntax error: report it as an unported construct so the oracle
-    // records an honest skip instead of a mismatch.
-    if (tok.kind == "Int" || tok.kind == "Long" || tok.kind == "Float" ||
-        tok.kind == "Bool" || tok.kind == "Char" || tok.kind == "Str" ||
-        tok.kind == "Void" || tok.kind == "Any") {
-      unsupported("turbofish");
-      advance();
-      return node("NilLit", sp, {});
     }
     error("E1002", sp);
     advance();
@@ -534,7 +1090,18 @@ class Parser {
       advance();
       bool mutable_ = start.kind == "mut";
       if (at("mut")) { mutable_ = true; advance(); }
-      if (at("(")) { unsupported("destructuring statement"); return nullptr; }
+      if (at("(")) {
+        NodePtr pattern = parse_pattern();
+        NodePtr type;
+        if (at(":")) { advance(); type = parse_type(); }
+        NodePtr init;
+        if (at("=")) { advance(); init = parse_expr(); }
+        return node("DestructureStmt", merge(start.span, prev_span()),
+                    {{"pattern", n(pattern)},
+                     {"type", type ? n(type) : NodeValue::none()},
+                     {"init", init ? n(init) : NodeValue::none()},
+                     {"mutable", b(mutable_)}});
+      }
       if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
       std::string name = advance().text;
       NodePtr type = nullptr;
@@ -630,28 +1197,330 @@ class Parser {
     NodePtr body = parse_block();
     std::vector<Field> fields = {{"name", s(name)}, {"iterable", n(iterable)},
                                  {"body", n(body)}};
-    if (mutable_) fields.push_back({"mutable", b(true)});
+    fields.push_back({"mutable", b(mutable_)});
     return node("ForExpr", merge(start.span, prev_span()), std::move(fields));
   }
 
+  // 1:1 with larkin/parser.py::_parse_braced_list / _parse_decl_body.
+  std::vector<NodePtr> parse_decl_body(const std::function<NodePtr()>& item) {
+    std::vector<NodePtr> items;
+    if (!at("{")) { error("E1001", current().span); return items; }
+    Token open = advance();
+    while (true) {
+      skip_newlines();
+      if (at("DOC_COMMENT") || at("COMMENT")) { advance(); continue; }
+      if (at("}")) { advance(); return items; }
+      if (at("EOF")) { error("E1007", open.span); return items; }
+      size_t before = index_;
+      NodePtr got = item();
+      if (got) items.push_back(got);
+      if (index_ == before) { advance(); continue; }
+      if (at(",")) { advance(); continue; }
+      if (at("}") || at("NEWLINE")) continue;
+      if (at("EOF")) { error("E1007", open.span); return items; }
+      error("E1001", current().span);
+      while (!at_any({"NEWLINE", ",", "}", "EOF"})) advance();
+      if (at(",")) advance();
+    }
+  }
+
+  std::vector<NodeValue> parse_type_param_values() {
+    std::vector<NodeValue> out;
+    if (!at("[")) return out;
+    advance();
+    if (!at("]")) {
+      if (at("IDENT")) out.push_back(s(advance().text));
+      while (at(",")) { advance(); if (at("IDENT")) out.push_back(s(advance().text)); }
+      while (!at("]") && !at("EOF")) advance();
+    }
+    expect("]");
+    return out;
+  }
+
+  NodePtr parse_method_item(bool in_trait) {
+    (void)in_trait;
+    Span start = current().span;
+    std::vector<NodePtr> attrs, directives;
+    while (at("@") || at("#")) {
+      if (at("@")) {
+        Token a = advance();
+        std::string name = advance().text;
+        std::vector<NodePtr> args;
+        if (at("(")) {
+          advance();
+          while (!at(")") && !at("EOF")) {
+            if (current().kind == "STR" || current().kind == "INT") {
+              Token x = advance();
+              args.push_back(node("StrLit", x.span, {{"value", s(x.value.s)}}));
+            } else advance();
+            if (at(",")) advance();
+          }
+          expect(")");
+        }
+        attrs.push_back(node("Attr", merge(a.span, prev_span()),
+                             {{"name", s(name)}, {"args", nlist(args)},
+                              {"named", NodeValue::empty_object()}}));
+      } else directives.push_back(parse_directive());
+      skip_newlines();
+    }
+    if (!at("fn")) { error("E1002", current().span); return nullptr; }
+    Token st = current(); st.span = start;
+    NodePtr method = parse_fn("", false, attrs, st);
+    if (method && !directives.empty())
+      add_extra(method, "directives", NodeValue::nodes(directives));
+    return method;
+  }
+
+  NodePtr parse_enum(const std::string& doc, bool exported,
+                     const std::vector<NodePtr>& attrs, const Token& start) {
+    advance();  // enum
+    if (!at("IDENT")) { error("E1006", current().span); return nullptr; }
+    std::string name = advance().text;
+    auto tps = parse_type_param_values();
+    auto variants = parse_decl_body([&]() -> NodePtr {
+      Span sp = current().span;
+      if (!at("IDENT")) { error("E1006", current().span); return nullptr; }
+      Token nm = advance();
+      std::vector<NodePtr> payload;
+      if (at("(")) {
+        advance();
+        while (!at(")") && !at("EOF")) {
+          size_t before = index_;
+          payload.push_back(parse_type());
+          if (index_ == before) break;
+          if (at(",")) { advance(); continue; }
+          break;
+        }
+        expect(")");
+      }
+      return node("VariantDecl", merge(sp, prev_span()),
+                  {{"name", s(nm.text)}, {"payload", nlist(payload)}});
+    });
+    return node("EnumDecl", merge(start.span, prev_span()),
+                {{"name", s(name)}, {"type_params", NodeValue::values(tps)},
+                 {"variants", nlist(variants)}, {"attrs", nlist(attrs)},
+                 {"doc", doc.empty() ? NodeValue::none() : s(doc)},
+                 {"exported", b(exported)}});
+  }
+
+  NodePtr parse_trait(const std::string& doc, bool exported,
+                      const std::vector<NodePtr>& attrs, const Token& start) {
+    advance();
+    if (!at("IDENT")) { error("E1006", current().span); return nullptr; }
+    std::string name = advance().text;
+    auto tps = parse_type_param_values();
+    auto methods = parse_decl_body([&]() { return parse_method_item(true); });
+    return node("TraitDecl", merge(start.span, prev_span()),
+                {{"name", s(name)}, {"type_params", NodeValue::values(tps)},
+                 {"methods", nlist(methods)}, {"attrs", nlist(attrs)},
+                 {"doc", doc.empty() ? NodeValue::none() : s(doc)},
+                 {"exported", b(exported)}});
+  }
+
+  NodePtr parse_impl(const std::string& doc,
+                     const std::vector<NodePtr>& attrs, const Token& start) {
+    advance();
+    NodePtr first = parse_type();
+    NodePtr trait, impl_type = first;
+    if (at("for")) { advance(); skip_newlines(); trait = first; impl_type = parse_type(); }
+    auto methods = parse_decl_body([&]() { return parse_method_item(false); });
+    return node("ImplDecl", merge(start.span, prev_span()),
+                {{"trait", trait ? n(trait) : NodeValue::none()},
+                 {"type", n(impl_type)}, {"methods", nlist(methods)},
+                 {"attrs", nlist(attrs)},
+                 {"doc", doc.empty() ? NodeValue::none() : s(doc)}});
+  }
+
+  void insert_self_param(const NodePtr& method) {
+    if (!method) return;
+    auto it = std::find_if(method->fields.begin(), method->fields.end(),
+                           [](const Field& f) { return f.first == "params"; });
+    if (it == method->fields.end() || it->second.kind != NodeValue::Kind::List)
+      return;
+    auto& list = it->second.list;
+    bool has_self = !list.empty() && list[0].kind == NodeValue::Kind::Node &&
+                    list[0].node && list[0].node->kind == "Param";
+    if (has_self) {
+      for (const auto& f : list[0].node->fields)
+        if (f.first == "name" && f.second.kind == NodeValue::Kind::Str &&
+            f.second.s == "self") return;
+    }
+    NodePtr p = node("Param", method->span, {{"name", s("self")}});
+    list.insert(list.begin(), NodeValue::nd(p));
+  }
+
+  NodePtr parse_class(const std::string& doc, bool exported,
+                      const std::vector<NodePtr>& attrs, const Token& start,
+                      bool is_team) {
+    advance();  // class / team
+    if (!at("IDENT")) { error("E1006", current().span); return nullptr; }
+    std::string name = advance().text;
+    NodePtr base;
+    std::vector<NodePtr> traits, fields, methods;
+    if (!is_team && at("(")) {
+      advance(); skip_newlines();
+      if (!at(")")) {
+        base = parse_type();
+        while (at(",")) { advance(); skip_newlines(); traits.push_back(parse_type()); }
+      }
+      expect(")");
+    }
+    auto make_result = [&]() {
+      return node("ClassDecl", merge(start.span, prev_span()),
+                  {{"name", s(name)},
+                   {"base", base ? n(base) : NodeValue::none()},
+                   {"traits", nlist(traits)}, {"fields", nlist(fields)},
+                   {"methods", nlist(methods)}, {"attrs", nlist(attrs)},
+                   {"doc", doc.empty() ? NodeValue::none() : s(doc)},
+                   {"exported", b(exported)}, {"is_team", b(is_team)}});
+    };
+    if (!at("{")) { error("E1001", current().span); return make_result(); }
+    advance();
+    while (true) {
+      skip_newlines();
+      if (at("EOF")) { error("E1007", start.span); break; }
+      if (at("}")) { advance(); break; }
+      if (at("COMMENT") || at("DOC_COMMENT") || at(";")) { advance(); continue; }
+      if (!is_team && (at("let") || at("mut"))) {
+        Token kw = advance(); skip_newlines();
+        if (!at("IDENT")) { error("E1006", current().span); continue; }
+        std::string fname = advance().text;
+        NodePtr ftype;
+        if (!at(":")) { error("E1001", current().span);
+                        ftype = node("TypeName", current().span, {{"name", s("")}}); }
+        else { advance(); skip_newlines(); ftype = parse_type(); }
+        NodePtr def;
+        if (at("=")) { advance(); skip_newlines(); def = parse_expr(); }
+        std::vector<Field> ff = {{"name", s(fname)}, {"type", n(ftype)},
+                                 {"mutable", b(kw.kind == "mut")}};
+        if (def) ff.push_back({"default", n(def)});
+        fields.push_back(node("ClassField", merge(kw.span, prev_span()), std::move(ff)));
+        continue;
+      }
+      if (at("fn") || at("@") || at("#")) {
+        NodePtr method;
+        if (at("fn") && !is_team) {
+          Token st = current();
+          method = parse_fn("", false, {}, st);
+        } else method = parse_method_item(false);
+        insert_self_param(method);
+        if (method) methods.push_back(method);
+        continue;
+      }
+      size_t before = index_;
+      error(is_team ? "E1001" : "E1002", current().span);
+      while (!at_any({"NEWLINE", ";", "}", "fn", "EOF"})) advance();
+      if (index_ == before) advance();
+    }
+    return make_result();
+  }
+
   // -- declarations ------------------------------------------------------
+  // 1:1 with larkin/parser.py::_parse_type_params_with_bounds.
+  void parse_type_params_with_bounds(std::vector<NodeValue>& names,
+                                     std::vector<NodePtr>& bounds) {
+    if (!at("[")) return;
+    Token open = advance();
+    std::set<std::string> seen;
+    bool bad = false;
+    while (!at("]") && !at("EOF")) {
+      if (at("IDENT")) {
+        Token tok = advance();
+        if (seen.count(tok.text)) { error("E1012", tok.span); bad = true; }
+        else { seen.insert(tok.text); names.push_back(s(tok.text)); }
+        if (at(":")) {
+          advance(); skip_newlines();
+          std::vector<NodePtr> traits;
+          traits.push_back(parse_type());
+          while (at("+")) { advance(); skip_newlines(); traits.push_back(parse_type()); }
+          bounds.push_back(node("TypeBound", merge(tok.span, traits.back()->span),
+                               {{"param", s(tok.text)}, {"traits", nlist(traits)}}));
+        }
+      } else {
+        error("E1012", current().span); bad = true;
+        while (!at_any({",", "]", "EOF"})) advance();
+        if (at(",")) { advance(); continue; }
+        break;
+      }
+      if (at(",")) { advance(); continue; }
+      if (at("]")) break;
+      error("E1012", current().span); bad = true;
+      while (!at_any({",", "]", "EOF"})) advance();
+      if (at(",")) { advance(); continue; }
+      break;
+    }
+    Token close = current();
+    if (at("]")) advance();
+    else error("E1001", current().span);
+    if (names.empty() && !bad) error("E1012", merge(open.span, close.span));
+  }
+
+  // 1:1 with larkin/parser.py::_parse_where_clause.
+  std::vector<NodePtr> parse_where_clause() {
+    std::vector<NodePtr> bounds;
+    advance(); skip_newlines();
+    while (!at("{") && !at("EOF")) {
+      Span start = current().span;
+      if (!at("IDENT")) { error("E1006", current().span); break; }
+      std::string name = advance().text;
+      while (at("::")) {
+        advance();
+        if (!at("IDENT")) { error("E1006", current().span); break; }
+        name += "::" + advance().text;
+      }
+      if (!at(":")) { error("E1001", current().span); break; }
+      advance(); skip_newlines();
+      std::vector<NodePtr> traits;
+      traits.push_back(parse_type());
+      while (at("+")) { advance(); skip_newlines(); traits.push_back(parse_type()); }
+      bounds.push_back(node("TypeBound", merge(start, traits.back()->span),
+                           {{"param", s(name)}, {"traits", nlist(traits)}}));
+      if (at(",")) { advance(); skip_newlines(); continue; }
+      break;
+    }
+    skip_newline_before({"{"});
+    return bounds;
+  }
+
+  // 1:1 with larkin/parser.py::_parse_contract_clauses.
+  void parse_contract_clauses(std::vector<NodePtr>& pre,
+                              std::vector<NodePtr>& post) {
+    while (current().kind == "IDENT" &&
+           (current().text == "pre" || current().text == "post")) {
+      size_t saved = index_;
+      Token kw = advance();
+      skip_newlines();
+      if (!at("{")) { index_ = saved; break; }
+      NodePtr clause = parse_block();
+      std::vector<NodePtr>& target = kw.text == "pre" ? pre : post;
+      for (const auto& f : clause->fields) {
+        if (f.first != "items" || f.second.kind != NodeValue::Kind::List) continue;
+        for (const auto& item : f.second.list) {
+          if (item.kind != NodeValue::Kind::Node || !item.node) continue;
+          // Statements (LetStmt/Assign/...) are invalid in a contract clause.
+          static const std::set<std::string> kStmts = {
+              "LetStmt", "DestructureStmt", "Assign", "GuardStmt", "DeferStmt",
+              "WhileExpr", "ForExpr", "DoWhileExpr", "LoopExpr", "TryExpr",
+              "ReturnExpr", "BreakExpr", "ContinueExpr", "WithExpr"};
+          if (kStmts.count(item.node->kind)) error("E3034", item.node->span);
+          else target.push_back(item.node);
+        }
+      }
+      skip_newline_before({"pre", "post", "{"});
+    }
+  }
+
   NodePtr parse_fn(const std::string& doc, bool exported,
                    const std::vector<NodePtr>& attrs,
                    const Token& start, const std::string& abi = "") {
     advance();  // fn
-    if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
+    if (current().kind != "IDENT" && !at("export")) {
+      error("E1006", current().span); return nullptr;
+    }
     std::string name = advance().text;
     std::vector<NodeValue> type_params;
-    if (at("[")) {
-      advance();
-      if (!at("]")) {
-        if (current().kind == "IDENT") type_params.push_back(s(advance().text));
-        else { unsupported("trait bounds"); }
-        while (at(",")) { advance(); if (current().kind == "IDENT") type_params.push_back(s(advance().text)); }
-        while (!at("]") && !at("EOF")) advance();
-      }
-      expect("]");
-    }
+    std::vector<NodePtr> bounds, pre, post;
+    parse_type_params_with_bounds(type_params, bounds);
     expect("(");
     std::vector<NodePtr> params;
     if (!at(")")) {
@@ -661,13 +1530,11 @@ class Parser {
     expect(")");
     NodePtr ret = nullptr;
     if (at("->")) { advance(); ret = parse_type(); }
-    // where clause
-    if (at("where")) { unsupported("where clause"); while (!at("{") && !at("EOF")) advance(); }
-    // contract clauses
-    if (current().kind == "IDENT" && (current().text == "pre" || current().text == "post")) {
-      unsupported("contract clauses");
-      while (!at("{") && !at("EOF")) advance();
+    if (at("where")) {
+      std::vector<NodePtr> w = parse_where_clause();
+      for (auto& x : w) bounds.push_back(x);
     }
+    parse_contract_clauses(pre, post);
     NodePtr body = nullptr;
     if (at("{")) body = parse_block();
     else if (at(";") || at("NEWLINE")) { /* trait method signature */ }
@@ -681,9 +1548,9 @@ class Parser {
         {"attrs", nlist(attrs)},
         {"doc", doc.empty() ? NodeValue::none() : s(doc)},
         {"exported", b(exported)},
-        {"bounds", empty()},
-        {"pre", empty()},
-        {"post", empty()},
+        {"bounds", nlist(bounds)},
+        {"pre", nlist(pre)},
+        {"post", nlist(post)},
     };
     if (!abi.empty()) fields.push_back({"abi", s(abi)});
     return node("FnDecl", sp, std::move(fields));
@@ -753,7 +1620,12 @@ class Parser {
     } else if (at("let")) { advance(); }
     else if (at("mut")) { mutable_ = true; advance(); }
     else if (at("lazy")) { lazy = true; advance(); }
-    if (at("fn")) { unsupported("lazy fn"); return nullptr; }
+    if (at("fn")) {
+      Token st = current();
+      NodePtr fn = parse_fn(doc, exported, attrs, st);
+      if (fn) add_extra(fn, "lazy", NodeValue::boolean(true));
+      return fn;
+    }
     if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
     std::string name = advance().text;
     NodePtr type = nullptr;
@@ -832,6 +1704,12 @@ class Parser {
       return import_decl(start, "from", path, names, "");
     }
     expect("import");
+    if (at("*")) {                 // import *from a::b
+      advance(); skip_newlines();
+      expect("from"); skip_newlines();
+      std::vector<NodeValue> path = parse_path();
+      return import_decl(start, "all", path, {}, "");
+    }
     if (at("{")) {
       std::vector<NodePtr> names = parse_import_names(&start.span);
       std::vector<NodeValue> path;
@@ -908,37 +1786,80 @@ class Parser {
     return nullptr;
   }
 
+  // 1:1 with larkin/parser.py::_parse_directive.
+  NodePtr parse_directive() {
+    Token hash = advance();  // #
+    if (!at("IDENT")) {
+      error("E1014", current().span);
+      return node("Directive", merge(hash.span, current().span),
+                  {{"name", s("")}, {"args", NodeValue::object_map({})}});
+    }
+    Token name = advance();
+    std::vector<std::pair<std::string, NodeValue>> args;
+    Span end_span = name.span;
+    if (at("(")) {
+      advance();
+      while (!at(")") && !at("EOF")) {
+        size_t before = index_;
+        if (at("IDENT") && peek().kind == ":") {
+          std::string key = current().text;
+          advance(); advance(); skip_newlines();
+          args.emplace_back(key, n(parse_expr()));
+        } else {
+          error("E1014", current().span);
+          parse_expr();
+        }
+        if (index_ == before) break;
+        if (at(",")) { advance(); continue; }
+        break;
+      }
+      Token close = current();
+      expect(")");
+      end_span = close.span;
+    }
+    return node("Directive", merge(hash.span, end_span),
+                {{"name", s(name.text)}, {"args", NodeValue::object_map(args)}});
+  }
+
   NodePtr parse_decl(const std::string& doc) {
     Token start = current();
     std::vector<NodePtr> attrs;
-    while (at("@")) {
-      Token a = advance();
-      std::string name = advance().text;
-      std::vector<NodePtr> args;
-      if (at("(")) {
-        advance();
-        while (!at(")") && !at("EOF")) {
-          if (current().kind == "STR" || current().kind == "INT") {
-            Token x = advance();
-            args.push_back(node("StrLit", x.span, {{"value", s(x.value.s)}}));
-          } else advance();
-          if (at(",")) advance();
+    std::vector<NodePtr> directives;
+    bool exported = false;
+    while (true) {
+      if (at("@")) {
+        Token a = advance();
+        std::string name = advance().text;
+        std::vector<NodePtr> args;
+        if (at("(")) {
+          advance();
+          while (!at(")") && !at("EOF")) {
+            if (current().kind == "STR" || current().kind == "INT") {
+              Token x = advance();
+              args.push_back(node("StrLit", x.span, {{"value", s(x.value.s)}}));
+            } else advance();
+            if (at(",")) advance();
+          }
+          expect(")");
         }
-        expect(")");
-      }
-      attrs.push_back(node("Attr", merge(a.span, prev_span()),
-                           {{"name", s(name)}, {"args", nlist(args)},
-                            {"named", NodeValue::empty_object()}}));
-
+        attrs.push_back(node("Attr", merge(a.span, prev_span()),
+                             {{"name", s(name)}, {"args", nlist(args)},
+                              {"named", NodeValue::empty_object()}}));
+      } else if (at("#")) {
+        directives.push_back(parse_directive());
+      } else if (at("export")) {
+        Token x = advance();
+        if (exported) error("E1002", x.span);
+        exported = true;
+      } else break;
       skip_newlines();
     }
-    if (at("#")) { unsupported("compiler directive"); return nullptr; }
-    bool exported = false;
-    if (at("export")) {
-      exported = true;
-      advance();
-    }
-    if (at("fn")) return parse_fn(doc, exported, attrs, start);
+    auto attach = [&](NodePtr decl) -> NodePtr {
+      if (decl && !directives.empty())
+        add_extra(decl, "directives", NodeValue::nodes(directives));
+      return decl;
+    };
+    if (at("fn")) return attach(parse_fn(doc, exported, attrs, start));
     // Phase 5: `extern "C" fn name(...) -> T` — declaration only, no body.
     // `extern` stays an IDENT in the token stream so the frozen Python
     // oracle's dump-tokens output is unchanged.
@@ -952,21 +1873,22 @@ class Parser {
       // Reuse parse_fn's body by shifting the start token back conceptually:
       // create the FnDecl directly with the same field layout.
       Token fn_tok = t_[std::min(index_ - 1, t_.size() - 1)];
-      return parse_fn_from(doc, exported, attrs, start, "C", fn_tok);
+      return attach(parse_fn_from(doc, exported, attrs, start, "C", fn_tok));
     }
     if (at("const") || at("static") || at("let") || at("mut") || at("lazy")) {
       std::string storage;
       if (at("const")) storage = "const";
       else if (at("static")) storage = "static";
-      return parse_global(doc, exported, attrs, start, storage);
+      return attach(parse_global(doc, exported, attrs, start, storage));
     }
-    if (at("import") || at("from")) return parse_import(exported, start);
+    if (at("import") || at("from")) return attach(parse_import(exported, start));
     if (at("type") || at("newtype") || at("struct"))
-      return parse_struct_or_alias(doc, exported, attrs, start);
-    if (at_any({"enum", "trait", "impl", "class", "team"})) {
-      unsupported("declaration " + start.kind);
-      return nullptr;
-    }
+      return attach(parse_struct_or_alias(doc, exported, attrs, start));
+    if (at("enum")) return attach(parse_enum(doc, exported, attrs, start));
+    if (at("trait")) return attach(parse_trait(doc, exported, attrs, start));
+    if (at("impl")) return attach(parse_impl(doc, attrs, start));
+    if (at("class")) return attach(parse_class(doc, exported, attrs, start, false));
+    if (at("team")) return attach(parse_class(doc, exported, attrs, start, true));
     error("E1002", start.span);
     return nullptr;
   }
@@ -984,9 +1906,10 @@ class Parser {
         if (!at("NEWLINE")) break;
         advance();
         if (at("DOC_COMMENT")) {
-          if (current().leading_newlines >= 1) blank_after = true;
+          if (current().leading_newlines >= 1) { blank_after = true; break; }
           continue;
         }
+        blank_after = current().leading_newlines >= 1;
         break;
       }
       skip_newlines();

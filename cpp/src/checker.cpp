@@ -46,6 +46,45 @@ std::vector<std::string> node_str_list(const NodePtr& node,
   return out;
 }
 
+NodePtr first_node_ptr(const NodePtr& n, const std::string& key) {
+  const NodeValue* v = node_field(n, key);
+  return (v && v->kind == NodeValue::Kind::Node) ? v->node : NodePtr();
+}
+
+// 1:1 with larkin/typesys.py::mangle_type (subset used by call sites).
+std::string mangle_type(const NodePtr& t) {
+  if (!t) return "";
+  std::string kind = t->kind;
+  if (kind == "TypeName") {
+    std::string name = node_str(t, "name");
+    const NodeValue* args = node_field(t, "args");
+    std::string out = name;
+    if (args && args->kind == NodeValue::Kind::List && !args->list.empty()) {
+      out += "_";
+      bool first = true;
+      for (const auto& a : args->list) {
+        if (a.kind != NodeValue::Kind::Node) continue;
+        if (!first) out += "_";
+        out += mangle_type(a.node);
+        first = false;
+      }
+    }
+    return out;
+  }
+  if (kind == "TypeArray") return "Arr" + mangle_type(first_node_ptr(t, "elem"));
+  if (kind == "TypeOptional") return "Opt" + mangle_type(first_node_ptr(t, "inner"));
+  if (kind == "TypePtr") return "Ptr" + mangle_type(first_node_ptr(t, "inner"));
+  if (kind == "TypeTuple") {
+    std::string out = "Tup";
+    const NodeValue* items = node_field(t, "items");
+    if (items && items->kind == NodeValue::Kind::List)
+      for (const auto& a : items->list)
+        if (a.kind == NodeValue::Kind::Node) out += "_" + mangle_type(a.node);
+    return out;
+  }
+  return "";
+}
+
 const Annotation* annotation(const AnnotationMap& map, const NodePtr& node) {
   auto it = map.find(node.get());
   return it == map.end() ? nullptr : &it->second;
@@ -194,9 +233,31 @@ class Checker {
         for (const NodePtr& f : node_list(decl, "fields"))
           fields.push_back(node_str(f, "name"));
         struct_fields_[node_str(decl, "name")] = fields;
-      } else if (decl->kind == "ImportDecl") {
-        // Cross-module interfaces are a later phase; keep annotation local.
+      } else if (decl->kind == "ImportDecl" ||
+                 decl->kind == "TypeAliasDecl") {
+        // Cross-module interfaces / aliases are later phases; keep annotation
+        // local. The declaration kinds themselves are fully understood.
         (void)decl;
+      } else if (decl->kind == "EnumDecl" || decl->kind == "TraitDecl" ||
+                 decl->kind == "ImplDecl" || decl->kind == "ClassDecl") {
+        // 0.2.5 declaration surface: register the declared names so calls
+        // and struct literals resolve like the Python checker. Methods are
+        // annotated by their own bodies in a later phase.
+        std::string dname = node_str(decl, "name");
+        if (decl->kind == "ClassDecl") {
+          std::vector<std::string> fields;
+          for (const NodePtr& f : node_list(decl, "fields"))
+            fields.push_back(node_str(f, "name"));
+          struct_fields_[dname] = fields;
+          for (const NodePtr& m : node_list(decl, "methods"))
+            fn_types_[node_str(m, "name")] =
+                type_expr_name(first_node(m, "ret"));
+        } else if (decl->kind == "ImplDecl" || decl->kind == "TraitDecl") {
+          for (const NodePtr& m : node_list(decl, "methods"))
+            fn_types_[node_str(m, "name")] =
+                type_expr_name(first_node(m, "ret"));
+        }
+        (void)dname;
       } else {
         unsupported("declaration " + decl->kind);
       }
@@ -301,6 +362,18 @@ class Checker {
       } else if (fn_types_.count(cname)) {
         ann.call_kind = "fn";
         ann.target_name = path_ + "::" + cname;
+        // 1:1 with larkin/checker.py::_finalize_mono: explicit type
+        // arguments on a generic call select a monomorphised function.
+        const NodeValue* ta = node_field(n, "type_args");
+        if (ta && ta->kind == NodeValue::Kind::List && !ta->list.empty()) {
+          std::string suffix;
+          for (const auto& item : ta->list) {
+            if (item.kind != NodeValue::Kind::Node || !item.node) continue;
+            if (!suffix.empty()) suffix += "$";
+            suffix += mangle_type(item.node);
+          }
+          if (!suffix.empty()) ann.target_name += "$" + suffix;
+        }
         ann.type_name = fn_types_[cname];
       } else {
         ann.call_kind = "value";
@@ -426,6 +499,22 @@ class Checker {
     } else if (k == "ContractAssert") {
       annotate(first_node(n, "cond"));
       ann.type_name = "Void";
+    } else if (k == "BelieveExpr" || k == "LoopExpr" || k == "RaiseExpr" ||
+               k == "MatchExpr" || k == "DeferStmt" || k == "GuardStmt" ||
+               k == "TryExpr" || k == "DoWhileExpr" || k == "LambdaExpr" ||
+               k == "TogetherExpr" || k == "WithExpr" ||
+               k == "DestructureStmt" || k == "ErrorKindLit") {
+      // 0.2.5 expression surface: still annotate the sub-expressions so
+      // diagnostics/local resolution stay in sync; code generation for the
+      // constructs without a C++ backend is reported honestly as a skip.
+      for (const char* key : {"body", "cond", "else_", "beliefs", "shares",
+                              "subject", "arms", "error", "handlers",
+                              "finally_body", "init", "value", "pattern",
+                              "manager", "managers", "lhs", "rhs",
+                              "start", "end", "operand", "params",
+                              "ret", "iterable"})
+        annotate(first_node(n, key));
+      ann.type_name = "Any";
     } else {
       // Traverse children but flag constructs without a codegen rule.
       unsupported("annotation for " + k);

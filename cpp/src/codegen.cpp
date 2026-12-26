@@ -119,6 +119,8 @@ class FunctionCompiler {
   std::vector<std::map<std::string, int>> scopes_;
   std::vector<LoopInfo> loops_;
   bool thunk_ = false;
+  std::vector<std::pair<NodePtr, NodePtr>> beliefs_;
+  bool in_belief_ = false;
 
   static std::string type_name_of(const NodePtr& n) {
     if (!n) return "";
@@ -199,8 +201,52 @@ class FunctionCompiler {
     return annotation(check_.annotations, n);
   }
 
+  // 1:1 with larkin/codegen.py::_belief_key (structural, spans ignored).
+  static std::string belief_value_key(const NodeValue& v) {
+    switch (v.kind) {
+      case NodeValue::Kind::None: return "None";
+      case NodeValue::Kind::Bool: return v.b ? "True" : "False";
+      case NodeValue::Kind::Int: return std::to_string(v.i);
+      case NodeValue::Kind::Float: return std::to_string(v.f);
+      case NodeValue::Kind::RawNumber: return "long:" + v.s;
+      case NodeValue::Kind::Str: return "str:" + v.s;
+      case NodeValue::Kind::EmptyObject: return "{}";
+      case NodeValue::Kind::Node: return belief_key(v.node);
+      case NodeValue::Kind::ObjectMap: {
+        std::string out = "obj(";
+        for (const auto& kv : v.object)
+          out += kv.first + ":" + belief_value_key(kv.second) + ",";
+        return out + ")";
+      }
+      case NodeValue::Kind::List: {
+        std::string out = "[";
+        for (const auto& x : v.list) out += belief_value_key(x) + ",";
+        return out + "]";
+      }
+    }
+    return "";
+  }
+  static std::string belief_key(const NodePtr& n) {
+    if (!n) return "None";
+    std::string out = n->kind + "(";
+    for (const auto& f : n->fields)
+      if (f.first != "span") out += f.first + ":" + belief_value_key(f.second) + ",";
+    return out + ")";
+  }
+
   void compile_expr(const NodePtr& n) {
     if (!n) return;
+    if (!beliefs_.empty() && !in_belief_) {
+      std::string key = belief_key(n);
+      for (auto it = beliefs_.rbegin(); it != beliefs_.rend(); ++it) {
+        if (belief_key(it->first) == key) {
+          in_belief_ = true;
+          compile_expr(it->second);
+          in_belief_ = false;
+          return;
+        }
+      }
+    }
     current_span_ = n->span;
     const std::string& k = n->kind;
     const Annotation* a = ann(n);
@@ -486,6 +532,37 @@ class FunctionCompiler {
       emit(NIL, {}, n->span);
       return;
     }
+    if (k == "BelieveExpr") {
+      // Beliefs are compile-time only; they produce no runtime code, but
+      // rewrite structurally identical expressions to the believed value.
+      const NodeValue* bl = node_field(n, "beliefs");
+      if (bl && bl->kind == NodeValue::Kind::List)
+        for (const auto& x : bl->list)
+          if (x.kind == NodeValue::Kind::Node && x.node)
+            beliefs_.emplace_back(first(x.node, "lhs"), first(x.node, "rhs"));
+      emit(NIL, {}, n->span);
+      return;
+    }
+    if (k == "RaiseExpr") {
+      compile_expr(first(n, "error"));
+      emit(55 /*RAISE*/, {}, n->span);
+      emit(NIL, {}, n->span);
+      return;
+    }
+    if (k == "LoopExpr") {
+      int start = static_cast<int>(code_.size());
+      LoopInfo loop;
+      loop.continue_jump = start;
+      loops_.push_back(loop);
+      compile_expr(first(n, "body"));
+      emit(POP, {}, n->span);
+      emit(JUMP, {Json::integer(start)}, n->span);
+      loops_.pop_back();
+      emit(NIL, {}, n->span);
+      for (int j : loop.break_jumps)
+        patch_to(j, static_cast<int>(code_.size()) - 1);
+      return;
+    }
     unsupported("codegen for " + k);
   }
 
@@ -647,6 +724,14 @@ UnitResult compile_unit(const NodePtr& module, const std::string& module_path,
     return out;
   }
   for (const NodePtr& decl : node_list(module, "decls")) {
+    if (decl->kind == "ClassDecl" || decl->kind == "ImplDecl" ||
+        decl->kind == "TraitDecl" || decl->kind == "EnumDecl") {
+      // Python lifts class/trait/impl methods and enum helpers into their
+      // own bytecode functions; the C++ backend does not emit those yet.
+      out.unsupported = "method/enum function lifting for " + decl->kind;
+      out.functions.clear();
+      return out;
+    }
     if (decl->kind == "FnDecl") {
       if (!node_field(decl, "body")) continue;
       std::string name = module_path + "::" + node_str(decl, "name");

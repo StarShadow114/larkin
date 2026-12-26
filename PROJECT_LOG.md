@@ -1843,3 +1843,33 @@ gap 15 -> 14, `spec/opcodes.yml` untouched, 0 mismatches.
 codegen, amd64 ELF == VM ("computing" printed exactly once → one-shot
 semantics proven), bare-amd64 image built. 12 kernel corpora total.
 Bilingual v0.3.1 §19 updated.
+
+### Phase 39 — full 0.2.5 syntax surface on the C++ line
+
+User: "write all existing (0.2.5) syntax in C++ at once". `cpp/src/parser.cpp`
+ported the entire remaining construct surface: directives with `directives`
+AST extras, prefix loop (`@`/`#`/`export`), enum/trait/impl/class/team
+declarations, `parse_decl_body`, method items, implicit `self` params,
+type params with bounds, `where` clauses, `pre`/`post` contract clauses,
+`match` with patterns and arms, `switch` desugaring, `try`/`except`/`finally`,
+`with` desugaring to try/finally, `believe`, `together`/`share`, `loop`,
+`do...while`, `guard`, `defer`, lambdas, `raise`, turbofish `::<T>` and
+speculative `[Type]` generic args + generic struct literals, destructuring
+statements, `lazy fn`, `*from` import and `export` as a function name.
+`cpp/src/core.cpp`/`astdump.cpp` gain `NodeValue::ObjectMap` for directive
+args; `cpp/src/main.cpp` emits diagnostic codes on error paths.
+
+Result: `dump-ast` unsupported list is EMPTY. 176 corpus files byte-identical
+to the Python 0.2.5 oracle, 0 mismatches. 39 AST skips = 4 macro files +
+35 deliberate diagnostic cases (other layers).
+
+`checker.cpp` understands the full declaration surface and annotates every
+expression kind; turbofish calls get monomorphised `$Int` names via
+`mangle_type`. `codegen.cpp` adds `BelieveExpr` with the structural
+belief-rewrite key, `RaiseExpr`, `LoopExpr`, and conservative skips for
+method/enum function lifting. Bytecode units 58 -> 60 match, 0 mismatch.
+
+Honest boundary: 20 semantic-layer skips (method lifting, MatchExpr /
+DoWhileExpr codegen, qualified calls, field resolution, subcategory casts),
+macro preprocessor (4 files) and bilingual diagnostic rendering (35 files).
+Bilingual v0.3.1 §20. Version string stays 0.3.1-Snapshot1-Phase8.

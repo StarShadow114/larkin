@@ -162,6 +162,11 @@ static Json encode(const NodeValue& v) {
       return Json::floating(v.f);
     case NodeValue::Kind::Str: return Json::string(v.s);
     case NodeValue::Kind::EmptyObject: return Json::object();
+    case NodeValue::Kind::ObjectMap: {
+      Json o = Json::object();
+      for (const auto& kv : v.object) o.add(kv.first, encode(kv.second));
+      return o;
+    }
     case NodeValue::Kind::Node: return ast_to_json(v.node);
     case NodeValue::Kind::List: {
       Json arr = Json::array();

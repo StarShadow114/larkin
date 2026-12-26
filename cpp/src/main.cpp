@@ -77,6 +77,11 @@ Frontend load(const std::string& path, bool quiet_errors = false) {
   if (!f.parse.diagnostics.empty()) {
     Json j = Json::object();
     j.add("error", Json::string("parse diagnostics"));
+    Json arr = Json::array();
+    for (const auto& d : f.parse.diagnostics)
+      arr.push(Json::string(d.code + " @" + std::to_string(d.span.start_line) +
+                            ":" + std::to_string(d.span.start_col)));
+    j.add("diagnostics", arr);
     std::fprintf(quiet_errors ? stderr : stdout, "%s\n", j.dump(2).c_str());
     return f;
   }

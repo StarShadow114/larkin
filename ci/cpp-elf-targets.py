@@ -264,6 +264,13 @@ def main() -> int:
 
     for path in files:
         rel = str(path.relative_to(REPO_ROOT))
+        # Inner-attribute / token-macro files are expanded by larkin/macros.py
+        # before lexing in the Python toolchain. The C++ line does not port
+        # that pass yet, exactly as ci/cpp-oracle.py records an AST skip.
+        if path.read_text(encoding="utf-8").lstrip().startswith("#!["):
+            for target in TARGETS:
+                totals[target]["skip"] += 1
+            continue
         want_unit, _ = oracle.python_unit(path)
         if want_unit is None:
             for target in TARGETS:

@@ -218,6 +218,9 @@ NodeValue NodeValue::values(std::vector<NodeValue> v) {
   NodeValue x; x.kind = Kind::List; x.list = std::move(v); return x;
 }
 NodeValue NodeValue::empty_object() { NodeValue x; x.kind = Kind::EmptyObject; return x; }
+NodeValue NodeValue::object_map(std::vector<std::pair<std::string, NodeValue>> v) {
+  NodeValue x; x.kind = Kind::ObjectMap; x.object = std::move(v); return x;
+}
 NodeValue NodeValue::nodes(std::vector<NodePtr> v) {
   std::vector<NodeValue> out;
   out.reserve(v.size());
