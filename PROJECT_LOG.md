@@ -1788,3 +1788,44 @@ L0 32/32, gap 32 (L1 11, L2 21), 0 mismatches.
 README, `cpp/README.md`, generated `aot-coverage.md`. Boundary unchanged for
 multi-module imports / LKO / nestle / fmt / LSP / lmm, and bare pointers are
 managed slots, not arbitrary MMIO addresses.
+
+### Phase 37 — Clear 17 opcodes of the computed gap (68/83)
+
+User: "我觉得应该继续补齐那百分之三十多的进度，开工". Mechanism re-verified:
+`spec/opcodes.yml` **untouched**; only real `case` labels in `cpp/src/elf.cpp`,
+`tools/gen-opcodes.py` recomputed everything (51 → 68/83, gap 32 → 15,
+0 undeclared, 0 mismatches).
+
+**Heap headers.** `make_aggregate(n, tag)` allocates n+1 slots, writes
+`meta=(len<<8)|tag` at element_base-8. INDEX/FIELD_* unchanged; all ten prior
+kernel corpora still pass. Two backend fixes surfaced during this batch: REX
+prefixes on `mov` into r8-based blocks (49 vs 4D) and i386 iterator slot
+displacements (element base = block+4). Caught by the new range corpus, not by
+static inspection.
+
+**13 Long L2 opcodes** (61–73) reuse arith/unary/pow_int pipelines; identity
+casts int_long(8)/long_int(7) added to cast_noop. `long.lk` differential
+corpus (unit equal, amd64 ELF == VM). Honest boundary recorded in both docs:
+AOT Long is signed 64-bit, VM Long is arbitrary precision.
+
+**Ranges/iterators** (MAKE_RANGE, ITER_NEW, ITER_NEXT): tagged 2-slot range
+block; iterator block [idx, seq, limit, kind]; ITER_NEXT keeps iterator on the
+stack, pushes element, exhaustion pops + rel32 jump through KernelPatch.
+`range.lk` covers `for i in 0..4` and `for x in [10,20,30]`, unit equal and
+amd64 ELF == VM; both kernel backends emit it.
+
+**ASSERT + front-end port.** `parser.cpp` parses `contract_assert` into
+`ContractAssert`; `checker.cpp` annotates; `codegen.cpp` emits ASSERT+NIL with
+condition.span (matched Python's `_emit_contract_check` line table exactly).
+`elf.cpp` halts the image on failure. `contract.lk` unit-equal, ELF == VM.
+
+**Remaining 15 (computed, not remembered):** L1 SLICE, MAKE_ENUM, ENUM_TAG,
+ENUM_GET, CALL_VALUE, LAZY_GET, NEW_CLASS, CALL_METHOD; L2 RAISE, ERROR_KIND,
+ERROR_CODE, ERROR_FIELD, TYPE_IS, SAFE_CAST, MAKE_CLOSURE. These need a small
+AOT runtime (exceptions, closures, class layouts, type descriptors, string /
+aggregate copying), not another machine-code translation.
+
+**Wiring:** no CI or Actions changes needed — `ci/cpp-kernel.py` discovers the
+new corpora automatically; generated `aot-coverage.md`, bilingual version
+§18, README, `cpp/README.md` updated. `slice.lk` was drafted and removed:
+SLICE needs a runtime copy loop on both backends and belongs to the next phase.

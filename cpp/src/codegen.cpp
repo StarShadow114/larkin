@@ -325,6 +325,16 @@ class FunctionCompiler {
       emit(SLICE, {Json::integer(flags)}, n->span);
       return;
     }
+    if (k == "ContractAssert") {
+      // 1:1 with larkin/codegen.py::_gen_ContractAssert (enforce/observe;
+      // the "ignore" level is a compiler-wide switch on the Python side).
+      NodePtr cond = first(n, "cond");
+      compile_expr(cond);
+      // Python's _emit_contract_check records condition.span on ASSERT.
+      emit(ASSERT, {Json::string(node_str(n, "label"))}, cond->span);
+      emit(NIL, {}, n->span);
+      return;
+    }
     if (k == "Unwrap") {
       compile_expr(first(n, "operand"));
       emit(UNWRAP, {}, n->span);

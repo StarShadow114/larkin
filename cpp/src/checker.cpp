@@ -423,6 +423,9 @@ class Checker {
       ann.type_name = "Void";
     } else if (k == "BreakExpr" || k == "ContinueExpr") {
       ann.type_name = "Void";
+    } else if (k == "ContractAssert") {
+      annotate(first_node(n, "cond"));
+      ann.type_name = "Void";
     } else {
       // Traverse children but flag constructs without a codegen rule.
       unsupported("annotation for " + k);

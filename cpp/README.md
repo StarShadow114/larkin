@@ -168,6 +168,18 @@ for these plus `POW`, identity `CAST` and `UNWRAP` (46/83 at that point).
 Type names in expression position are an honest `unsupported` skip, so the
 oracle stays at 0 mismatches.
 
+## Phase 10 — 68/83 opcodes, heap headers, ranges, Long, ASSERT
+
+Every heap block now carries `meta = (len << 8) | tag` at `element_base - 8`,
+which enables runtime-length operations without changing `INDEX`/`FIELD_*`.
+`elf.cpp` implements the 13 Long L2 opcodes by reusing the integer pipelines
+(honest boundary: signed 64-bit, not arbitrary precision), `MAKE_RANGE` /
+`ITER_NEW` / `ITER_NEXT` on both kernel backends, and a halting `ASSERT` trap.
+`parser.cpp` / `checker.cpp` / `codegen.cpp` now port `contract_assert` so the
+ASSERT path is really exercised. New corpora: `long.lk`, `range.lk`,
+`contract.lk` (11 kernel files total). Generated coverage: **68/83**, gap 15,
+0 mismatches; `spec/opcodes.yml` untouched.
+
 ## Phase 9 — cache, bare config, managed pointers
 
 `cpp/src/incremental.cpp` ports `larkin/incremental.py::BuildCache` and
@@ -179,7 +191,7 @@ read it. `build --bare` emits the declared bare-metal ELF and boots it with
 the declared QEMU command (serial captured to a log), honest skip otherwise.
 `codegen.cpp` + `elf.cpp` add the five managed-pointer opcodes on both
 kernel backends, matching the VM's `PtrVal` semantics. `cpp/tests/kernel/ptr.lk`
-proves it; generated AOT coverage is now 51/83 (gap 32), 0 mismatches.
+proves it; generated AOT coverage was 51/83 at that point.
 `spec/opcodes.yml` untouched, as required by the sync mechanism.
 
 ## CLI parity

@@ -1,0 +1,16 @@
+/// Phase 10: ranges and iterators over ranges and arrays.
+fn main() -> Void {
+    for i in 0..4 {
+        [i == 0] println("r0")
+        [i == 1] println("r1")
+        [i == 2] println("r2")
+        [i == 3] println("r3")
+    }
+    let xs = [10, 20, 30]
+    for x in xs {
+        [x == 10] println("a10")
+        [x == 20] println("a20")
+        [x == 30] println("a30")
+    }
+    println("done")
+}

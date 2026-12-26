@@ -477,7 +477,14 @@ class Parser {
     if (tok.kind == "guard") { unsupported("guard"); return node("NilLit", sp, {}); }
     if (tok.kind == "defer") { unsupported("defer"); return node("NilLit", sp, {}); }
     if (tok.kind == "together") { unsupported("together"); return node("NilLit", sp, {}); }
-    if (tok.kind == "contract_assert") { unsupported("contract_assert"); return node("NilLit", sp, {}); }
+    if (tok.kind == "contract_assert") {
+      Token kw = advance();
+      skip_newlines();
+      NodePtr cond = parse_expr();
+      Span csp = merge_spans(&kw.span, &cond->span);
+      return node("ContractAssert", csp,
+                  {{"cond", n(cond)}, {"label", s("contract_assert")}});
+    }
     // A type name in expression position is a turbofish (`identity[Int](5)`),
     // not a syntax error: report it as an unported construct so the oracle
     // records an honest skip instead of a mismatch.

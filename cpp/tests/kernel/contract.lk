@@ -1,0 +1,6 @@
+/// Phase 10: contract_assert is the ASSERT primitive in the AOT kernel.
+fn main() -> Void {
+    let x = 5
+    contract_assert x == 5
+    println("assert ok")
+}

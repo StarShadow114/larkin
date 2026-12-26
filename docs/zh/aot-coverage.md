@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 51 |
-| Remaining gap | 32 |
+| Implemented in the AOT translator | 68 |
+| Remaining gap | 15 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -55,7 +55,7 @@
 
 ### L1 — 聚合类型、全局量与分配
 
-14/25 已实现
+17/25 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
@@ -75,9 +75,9 @@
 | 31 | `POW` | — | 2→1 | int | yes |
 | 46 | `CAST` | cast | 1→1 | any | yes |
 | 47 | `UNWRAP` | — | 1→1 | any | yes |
-| 48 | `ITER_NEW` | — | 1→1 | any | no |
-| 49 | `ITER_NEXT` | target | 1→2 | any | no |
-| 50 | `MAKE_RANGE` | — | 2→1 | any | no |
+| 48 | `ITER_NEW` | — | 1→1 | any | yes |
+| 49 | `ITER_NEXT` | target | 1→2 | any | yes |
+| 50 | `MAKE_RANGE` | — | 2→1 | any | yes |
 | 51 | `JUMP_IF_NOT_NIL` | target | 1→0 | any | yes |
 | 52 | `GLOBAL_GET` | call | 0→1 | any | yes |
 | 53 | `GLOBAL_SET` | call | 1→0 | any | yes |
@@ -87,7 +87,7 @@
 
 ### L2 — 运行时服务（trait、闭包、异常、async）
 
-5/26 已实现
+19/26 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
@@ -95,19 +95,19 @@
 | 56 | `ERROR_KIND` | — | 1→1 | any | no |
 | 57 | `ERROR_CODE` | — | 1→1 | any | no |
 | 58 | `ERROR_FIELD` | call | 2→1 | any | no |
-| 61 | `LADD` | — | 2→1 | int | no |
-| 62 | `LSUB` | — | 2→1 | int | no |
-| 63 | `LMUL` | — | 2→1 | int | no |
-| 64 | `LDIV` | — | 2→1 | int | no |
-| 65 | `LMOD` | — | 2→1 | int | no |
-| 66 | `LPOW` | — | 2→1 | int | no |
-| 67 | `LNEG` | — | 1→1 | int | no |
-| 68 | `LBITAND` | — | 2→1 | int | no |
-| 69 | `LBITOR` | — | 2→1 | int | no |
-| 70 | `LBITXOR` | — | 2→1 | int | no |
-| 71 | `LSHL` | — | 2→1 | int | no |
-| 72 | `LSHR` | — | 2→1 | int | no |
-| 73 | `LBITNOT` | — | 1→1 | int | no |
+| 61 | `LADD` | — | 2→1 | int | yes |
+| 62 | `LSUB` | — | 2→1 | int | yes |
+| 63 | `LMUL` | — | 2→1 | int | yes |
+| 64 | `LDIV` | — | 2→1 | int | yes |
+| 65 | `LMOD` | — | 2→1 | int | yes |
+| 66 | `LPOW` | — | 2→1 | int | yes |
+| 67 | `LNEG` | — | 1→1 | int | yes |
+| 68 | `LBITAND` | — | 2→1 | int | yes |
+| 69 | `LBITOR` | — | 2→1 | int | yes |
+| 70 | `LBITXOR` | — | 2→1 | int | yes |
+| 71 | `LSHL` | — | 2→1 | int | yes |
+| 72 | `LSHR` | — | 2→1 | int | yes |
+| 73 | `LBITNOT` | — | 1→1 | int | yes |
 | 74 | `ADDR_LOCAL` | local | 0→1 | any | yes |
 | 75 | `ADDR_GLOBAL` | call | 0→1 | any | yes |
 | 76 | `LOAD_PTR` | — | 1→1 | any | yes |
@@ -116,14 +116,14 @@
 | 79 | `TYPE_IS` | type | 1→1 | any | no |
 | 80 | `SAFE_CAST` | type | 1→1 | any | no |
 | 81 | `MAKE_CLOSURE` | call,u | n→1 | any | no |
-| 82 | `ASSERT` | name | 1→0 | any | no |
+| 82 | `ASSERT` | name | 1→0 | any | yes |
 
 ## 3. 剩余差集
 
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
-- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
-- **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `LADD`, `LSUB`, `LMUL`, `LDIV`, `LMOD`, `LPOW`, `LNEG`, `LBITAND`, `LBITOR`, `LBITXOR`, `LSHL`, `LSHR`, `LBITNOT`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`, `ASSERT`
+- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
+- **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`
 
 ## 4. 同步工作流
 

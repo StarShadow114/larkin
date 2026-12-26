@@ -125,7 +125,7 @@ class Backend {
   // `false` means "not implemented on this backend", so the Translator
   // reports an honest `unsupported` rather than emitting wrong machine code.
   virtual bool set_heap(uint64_t /*base*/) { return false; }
-  virtual bool make_aggregate(int /*n*/) { return false; }
+  virtual bool make_aggregate(int /*n*/, int /*tag*/) { return false; }
   virtual bool index_get() { return false; }
   virtual bool index_set() { return false; }
   virtual bool field_get(int /*idx*/) { return false; }
@@ -141,6 +141,12 @@ class Backend {
   virtual bool load_ptr() { return false; }
   virtual bool store_ptr() { return false; }
   virtual bool addr_field(int /*idx*/) { return false; }
+  // ---- Phase 10: range / iterator / enum / assert / Long ops -----------
+  // Returns the rel32 immediate offset of the exhaustion jump (patched
+  // against the target pc by emit_kernel), or 0 when unsupported.
+  virtual size_t iter_next() { return 0; }
+  virtual bool iter_new() { return false; }
+  virtual bool assert_value() { return false; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -475,15 +481,22 @@ class KernelAmd64Backend : public Amd64Backend {
   }
   // ---- Phase 8: L1 aggregates and globals -------------------------------
   bool set_heap(uint64_t base) override { heap_ = base; return true; }
-  bool make_aggregate(int n) override {
+  bool make_aggregate(int n, int tag) override {
     if (n < 0 || n > 256) return false;
+    // Phase 10: every heap block carries a header at element_base-8:
+    // meta = (len << 8) | tag. ITER_NEW / SLICE read it; INDEX / FIELD_*
+    // keep using the returned element base, so existing semantics are intact.
+    int slots = n + 1;
     e_.bytes({0x48, 0xB8}); e_.u64(heap_);             // movabs rax, &bump
     e_.bytes({0x48, 0x8B, 0x18});                      // mov rbx,[rax]
-    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(n * 8);       // add rbx, n*8
+    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(slots * 8);   // add rbx, slots*8
     e_.bytes({0x48, 0x89, 0x18});                      // mov [rax],rbx
-    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(n * 8);       // sub rbx, n*8
+    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(slots * 8);   // sub rbx, slots*8
     e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData); // movabs rdx, data
     e_.bytes({0x48, 0x8D, 0x04, 0x1A});                // lea rax,[rdx+rbx]
+    e_.bytes({0x48, 0xC7, 0x00});
+    e_.u32(static_cast<uint32_t>((n << 8) | tag));      // mov qword [rax],meta
+    e_.bytes({0x48, 0x83, 0xC0, 0x08});                // add rax,8 -> base
     for (int k = n - 1; k >= 0; --k) {
       e_.u8(0x5A);                                     // pop rdx
       e_.bytes({0x48, 0x89, 0x90}); e_.u32(k * 8);    // mov [rax+k*8],rdx
@@ -540,7 +553,9 @@ class KernelAmd64Backend : public Amd64Backend {
   bool cast_noop(int kind) override {
     // Kinds whose VM semantics are an identity on kernel integers:
     // char_int(3), int_int(4), subtype(6), long_long(9), newtype(12).
-    return kind == 3 || kind == 4 || kind == 6 || kind == 9 || kind == 12;
+    // int_long(8) / long_int(7) are identities inside the AOT 64-bit domain.
+    return kind == 3 || kind == 4 || kind == 6 || kind == 7 ||
+           kind == 8 || kind == 9 || kind == 12;
   }
   bool unwrap_value() override {
     e_.bytes({0x58, 0x48, 0x85, 0xC0, 0x75, 0x02,
@@ -571,6 +586,83 @@ class KernelAmd64Backend : public Amd64Backend {
     e_.u8(0x58);
     e_.bytes({0x48, 0x81, 0xC0}); e_.u32(static_cast<uint32_t>(idx * 8));
     e_.u8(0x50);
+    return true;
+  }
+
+  bool iter_new() override {
+    // Iterator block: header + [idx, seq, limit, kind].
+    // The sequence header (seq-8) tells us whether it is a range (tag 50)
+    // or an aggregate (tag 8/12/14); its len is the default limit.
+    e_.u8(0x58);                                        // pop rax -> seq base
+    e_.bytes({0x48, 0x8B, 0x58, 0xF8});                // mov rbx,[rax-8] meta
+    e_.bytes({0x48, 0x89, 0xD9, 0x80, 0xE1, 0xFF});   // mov rcx,rbx; and cl,0xff
+    e_.bytes({0x48, 0xC1, 0xEB, 0x08});                // shr rbx,8 -> len
+    e_.bytes({0x49, 0xB8}); e_.u64(heap_);             // movabs r8,&bump
+    e_.bytes({0x4D, 0x8B, 0x08});                      // mov r9,[r8]
+    e_.bytes({0x49, 0x81, 0xC1}); e_.u32(5 * 8);       // add r9,40
+    e_.bytes({0x4D, 0x89, 0x08});                      // mov [r8],r9
+    e_.bytes({0x49, 0x81, 0xE9}); e_.u32(5 * 8);       // sub r9,40
+    e_.bytes({0x49, 0xBA}); e_.u64(heap_ + kHeapData); // movabs r10,data
+    e_.bytes({0x4F, 0x8D, 0x04, 0x0A});                // lea r8,[r10+r9]
+    e_.bytes({0x49, 0xC7, 0x00}); e_.u32((4 << 8) | 48);
+    e_.bytes({0x49, 0xC7, 0x40, 0x08, 0, 0, 0, 0});   // [r8+8] idx = 0
+    e_.bytes({0x49, 0x89, 0x40, 0x10});                // [r8+16] seq
+    e_.bytes({0x49, 0x89, 0x58, 0x18});                // [r8+24] limit=len
+    e_.bytes({0x49, 0xC7, 0x40, 0x20, 0, 0, 0, 0});   // [r8+32] kind=0
+    e_.bytes({0x80, 0xF9, 0x32});                      // cmp cl,50 (range)
+    size_t jne = e_.out.size(); e_.u8(0x75); e_.u8(0); // jne agg
+    e_.bytes({0x49, 0xC7, 0x40, 0x20, 1, 0, 0, 0});   // kind=1
+    e_.bytes({0x48, 0x8B, 0x10});                      // mov rdx,[rax] start
+    e_.bytes({0x49, 0x89, 0x50, 0x08});                // idx=start
+    e_.bytes({0x48, 0x8B, 0x50, 0x08});                // mov rdx,[rax+8] end
+    e_.bytes({0x49, 0x89, 0x50, 0x18});                // limit=end
+    e_.out[jne + 1] = static_cast<uint8_t>(e_.out.size() - (jne + 2));
+    e_.bytes({0x49, 0x8D, 0x40, 0x08});                // lea rax,[r8+8]
+    e_.u8(0x50);                                       // push rax
+    return true;
+  }
+  size_t iter_next() override {
+    // VM keeps the iterator on the stack; on exhaustion it is popped and
+    // control jumps to the target pc (patched by emit_kernel).
+    e_.bytes({0x48, 0x8B, 0x04, 0x24});   // mov rax,[rsp] iter base
+    e_.bytes({0x48, 0x8B, 0x08});         // mov rcx,[rax] idx
+    e_.bytes({0x48, 0x8B, 0x58, 0x10});   // mov rbx,[rax+16] limit
+    e_.bytes({0x48, 0x39, 0xD9});         // cmp rcx,rbx
+    size_t jge = e_.out.size(); e_.u8(0x0F); e_.u8(0x8D); e_.u32(0);
+    e_.bytes({0x48, 0x8B, 0x50, 0x08});   // mov rdx,[rax+8] seq
+    e_.bytes({0x4C, 0x8B, 0x40, 0x18});   // mov r8,[rax+24] kind
+    e_.bytes({0x4D, 0x85, 0xC0});         // test r8,r8
+    size_t jz = e_.out.size(); e_.u8(0x74); e_.u8(0);  // jz array
+    e_.bytes({0x49, 0x89, 0xC8});         // mov r8,rcx (range value = idx)
+    size_t j1 = e_.out.size(); e_.u8(0xEB); e_.u8(0);
+    e_.out[jz + 1] = static_cast<uint8_t>(e_.out.size() - (jz + 2));
+    e_.bytes({0x4C, 0x8D, 0x04, 0xCA});  // lea r8,[rdx+rcx*8]
+    e_.bytes({0x4D, 0x8B, 0x00});         // mov r8,[r8]
+    e_.out[j1 + 1] = static_cast<uint8_t>(e_.out.size() - (j1 + 2));
+    e_.bytes({0x48, 0xFF, 0x00});         // inc qword [rax] idx++
+    e_.u8(0x41); e_.u8(0x50);             // push r8
+    size_t j2 = e_.out.size(); e_.u8(0xEB); e_.u8(0);
+    size_t exhausted = e_.out.size();
+    // Patch the earlier jge (rel32) to here.
+    uint32_t rel = static_cast<uint32_t>(exhausted - (jge + 6));
+    for (int i = 0; i < 4; ++i) e_.out[jge + 2 + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
+    e_.bytes({0x48, 0x83, 0xC4, 0x08});  // add rsp,8 (pop iterator)
+    e_.u8(0xE9); size_t imm = e_.out.size(); e_.u32(0);  // patched to target
+    e_.out[j2 + 1] = static_cast<uint8_t>(e_.out.size() - (j2 + 2));
+    return imm;
+  }
+  bool assert_value() override {
+    // AOT has no bilingual runtime trap: a failed assertion halts the image
+    // with a nonzero exit, matching the VM's "enforce" mode observable effect.
+    e_.u8(0x58);                          // pop rax
+    e_.bytes({0x48, 0x85, 0xC0});         // test rax,rax
+    size_t jnz = e_.out.size(); e_.u8(0x0F); e_.u8(0x85); e_.u32(0);
+    e_.bytes({0xB8, 0x3C, 0, 0, 0, 0xBF, 0x01, 0, 0, 0, 0x0F, 0x05});
+    size_t done = e_.out.size();
+    uint32_t rel = static_cast<uint32_t>(done - (jnz + 6));
+    for (int i = 0; i < 4; ++i) e_.out[jnz + 2 + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
     return true;
   }
 
@@ -683,15 +775,18 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
   }
   // ---- Phase 8: L1 aggregates and globals (32-bit twin) -----------------
   bool set_heap(uint64_t base) override { heap_ = base; return true; }
-  bool make_aggregate(int n) override {
+  bool make_aggregate(int n, int tag) override {
     if (n < 0 || n > 256) return false;
+    int slots = n + 1;                                  // header + payload
     e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_));  // mov eax,&bump
     e_.bytes({0x8B, 0x18});                             // mov ebx,[eax]
-    e_.bytes({0x81, 0xC3}); e_.u32(n * 4);              // add ebx, n*4
+    e_.bytes({0x81, 0xC3}); e_.u32(slots * 4);          // add ebx, slots*4
     e_.bytes({0x89, 0x18});                             // mov [eax],ebx
-    e_.bytes({0x81, 0xEB}); e_.u32(n * 4);              // sub ebx, n*4
+    e_.bytes({0x81, 0xEB}); e_.u32(slots * 4);          // sub ebx, slots*4
     e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
     e_.bytes({0x8D, 0x04, 0x1A});                       // lea eax,[edx+ebx]
+    e_.bytes({0xC7, 0x00}); e_.u32(static_cast<uint32_t>((n << 8) | tag));
+    e_.bytes({0x83, 0xC0, 0x04});                       // add eax,4 -> base
     for (int k = n - 1; k >= 0; --k) {
       e_.u8(0x5A);                                      // pop edx
       e_.bytes({0x89, 0x90}); e_.u32(k * 4);           // mov [eax+k*4],edx
@@ -746,7 +841,9 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     return true;
   }
   bool cast_noop(int kind) override {
-    return kind == 3 || kind == 4 || kind == 6 || kind == 9 || kind == 12;
+    // int_long(8) / long_int(7) are identities inside the AOT 64-bit domain.
+    return kind == 3 || kind == 4 || kind == 6 || kind == 7 ||
+           kind == 8 || kind == 9 || kind == 12;
   }
   bool unwrap_value() override {
     e_.bytes({0x58, 0x85, 0xC0, 0x75, 0x02, 0x0F, 0x0B, 0x50});
@@ -776,6 +873,77 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     e_.u8(0x58);
     e_.bytes({0x81, 0xC0}); e_.u32(static_cast<uint32_t>(idx * 4));
     e_.u8(0x50);
+    return true;
+  }
+
+  bool iter_new() override {
+    e_.u8(0x58);                                        // pop eax -> seq base
+    e_.bytes({0x8B, 0x58, 0xFC});                      // mov ebx,[eax-4] meta
+    e_.bytes({0x89, 0xD9, 0x80, 0xE1, 0xFF});         // mov ecx,ebx; and cl,0xff
+    e_.bytes({0xC1, 0xEB, 0x08});                      // shr ebx,8 -> len
+    e_.u8(0xBE); e_.u32(static_cast<uint32_t>(heap_)); // mov esi,&bump
+    e_.bytes({0x8B, 0x3E});                            // mov edi,[esi]
+    e_.bytes({0x81, 0xC7}); e_.u32(5 * 4);             // add edi,20
+    e_.bytes({0x89, 0x3E});                            // mov [esi],edi
+    e_.bytes({0x81, 0xEF}); e_.u32(5 * 4);             // sub edi,20
+    e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x8D, 0x34, 0x3A});                      // lea esi,[edx+edi]
+    e_.bytes({0xC7, 0x06}); e_.u32((4 << 8) | 48);     // header
+    e_.bytes({0xC7, 0x46, 0x04, 0, 0, 0, 0});         // idx=0
+    e_.bytes({0x89, 0x46, 0x08});                      // seq
+    e_.bytes({0x89, 0x5E, 0x0C});                      // limit=len
+    e_.bytes({0xC7, 0x46, 0x10, 0, 0, 0, 0});         // kind=0
+    e_.bytes({0x80, 0xF9, 0x32});                      // cmp cl,50
+    size_t jne = e_.out.size(); e_.u8(0x75); e_.u8(0);
+    e_.bytes({0xC7, 0x46, 0x10, 1, 0, 0, 0});         // kind=1
+    e_.bytes({0x8B, 0x10});                            // mov edx,[eax] start
+    e_.bytes({0x89, 0x56, 0x04});                      // idx=start
+    e_.bytes({0x8B, 0x50, 0x04});                      // mov edx,[eax+4] end
+    e_.bytes({0x89, 0x56, 0x0C});                      // limit=end
+    e_.out[jne + 1] = static_cast<uint8_t>(e_.out.size() - (jne + 2));
+    e_.bytes({0x8D, 0x46, 0x04});                      // lea eax,[esi+4]
+    e_.u8(0x50);
+    return true;
+  }
+  size_t iter_next() override {
+    e_.bytes({0x8B, 0x04, 0x24});         // mov eax,[esp]
+    e_.bytes({0x8B, 0x08});               // mov ecx,[eax] idx
+    e_.bytes({0x8B, 0x58, 0x08});         // mov ebx,[eax+8] limit
+    e_.bytes({0x39, 0xD9});               // cmp ecx,ebx
+    size_t jge = e_.out.size(); e_.u8(0x0F); e_.u8(0x8D); e_.u32(0);
+    e_.bytes({0x8B, 0x50, 0x04});         // mov edx,[eax+4] seq
+    e_.bytes({0x8B, 0x70, 0x0C});         // mov esi,[eax+12] kind
+    e_.bytes({0x85, 0xF6});               // test esi,esi
+    size_t jz = e_.out.size(); e_.u8(0x74); e_.u8(0);
+    e_.bytes({0x89, 0xCE});               // mov esi,ecx
+    size_t j1 = e_.out.size(); e_.u8(0xEB); e_.u8(0);
+    e_.out[jz + 1] = static_cast<uint8_t>(e_.out.size() - (jz + 2));
+    e_.bytes({0x8D, 0x34, 0x8A});         // lea esi,[edx+ecx*4]
+    e_.bytes({0x8B, 0x36});               // mov esi,[esi]
+    e_.out[j1 + 1] = static_cast<uint8_t>(e_.out.size() - (j1 + 2));
+    e_.bytes({0xFF, 0x00});               // inc dword [eax]
+    e_.u8(0x56);                          // push esi
+    size_t j2 = e_.out.size(); e_.u8(0xEB); e_.u8(0);
+    size_t exhausted = e_.out.size();
+    uint32_t rel = static_cast<uint32_t>(exhausted - (jge + 6));
+    for (int i = 0; i < 4; ++i) e_.out[jge + 2 + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
+    e_.bytes({0x83, 0xC4, 0x04});         // add esp,4
+    e_.u8(0xE9); size_t imm = e_.out.size(); e_.u32(0);
+    e_.out[j2 + 1] = static_cast<uint8_t>(e_.out.size() - (j2 + 2));
+    return imm;
+  }
+  bool assert_value() override {
+    e_.u8(0x58);
+    e_.bytes({0x85, 0xC0});
+    size_t jnz = e_.out.size(); e_.u8(0x0F); e_.u8(0x85); e_.u32(0);
+    // COM1 polling is inherited from the bare backend; a failed assert
+    // halts the image instead (cli;hlt;jmp .).
+    e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});
+    size_t done = e_.out.size();
+    uint32_t rel = static_cast<uint32_t>(done - (jnz + 6));
+    for (int i = 0; i < 4; ++i) e_.out[jnz + 2 + i] =
+        static_cast<uint8_t>(rel >> (8 * i));
     return true;
   }
 
@@ -1106,7 +1274,7 @@ struct Translator {
           int n = op == 14 ? (iv.arr.size() > 2
                               ? static_cast<int>(iv.arr[2].i) : 0)
                            : static_cast<int>(num1);
-          if (!be.make_aggregate(n)) { fail("aggregate opcode "
+          if (!be.make_aggregate(n, op)) { fail("aggregate opcode "
                                             + std::to_string(op)); break; }
           for (int k = 0; k < n; ++k) pop_slot();
           stack.push_back({Slot::Num, 0, ""});
@@ -1175,6 +1343,67 @@ struct Translator {
         }
         case 47: {  // UNWRAP (nil -> trap rather than a bilingual R0001)
           if (!allow_kernel || !be.unwrap_value()) { fail("opcode 47"); break; }
+          break;
+        }
+        // ---- Phase 10: Long arithmetic (L2) ---------------------------
+        // The AOT kernel is a fixed-width 64-bit machine; Long ops reuse the
+        // integer pipelines. See docs/*/version/v0.3.1.md §18 for the honest
+        // boundary (no arbitrary precision beyond signed 64-bit).
+        case 61: case 62: case 63: case 64: case 65:
+        case 68: case 69: case 70: case 71: case 72: {
+          static const int kMap[] = {26, 27, 28, 29, 30, 41, 42, 43, 44, 45};
+          int idx = op <= 65 ? op - 61 : op - 68 + 5;
+          if (!allow_kernel) { fail("long arithmetic"); break; }
+          be.arith(kMap[idx]);
+          pop_slot(); pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 66: {  // LPOW
+          if (!allow_kernel || !be.pow_int()) { fail("opcode 66"); break; }
+          pop_slot(); pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 67: {  // LNEG
+          if (!allow_kernel) { fail("opcode 67"); break; }
+          be.unary(32);
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 73: {  // LBITNOT
+          if (!allow_kernel) { fail("opcode 73"); break; }
+          be.unary(34);
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        // ---- Phase 10: range, iterators, assertions --------------------
+        case 50: {  // MAKE_RANGE: [start, end], tag 50
+          if (!allow_kernel || !be.make_aggregate(2, 50)) {
+            fail("opcode 50"); break;
+          }
+          pop_slot(); pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 48: {  // ITER_NEW
+          if (!allow_kernel || !be.iter_new()) { fail("opcode 48"); break; }
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 49: {  // ITER_NEXT (target pc in num1)
+          if (!allow_kernel || !patches) { fail("opcode 49"); break; }
+          size_t imm = be.iter_next();
+          if (imm == 0) { fail("opcode 49"); break; }
+          patches->push_back({imm, "", static_cast<int>(num1), false});
+          break;
+        }
+        case 82: {  // ASSERT
+          if (!allow_kernel || !be.assert_value()) { fail("opcode 82"); break; }
+          pop_slot();
           break;
         }
         // ---- Phase 9: managed pointers (L2, kernel mode only) ----------

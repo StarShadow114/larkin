@@ -1,0 +1,12 @@
+/// Phase 10: Long arithmetic within the AOT signed 64-bit domain.
+fn main() -> Void {
+    let a = 20 as Long
+    let b = 3 as Long
+    [a + b == 23 as Long] println("ladd ok")
+    [a - b == 17 as Long] println("lsub ok")
+    [a * b == 60 as Long] println("lmul ok")
+    [a / b == 6 as Long] println("ldiv ok")
+    [a % b == 2 as Long] println("lmod ok")
+    [b ** b == 27 as Long] println("lpow ok")
+    println("done")
+}
