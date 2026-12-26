@@ -1638,3 +1638,42 @@ Corpus: 211 token streams, 131 ASTs, 57 bytecode units, 18 native ELF runs,
 `cpp/README.md`, `tools/check-docs.py` REQUIRED list. Version strings in
 `cpp/build.sh`, `CMakeLists.txt`, `main.cpp`, `cpp/README.md`. Ecosystem
 preservation holds: one language, two compilers, one oracle.
+
+### Phase 33 — 0.3.1-Snapshot1-Phase8: clearing the first L1 AOT layer
+
+Phase 7 made the gap computable; Phase 8 closes its first chunk. **No
+`spec/opcodes.yml` entry changed** — the eleven new `case` labels in
+`Translator::run` were discovered by `tools/opcode_spec.py`, the generated
+`opcodes_gen.hpp` and bilingual coverage reports followed, and
+`ci/aot-parity.py` recomputed the gap from source.
+
+**Kernel heap.** `build_elf_header` gained independent `p_memsz` and
+`writable` parameters. `emit_kernel` asks for a `RWE` `PT_LOAD` whose
+memory size is `kHeapOffset + kHeapSize` (0x80000 + 0x10000), so the ELF
+loader zero-fills a fixed region at `vaddr + 0x80000` on amd64 and
+bare-amd64 (i386). Layout: bump offset at +0 (starts at zero, hence no
+startup initialisation), global slots in the first page, aggregates from
++kHeapData (0x1000). `Backend::set_heap` supplies the address.
+
+**New cases (11).** 8 MAKE_ARRAY, 9 INDEX, 10 INDEX_SET, 12 MAKE_TUPLE,
+13 TUPLE_GET, 14 MAKE_STRUCT, 15 FIELD_GET, 16 FIELD_SET,
+51 JUMP_IF_NOT_NIL, 52 GLOBAL_GET, 53 GLOBAL_SET. Aggregates share
+`make_aggregate(n)` (bump then pop n values into slots, push the pointer);
+indexing uses scaled `lea`; fields use constant displacements; globals use
+a per-Translator name→slot table; `JUMP_IF_NOT_NIL` reuses `jump(true,false)`
+because the VM jumps when the value is nil (zero). 8-byte slots on amd64,
+4-byte on i386.
+
+**Differential corpus.** `cpp/tests/kernel/aggregate.lk` covers arrays,
+runtime indices, index assignment, tuple construction, a mutable module-level
+global and a function that reads/writes it. `ci/cpp-kernel.py` compares the
+amd64 ELF's stdout byte-for-byte with the frozen VM and emits the
+bare-amd64 multiboot image Actions boots in QEMU. Four cases
+(14/13/15/16) have machine code but no corpus file because the C++ front end
+does not yet generate those constructs — reported as implemented, not as
+differentially verified.
+
+**Result:** 43/83 opcodes in AOT, L0 32/32, computed gap 40 (L1 14, L2 26);
+five kernel corpus files, 0 mismatches. Version strings, README (Phases
+1–8, Phase 9 = graphics/stdlib tiers), bilingual `version/v0.3.1.md` §14,
+`cpp/README.md` and `ci/run-tests.sh` updated. Ecosystem preservation holds.

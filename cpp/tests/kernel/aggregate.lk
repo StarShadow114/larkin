@@ -1,0 +1,18 @@
+/// Phase 8: L1 aggregates and globals share the single ISA declaration.
+mut counter = 0
+
+fn bump() -> Int {
+    counter = counter + 1
+    return counter
+}
+
+fn main() -> Void {
+    mut xs = [3, 5, 7]
+    [xs[0] == 3] println("array ok")
+    [xs[2] == 7] println("index ok")
+    xs[1] = 9
+    [xs[1] == 9] println("index_set ok")
+    let _pair = (11, 13)
+    [bump() == 1] println("global ok")
+    [counter == 1] println("global_get ok")
+}

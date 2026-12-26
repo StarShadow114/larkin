@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 32 |
-| Remaining gap | 51 |
+| Implemented in the AOT translator | 43 |
+| Remaining gap | 40 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -55,19 +55,19 @@
 
 ### L1 — 聚合类型、全局量与分配
 
-0/25 已实现
+11/25 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
-| 8 | `MAKE_ARRAY` | u | n→1 | any | no |
-| 9 | `INDEX` | — | 2→1 | any | no |
-| 10 | `INDEX_SET` | — | 3→0 | any | no |
+| 8 | `MAKE_ARRAY` | u | n→1 | any | yes |
+| 9 | `INDEX` | — | 2→1 | any | yes |
+| 10 | `INDEX_SET` | — | 3→0 | any | yes |
 | 11 | `SLICE` | flags | flags→1 | any | no |
-| 12 | `MAKE_TUPLE` | u | n→1 | any | no |
-| 13 | `TUPLE_GET` | u | 1→1 | any | no |
-| 14 | `MAKE_STRUCT` | name,u | n→1 | any | no |
-| 15 | `FIELD_GET` | u | 1→1 | any | no |
-| 16 | `FIELD_SET` | u | 2→0 | any | no |
+| 12 | `MAKE_TUPLE` | u | n→1 | any | yes |
+| 13 | `TUPLE_GET` | u | 1→1 | any | yes |
+| 14 | `MAKE_STRUCT` | name,u | n→1 | any | yes |
+| 15 | `FIELD_GET` | u | 1→1 | any | yes |
+| 16 | `FIELD_SET` | u | 2→0 | any | yes |
 | 17 | `MAKE_ENUM` | name,tag,u | n→1 | any | no |
 | 18 | `ENUM_TAG` | — | 1→1 | any | no |
 | 19 | `ENUM_GET` | u | 1→1 | any | no |
@@ -78,9 +78,9 @@
 | 48 | `ITER_NEW` | — | 1→1 | any | no |
 | 49 | `ITER_NEXT` | target | 1→2 | any | no |
 | 50 | `MAKE_RANGE` | — | 2→1 | any | no |
-| 51 | `JUMP_IF_NOT_NIL` | target | 1→0 | any | no |
-| 52 | `GLOBAL_GET` | call | 0→1 | any | no |
-| 53 | `GLOBAL_SET` | call | 1→0 | any | no |
+| 51 | `JUMP_IF_NOT_NIL` | target | 1→0 | any | yes |
+| 52 | `GLOBAL_GET` | call | 0→1 | any | yes |
+| 53 | `GLOBAL_SET` | call | 1→0 | any | yes |
 | 54 | `LAZY_GET` | call,call | 0→1 | any | no |
 | 59 | `NEW_CLASS` | name | n→1 | any | no |
 | 60 | `CALL_METHOD` | call,u | n→1 | any | no |
@@ -122,7 +122,7 @@
 
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
-- **L1**: `MAKE_ARRAY`, `INDEX`, `INDEX_SET`, `SLICE`, `MAKE_TUPLE`, `TUPLE_GET`, `MAKE_STRUCT`, `FIELD_GET`, `FIELD_SET`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `POW`, `CAST`, `UNWRAP`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `JUMP_IF_NOT_NIL`, `GLOBAL_GET`, `GLOBAL_SET`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
+- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `POW`, `CAST`, `UNWRAP`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
 - **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `LADD`, `LSUB`, `LMUL`, `LDIV`, `LMOD`, `LPOW`, `LNEG`, `LBITAND`, `LBITOR`, `LBITXOR`, `LSHL`, `LSHR`, `LBITNOT`, `ADDR_LOCAL`, `ADDR_GLOBAL`, `LOAD_PTR`, `STORE_PTR`, `ADDR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`, `ASSERT`
 
 ## 4. 同步工作流

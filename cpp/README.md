@@ -1,4 +1,4 @@
-# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase7
+# Larkin C++ compiler line — 0.3.1-Snapshot1-Phase8
 
 This directory is the C/C++ rewrite declared at the end of the 0.2.5 formal
 release. It is **not a replacement, ever**: the Python toolchain in `../larkin/` is
@@ -130,7 +130,24 @@ runs `ci/cpp-kernel.py` as a byte-for-byte VM-vs-ELF differential suite.
 project configuration: `tools/gen-config-spec.py` generates
 `larkin/config_keys_gen.py` and the `project.yml` compatibility view;
 `ci/config-parity.py` guards them. Graphics and `core`/`bare` stdlib tiers
-move to Phase 8.
+move to Phase 9.
+
+## Phase 8 — the kernel heap and the first L1 layer
+
+`emit-kernel` images now map a fixed R/W heap at `vaddr + 0x80000`:
+`p_memsz` extends the single `PT_LOAD` past `p_filesz`, so the ELF loader
+zero-fills 64 KB. A bump offset at `heap_base + 0`, global slots in the
+first page, and aggregates from `heap_base + 0x1000`. `Backend::set_heap`
+passes the address to `KernelAmd64Backend` and `KernelBareAmd64Backend`.
+
+Eleven L1 opcodes emit real machine code on both kernel backends:
+`MAKE_ARRAY` / `MAKE_TUPLE` / `MAKE_STRUCT`, `INDEX` / `INDEX_SET`,
+`TUPLE_GET` / `FIELD_GET` / `FIELD_SET`, `GLOBAL_GET` / `GLOBAL_SET` and
+`JUMP_IF_NOT_NIL`. `cpp/tests/kernel/aggregate.lk` is the differential
+corpus for the seven the front end can generate; four more await front-end
+support for their syntax. `spec/opcodes.yml` was not edited — the generated
+enum and coverage report followed the new `case` labels automatically:
+43/83 opcodes in AOT, gap 40 (L1 14, L2 26).
 
 ## CI
 

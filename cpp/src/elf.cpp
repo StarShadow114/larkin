@@ -34,7 +34,7 @@ namespace {
 
 // ---- ELF constants -------------------------------------------------------
 constexpr uint16_t ET_EXEC = 2;
-constexpr uint32_t PF_R = 4, PF_X = 1;
+constexpr uint32_t PF_R = 4, PF_W = 2, PF_X = 1;
 constexpr uint32_t PT_LOAD = 1;
 
 struct TargetInfo {
@@ -75,6 +75,16 @@ struct Emitter {
   }
 };
 
+// ---- Phase 8 heap layout (kernel mode) ---------------------------------
+// The single PT_LOAD is extended by p_memsz so this region is mapped R/W and
+// zero-filled by the ELF loader; p_filesz stays the real image size.
+//   [heap_base + 0]              bump offset (0 = first free data byte)
+//   [heap_base + slot .. 0x1000) global slots, one per GLOBAL_* name
+//   [heap_base + 0x1000 .. )     bump-allocated aggregates
+constexpr uint64_t kHeapOffset = 0x80000;
+constexpr uint64_t kHeapSize = 0x10000;
+constexpr uint64_t kHeapData = 0x1000;
+
 // ---- Per-target machine-code backend ------------------------------------
 class Backend {
  public:
@@ -110,6 +120,18 @@ class Backend {
   virtual size_t jump(bool /*conditional*/, bool /*if_true*/) { return 0; }
   virtual size_t call_internal(int /*argc*/ = 0) { return 0; }
   virtual void patch(size_t /*imm_off*/, size_t /*target_off*/) {}
+
+  // ---- Phase 8: L1 aggregates / globals (kernel mode only) --------------
+  // `false` means "not implemented on this backend", so the Translator
+  // reports an honest `unsupported` rather than emitting wrong machine code.
+  virtual bool set_heap(uint64_t /*base*/) { return false; }
+  virtual bool make_aggregate(int /*n*/) { return false; }
+  virtual bool index_get() { return false; }
+  virtual bool index_set() { return false; }
+  virtual bool field_get(int /*idx*/) { return false; }
+  virtual bool field_set(int /*idx*/) { return false; }
+  virtual bool global_get(int /*slot*/) { return false; }
+  virtual bool global_set(int /*slot*/) { return false; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -442,6 +464,59 @@ class KernelAmd64Backend : public Amd64Backend {
     for (int i = 0; i < 4; ++i) e_.out[imm + i] =
         static_cast<uint8_t>(rel >> (8 * i));
   }
+  // ---- Phase 8: L1 aggregates and globals -------------------------------
+  bool set_heap(uint64_t base) override { heap_ = base; return true; }
+  bool make_aggregate(int n) override {
+    if (n < 0 || n > 256) return false;
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_);             // movabs rax, &bump
+    e_.bytes({0x48, 0x8B, 0x18});                      // mov rbx,[rax]
+    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(n * 8);       // add rbx, n*8
+    e_.bytes({0x48, 0x89, 0x18});                      // mov [rax],rbx
+    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(n * 8);       // sub rbx, n*8
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData); // movabs rdx, data
+    e_.bytes({0x48, 0x8D, 0x04, 0x1A});                // lea rax,[rdx+rbx]
+    for (int k = n - 1; k >= 0; --k) {
+      e_.u8(0x5A);                                     // pop rdx
+      e_.bytes({0x48, 0x89, 0x90}); e_.u32(k * 8);    // mov [rax+k*8],rdx
+    }
+    e_.u8(0x50);                                       // push rax
+    return true;
+  }
+  bool index_get() override {
+    e_.bytes({0x59, 0x58});                            // pop rcx; pop rax
+    e_.bytes({0x48, 0x8D, 0x04, 0xC8});                // lea rax,[rax+rcx*8]
+    e_.bytes({0x48, 0x8B, 0x00, 0x50});                // mov rax,[rax]; push
+    return true;
+  }
+  bool index_set() override {
+    e_.bytes({0x5A, 0x59, 0x58});                      // pop rdx; rcx; rax
+    e_.bytes({0x48, 0x8D, 0x04, 0xC8});                // lea rax,[rax+rcx*8]
+    e_.bytes({0x48, 0x89, 0x10});                      // mov [rax],rdx
+    return true;
+  }
+  bool field_get(int idx) override {
+    e_.u8(0x58);                                       // pop rax
+    e_.bytes({0x48, 0x8B, 0x80}); e_.u32(idx * 8);     // mov rax,[rax+idx*8]
+    e_.u8(0x50);
+    return true;
+  }
+  bool field_set(int idx) override {
+    e_.bytes({0x5A, 0x58});                            // pop rdx; pop rax
+    e_.bytes({0x48, 0x89, 0x90}); e_.u32(idx * 8);     // mov [rax+idx*8],rdx
+    return true;
+  }
+  bool global_get(int slot) override {
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_ + (slot + 1) * 8);
+    e_.bytes({0x48, 0x8B, 0x00, 0x50});                // mov rax,[rax]; push
+    return true;
+  }
+  bool global_set(int slot) override {
+    e_.u8(0x5A);                                       // pop rdx
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_ + (slot + 1) * 8);
+    e_.bytes({0x48, 0x89, 0x10});                      // mov [rax],rdx
+    return true;
+  }
+
   const std::string& bad() const { return bad_; }
 
  public:
@@ -454,6 +529,7 @@ class KernelAmd64Backend : public Amd64Backend {
                   case 39: return 0x9F; default: return 0x9D; }
   }
   int params_ = 0;
+  uint64_t heap_ = 0;
   std::string bad_;
   int64_t disp(int slot) const {
     if (slot < params_) return 16 + 8 * (params_ - 1 - slot);
@@ -548,10 +624,64 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     for (int i = 0; i < 4; ++i) e_.out[imm + i] =
         static_cast<uint8_t>(rel >> (8 * i));
   }
+  // ---- Phase 8: L1 aggregates and globals (32-bit twin) -----------------
+  bool set_heap(uint64_t base) override { heap_ = base; return true; }
+  bool make_aggregate(int n) override {
+    if (n < 0 || n > 256) return false;
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_));  // mov eax,&bump
+    e_.bytes({0x8B, 0x18});                             // mov ebx,[eax]
+    e_.bytes({0x81, 0xC3}); e_.u32(n * 4);              // add ebx, n*4
+    e_.bytes({0x89, 0x18});                             // mov [eax],ebx
+    e_.bytes({0x81, 0xEB}); e_.u32(n * 4);              // sub ebx, n*4
+    e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x8D, 0x04, 0x1A});                       // lea eax,[edx+ebx]
+    for (int k = n - 1; k >= 0; --k) {
+      e_.u8(0x5A);                                      // pop edx
+      e_.bytes({0x89, 0x90}); e_.u32(k * 4);           // mov [eax+k*4],edx
+    }
+    e_.u8(0x50);
+    return true;
+  }
+  bool index_get() override {
+    e_.bytes({0x59, 0x58});
+    e_.bytes({0x8D, 0x04, 0x88});                       // lea eax,[eax+ecx*4]
+    e_.bytes({0x8B, 0x00, 0x50});
+    return true;
+  }
+  bool index_set() override {
+    e_.bytes({0x5A, 0x59, 0x58});
+    e_.bytes({0x8D, 0x04, 0x88});
+    e_.bytes({0x89, 0x10});
+    return true;
+  }
+  bool field_get(int idx) override {
+    e_.u8(0x58);
+    e_.bytes({0x8B, 0x80}); e_.u32(idx * 4);
+    e_.u8(0x50);
+    return true;
+  }
+  bool field_set(int idx) override {
+    e_.bytes({0x5A, 0x58});
+    e_.bytes({0x89, 0x90}); e_.u32(idx * 4);
+    return true;
+  }
+  bool global_get(int slot) override {
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_ + (slot + 1) * 4));
+    e_.bytes({0x8B, 0x00, 0x50});
+    return true;
+  }
+  bool global_set(int slot) override {
+    e_.u8(0x5A);
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_ + (slot + 1) * 4));
+    e_.bytes({0x89, 0x10});
+    return true;
+  }
+
   const std::string& bad() const { return bad_; }
 
  private:
   int params_ = 0;
+  uint64_t heap_ = 0;
   std::string bad_;
   int64_t disp(int slot) const {
     if (slot < params_) return 8 + 4 * (params_ - 1 - slot);
@@ -737,6 +867,7 @@ struct Translator {
   bool allow_kernel = false;
   std::vector<KernelPatch>* patches = nullptr;
   std::vector<size_t> pc_offsets;
+  std::map<std::string, int> globals_;   // GLOBAL_* name -> heap slot
 
   Translator(const Json& f, Backend& b, std::vector<ConstEntry>& c, uint64_t nl)
       : fn(f), be(b), consts(c), newline_addr(nl) {}
@@ -867,6 +998,65 @@ struct Translator {
           stack.push_back({Slot::Num, 0, ""});
           break;
         }
+        // ---- Phase 8: L1 aggregates / globals (kernel mode only) --------
+        case 8: case 12: case 14: {  // MAKE_ARRAY / MAKE_TUPLE / MAKE_STRUCT
+          if (!allow_kernel) { fail("opcode " + std::to_string(op)); break; }
+          int n = op == 14 ? (iv.arr.size() > 2
+                              ? static_cast<int>(iv.arr[2].i) : 0)
+                           : static_cast<int>(num1);
+          if (!be.make_aggregate(n)) { fail("aggregate opcode "
+                                            + std::to_string(op)); break; }
+          for (int k = 0; k < n; ++k) pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 9: {  // INDEX (runtime index)
+          if (!allow_kernel || !be.index_get()) {
+            fail("opcode 9"); break;
+          }
+          pop_slot(); pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 13: case 15: {  // TUPLE_GET / FIELD_GET (constant index)
+          int idx = static_cast<int>(num1);
+          if (!allow_kernel || !be.field_get(idx)) {
+            fail("opcode " + std::to_string(op)); break;
+          }
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 10: {  // INDEX_SET
+          if (!allow_kernel || !be.index_set()) { fail("opcode 10"); break; }
+          pop_slot(); pop_slot(); pop_slot();
+          break;
+        }
+        case 16: {  // FIELD_SET
+          int idx = static_cast<int>(num1);
+          if (!allow_kernel || !be.field_set(idx)) { fail("opcode 16"); break; }
+          pop_slot(); pop_slot();
+          break;
+        }
+        case 51: {  // JUMP_IF_NOT_NIL: VM jumps when the value IS nil (0)
+          if (!allow_kernel || !patches) { fail("jump opcode"); break; }
+          size_t imm = be.jump(true, false);
+          patches->push_back({imm, "", static_cast<int>(num1), false});
+          pop_slot();
+          break;
+        }
+        case 52: case 53: {  // GLOBAL_GET / GLOBAL_SET
+          if (!allow_kernel) { fail("opcode " + std::to_string(op)); break; }
+          auto it = globals_.find(arg1);
+          if (it == globals_.end())
+            it = globals_.emplace(arg1, static_cast<int>(globals_.size())).first;
+          bool ok = op == 52 ? be.global_get(it->second)
+                             : be.global_set(it->second);
+          if (!ok) { fail("global opcode " + std::to_string(op)); break; }
+          if (op == 52) stack.push_back({Slot::Num, 0, ""});
+          else pop_slot();
+          break;
+        }
         default: fail("opcode " + std::to_string(op)); break;
       }
     }
@@ -885,7 +1075,9 @@ void put_u64(std::vector<uint8_t>& b, size_t off, uint64_t v) {
 }
 
 std::vector<uint8_t> build_elf_header(const TargetInfo& t, uint64_t entry,
-                                   size_t total, size_t code_offset) {
+                                   size_t total, size_t code_offset,
+                                   uint64_t memsz = 0, bool writable = false) {
+  if (memsz == 0) memsz = total;
   std::vector<uint8_t> h(t.hdrsize, 0);
   h[0] = 0x7F; h[1] = 'E'; h[2] = 'L'; h[3] = 'F';
   h[4] = t.is64 ? 2 : 1; h[5] = 1; h[6] = 1;
@@ -907,17 +1099,17 @@ std::vector<uint8_t> build_elf_header(const TargetInfo& t, uint64_t entry,
   size_t p = t.ehsize;
   put_u32(h, p + 0, PT_LOAD);
   if (t.is64) {
-    put_u32(h, p + 4, PF_R | PF_X);
+    put_u32(h, p + 4, PF_R | PF_X | (writable ? PF_W : 0));
     put_u64(h, p + 8, 0); put_u64(h, p + 16, t.vaddr);
     put_u64(h, p + 24, t.vaddr); put_u64(h, p + 32, total);
-    put_u64(h, p + 40, total); put_u64(h, p + 48, 0x1000);
+    put_u64(h, p + 40, memsz); put_u64(h, p + 48, 0x1000);
   } else {
     put_u32(h, p + 4, 0);
     put_u32(h, p + 8, static_cast<uint32_t>(t.vaddr));
     put_u32(h, p + 12, static_cast<uint32_t>(t.vaddr));
     put_u32(h, p + 16, static_cast<uint32_t>(total));
-    put_u32(h, p + 20, static_cast<uint32_t>(total));
-    put_u32(h, p + 24, PF_R | PF_X);
+    put_u32(h, p + 20, static_cast<uint32_t>(memsz));
+    put_u32(h, p + 24, PF_R | PF_X | (writable ? PF_W : 0));
     put_u32(h, p + 28, 0x1000);
   }
   (void)code_offset;
@@ -1263,6 +1455,7 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
   Backend* be = nullptr;
   if (bare) { b32.reset(new KernelBareAmd64Backend(code)); be = b32.get(); }
   else { a64.reset(new KernelAmd64Backend(code)); be = a64.get(); }
+  be->set_heap(target->vaddr + kHeapOffset);
 
   // Startup stub: set up the stack on bare metal, then call the entry and
   // exit (syscall) or halt (cli;hlt;jmp .). `call` is patched after layout.
@@ -1327,7 +1520,8 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
   size_t total = code_offset + code.out.size();
   std::vector<uint8_t> image(total, 0);
   std::vector<uint8_t> header = build_elf_header(*target,
-      target->vaddr + code_offset, total, code_offset);
+      target->vaddr + code_offset, total, code_offset,
+      kHeapOffset + kHeapSize, true);
   std::copy(header.begin(), header.end(), image.begin());
   std::copy(rodata.out.begin(), rodata.out.end(),
             image.begin() + target->hdrsize);

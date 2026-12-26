@@ -126,8 +126,9 @@ users write:
   C++ lexer/parser; Phase 2 checker + bytecode backend; Phase 3 ELF backend;
   Phase 4 bare-metal QEMU boot; Phase 5 C ABI bridge on both lines; Phase 6
   linked-kernel AOT subset (functions, locals, control flow); Phase 7
-  single-source ISA/config parity; Phase 8 graphics and standard-library
-  tiers (`core` / `alloc` / `io` / `bare`).
+  single-source ISA/config parity; Phase 8 clearing the L1 AOT gap (arrays,
+  tuples, structs, globals); Phase 9 graphics and standard-library tiers
+  (`core` / `alloc` / `io` / `bare`).
 * **The Python ecosystem is preserved, never retired.** The C/C++ line is
   **additive, not a replacement**. Everything in `larkin/` stays: the Python
   compiler, bytecode VM, incremental cache, bilingual diagnostics and message
@@ -149,7 +150,7 @@ Python implementation itself. 0.2.5 keeps those rules intact as the last
 fully Python, fully bytecode release, and that release stays supported
 alongside the 0.3 line.
 
-**Phases 1–7 are now live** as `0.3.1-Snapshot1-Phase7` under `cpp/`: a
+**Phases 1–8 are now live** as `0.3.1-Snapshot1-Phase8` under `cpp/`: a
 warning-clean restricted C++17 lexer + parser subset, a semantic annotation
 subset, a bytecode backend and a **six-target ELF AOT backend** (amd64 /
 arm64 / arm32 / amd32 for Linux, plus `bare-arm64` / `bare-amd64` freestanding
@@ -168,6 +169,20 @@ across six targets; 0 mismatches; constructs for later snapshots are
 reported as skips). GitHub Actions runs the full matrix on x86-64 and native
 AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
 jobs succeeding.
+Phase 8 clears the first layer of the computed gap. The kernel image now
+has a real **R/W heap**: `p_memsz` extends the single `PT_LOAD` past
+`p_filesz` so the ELF loader zero-fills a 64 KB bump-allocation region, and
+`emit-kernel` gives both kernel backends its fixed address. `MAKE_ARRAY`,
+`MAKE_TUPLE`, `MAKE_STRUCT`, `INDEX`, `INDEX_SET`, `TUPLE_GET`, `FIELD_GET`,
+`FIELD_SET`, `GLOBAL_GET`, `GLOBAL_SET` and `JUMP_IF_NOT_NIL` all emit real
+machine code on amd64 and bare-amd64 (i386), with global names mapped to
+heap slots by the translator. `cpp/tests/kernel/aggregate.lk` is the
+byte-for-byte VM-vs-ELF differential corpus for the seven constructs the C++
+front end can already generate; the remaining four have machine code ready
+and wait on front-end support for their syntax. No `spec/opcodes.yml` edit
+was needed for any of this — the coverage report and C++ enum simply followed
+the new `case` labels. AOT: 43/83 opcodes, gap 40 (L1 14, L2 26).
+
 Phase 7 makes the **language and the AOT share one declaration**.
 `spec/opcodes.yml` is the single source of truth for the 83-opcode ISA;
 `tools/gen-opcodes.py` derives `cpp/include/larkin/opcodes_gen.hpp` (which the
