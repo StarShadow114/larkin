@@ -1,0 +1,8 @@
+fn main() -> Void {
+    let x = 5
+    let p = &x
+    [*p == 5] println("ptr read ok")
+    *p = 9
+    [x == 9] println("ptr write ok")
+    [*p == 9] println("ptr reread ok")
+}

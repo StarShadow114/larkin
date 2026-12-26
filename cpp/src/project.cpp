@@ -77,8 +77,8 @@ struct ConfigReader {
     std::string key = eq == std::string::npos ? s : trim(s.substr(0, eq));
     std::string value = eq == std::string::npos ? "" : trim(s.substr(eq + 1));
     size_t brace = key.find('{');
+    bool opens = brace != std::string::npos || s.back() == '{';
     if (brace != std::string::npos) key = trim(key.substr(0, brace));
-    bool opens = s.find('{') != std::string::npos;
 
     if (opens && key == "config") return;         // optional wrapper
     if (opens && !key.empty()) {
@@ -92,6 +92,21 @@ struct ConfigReader {
     }
     if (eq == std::string::npos) return;
 
+    if (section == "incremental") {
+      if (key == "enabled") out.incremental_enabled = value == "true";
+      else if (key == "cache_dir") out.cache_dir = unquote(value);
+      return;
+    }
+    if (section == "compiler") {
+      if (key == "target") out.compiler_target = unquote(value);
+      return;
+    }
+    if (section == "bare") {
+      if (key == "target") out.bare_target = unquote(value);
+      else if (key == "qemu") out.bare_qemu = unquote(value);
+      else if (key == "serial") out.bare_serial = unquote(value);
+      return;
+    }
     if (!subsection.empty()) {
       TaskDef& t = out.tasks[subsection];
       if (key == "command") t.command = unquote(value);

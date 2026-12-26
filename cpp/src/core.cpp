@@ -1,6 +1,9 @@
 // Larkin C++ compiler line — core implementation.
 #include "larkin/core.hpp"
 
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -264,6 +267,163 @@ std::string py_repr(const Json& value) {
   if (value.kind == Json::Kind::RawNumber) return value.s;
   if (value.kind == Json::Kind::Bool) return value.b ? "True" : "False";
   return "";
+}
+
+
+
+// ---------------------------------------------------------------------------
+// json.hpp reader (1:1 companion to the deterministic writer)
+// ---------------------------------------------------------------------------
+namespace {
+class JsonParser {
+ public:
+  explicit JsonParser(const std::string& t) : t_(t) {}
+  Json parse() {
+    Json v = value();
+    skip();
+    if (i_ != t_.size()) ok_ = false;
+    return v;
+  }
+  bool ok() const { return ok_; }
+
+ private:
+  const std::string& t_;
+  size_t i_ = 0;
+  bool ok_ = true;
+
+  void skip() {
+    while (i_ < t_.size() &&
+           (t_[i_] == ' ' || t_[i_] == '\t' || t_[i_] == '\n' ||
+            t_[i_] == '\r')) ++i_;
+  }
+  bool eat(char c) {
+    skip();
+    if (i_ < t_.size() && t_[i_] == c) { ++i_; return true; }
+    return false;
+  }
+  bool lit(const char* word) {
+    size_t n = std::strlen(word);
+    if (t_.compare(i_, n, word) != 0) return false;
+    i_ += n;
+    return true;
+  }
+  std::string string() {
+    std::string out;
+    if (!eat('"')) { ok_ = false; return out; }
+    while (i_ < t_.size()) {
+      char c = t_[i_++];
+      if (c == '"') return out;
+      if (c != '\\') { out += c; continue; }
+      if (i_ >= t_.size()) { ok_ = false; return out; }
+      char e = t_[i_++];
+      switch (e) {
+        case '"': out += '"'; break;
+        case '\\': out += '\\'; break;
+        case '/': out += '/'; break;
+        case 'b': out += '\b'; break;
+        case 'f': out += '\f'; break;
+        case 'n': out += '\n'; break;
+        case 'r': out += '\r'; break;
+        case 't': out += '\t'; break;
+        case 'u': {
+          if (i_ + 4 > t_.size()) { ok_ = false; return out; }
+          unsigned cp = 0;
+          for (int k = 0; k < 4; ++k) {
+            char h = t_[i_++];
+            cp <<= 4;
+            if (h >= '0' && h <= '9') cp |= static_cast<unsigned>(h - '0');
+            else if (h >= 'a' && h <= 'f') cp |= static_cast<unsigned>(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') cp |= static_cast<unsigned>(h - 'A' + 10);
+            else { ok_ = false; return out; }
+          }
+          if (cp < 0x80) out += static_cast<char>(cp);
+          else if (cp < 0x800) {
+            out += static_cast<char>(0xC0 | (cp >> 6));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+          } else {
+            out += static_cast<char>(0xE0 | (cp >> 12));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+          }
+          break;
+        }
+        default: ok_ = false; return out;
+      }
+    }
+    ok_ = false;
+    return out;
+  }
+  Json value() {
+    skip();
+    if (i_ >= t_.size()) { ok_ = false; return Json::null(); }
+    char c = t_[i_];
+    if (c == '"') return Json::string(string());
+    if (c == '{') {
+      ++i_;
+      Json o = Json::object();
+      if (eat('}')) return o;
+      while (ok_) {
+        skip();
+        if (i_ >= t_.size() || t_[i_] != '"') { ok_ = false; break; }
+        std::string k = string();
+        if (!eat(':')) { ok_ = false; break; }
+        o.add(k, value());
+        if (eat('}')) break;
+        if (!eat(',')) { ok_ = false; break; }
+      }
+      return o;
+    }
+    if (c == '[') {
+      ++i_;
+      Json a = Json::array();
+      if (eat(']')) return a;
+      while (ok_) {
+        a.push(value());
+        if (eat(']')) break;
+        if (!eat(',')) { ok_ = false; break; }
+      }
+      return a;
+    }
+    if (lit("null")) return Json::null();
+    if (lit("true")) return Json::boolean(true);
+    if (lit("false")) return Json::boolean(false);
+    size_t start = i_;
+    if (i_ < t_.size() && (t_[i_] == '-' || t_[i_] == '+')) ++i_;
+    bool floating = false;
+    while (i_ < t_.size() &&
+           (std::isdigit(static_cast<unsigned char>(t_[i_])) ||
+            t_[i_] == '.' || t_[i_] == 'e' || t_[i_] == 'E' ||
+            t_[i_] == '+' || t_[i_] == '-')) {
+      if (t_[i_] == '.' || t_[i_] == 'e' || t_[i_] == 'E') floating = true;
+      ++i_;
+    }
+    if (start == i_) { ok_ = false; return Json::null(); }
+    std::string num = t_.substr(start, i_ - start);
+    char* end = nullptr;
+    if (floating) {
+      double d = std::strtod(num.c_str(), &end);
+      if (end != num.c_str() + num.size()) { ok_ = false; return Json::null(); }
+      return Json::floating(d);
+    }
+    long long v = std::strtoll(num.c_str(), &end, 10);
+    if (end != num.c_str() + num.size()) { ok_ = false; return Json::null(); }
+    return Json::integer(static_cast<int64_t>(v));
+  }
+};
+}  // namespace
+
+const Json* Json::get(const std::string& key) const {
+  if (kind != Kind::Object) return nullptr;
+  for (const auto& kv : obj)
+    if (kv.first == key) return &kv.second;
+  return nullptr;
+}
+
+Json parse_json(const std::string& text, bool& ok) {
+  JsonParser p(text);
+  Json v = p.parse();
+  ok = p.ok();
+  return v;
 }
 
 }  // namespace larkin

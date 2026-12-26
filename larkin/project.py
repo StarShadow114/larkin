@@ -148,6 +148,22 @@ class NestleOptions:
 
 
 @dataclass
+class BareOptions:
+    """Bare-metal target settings (``bare:`` section).
+
+    ``target`` names the AOT bare-metal image target, ``qemu`` is the QEMU
+    command with an ``{elf}`` placeholder, and ``serial`` records the output
+    device.  Kept in lockstep with the C++ line's ``project.cpp`` reader and
+    ``spec/config-schema.yml``.
+    """
+
+    target: str = "bare-amd64"
+    qemu: str = ""
+    serial: str = "com1"
+    framebuffer: str = ""
+
+
+@dataclass
 class Dependency:
     """One entry of the ``dependencies:`` map.
 
@@ -217,6 +233,7 @@ class ProjectConfig:
     format: FormatOptions
     test: TestOptions
     nestle: NestleOptions = field(default_factory=NestleOptions)
+    bare: BareOptions = field(default_factory=BareOptions)
     packages: dict[str, PackageSpec] = field(default_factory=dict)
     lmm: LmmOptions = field(default_factory=LmmOptions)
     tasks: dict[str, Task] = field(default_factory=dict)
@@ -444,6 +461,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "packages",
         "lmm",
         "task",
+        "bare",
     }
 )
 _COMPILER_KEYS = frozenset(
@@ -458,6 +476,7 @@ _NESTLE_KEYS = frozenset(
 _DEPENDENCY_KEYS = frozenset({"git", "tag", "path"})
 _PACKAGE_KEYS = frozenset({"version", "registry"})
 _LMM_KEYS = frozenset({"registry", "venv", "timeout"})
+_BARE_KEYS = frozenset({"target", "qemu", "serial", "framebuffer"})
 _TASK_KEYS = frozenset({"command", "description"})
 _PACKAGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _TASK_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
@@ -734,6 +753,18 @@ class _ConfigValidator:
             )
             pattern = DEFAULT_TEST_PATTERN
         return TestOptions(dir=directory, pattern=pattern)
+
+    def _bare(self) -> BareOptions:
+        node = self._mapping(self.raw, "bare", "bare")
+        self._unknown(node, "bare", _BARE_KEYS)
+        return BareOptions(
+            target=self._string(node, "target", "bare.target", "bare-amd64"),
+            qemu=self._string(node, "qemu", "bare.qemu", ""),
+            serial=self._string(node, "serial", "bare.serial", "com1"),
+            framebuffer=self._string(
+                node, "framebuffer", "bare.framebuffer", ""
+            ),
+        )
 
     def _nestle(self) -> NestleOptions:
         node = self._mapping(self.raw, "nestle", "nestle")
@@ -1087,6 +1118,7 @@ class _ConfigValidator:
             format=self._format(),
             test=self._test(),
             nestle=self._nestle(),
+            bare=self._bare(),
             packages=self._packages(),
             lmm=self._lmm(),
             tasks=self._tasks(),

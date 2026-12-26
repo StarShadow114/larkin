@@ -342,6 +342,35 @@ class FunctionCompiler {
     }
     if (k == "Unary") {
       std::string op = node_str(n, "op");
+      // 1:1 with larkin/codegen.py::_gen_Unary: address-of and dereference
+      // produce the ISA's managed-pointer opcodes (PtrVal semantics in the VM).
+      NodePtr operand = first(n, "operand");
+      if (op == "&" || op == "&mut") {
+        if (operand && operand->kind == "Var") {
+          const Annotation* t = ann(operand);
+          if (t && t->binding_kind == "global")
+            emit(ADDR_GLOBAL, {Json::string(t->global_name)}, n->span);
+          else
+            emit(ADDR_LOCAL, {Json::integer(lookup(node_str(operand, "name")))},
+                 n->span);
+          return;
+        }
+        if (operand && operand->kind == "FieldAccess") {
+          const Annotation* t = ann(operand);
+          int idx = t ? t->field_index : -1;
+          if (idx < 0) { unsupported("address of unresolved field"); return; }
+          compile_expr(first(operand, "obj"));
+          emit(ADDR_FIELD, {Json::integer(idx)}, n->span);
+          return;
+        }
+        unsupported("address-of target");
+        return;
+      }
+      if (op == "*") {
+        compile_expr(operand);
+        emit(LOAD_PTR, {}, n->span);
+        return;
+      }
       bool is_long = a && a->type_name == "Long";
       auto& table = is_long ? long_unary_ops() : unary_ops();
       auto it = table.find(op);
@@ -508,6 +537,20 @@ class FunctionCompiler {
           int slot = lookup(node_str(target, "name"));
           emit(STORE_LOCAL, {Json::integer(slot)}, n->span);
         }
+      } else if (target && target->kind == "Unary" &&
+                 node_str(target, "op") == "*") {
+        // 1:1 with _assign_value's pointer lvalue: spill the address and the
+        // value to temporaries, STORE_PTR, then leave the value on the stack.
+        int temp = new_temp();
+        compile_expr(first(target, "operand"));
+        int ptr = new_temp();
+        emit(STORE_LOCAL, {Json::integer(ptr)}, n->span);
+        compile_expr(value);
+        emit(STORE_LOCAL, {Json::integer(temp)}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(ptr)}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
+        emit(STORE_PTR, {}, n->span);
+        emit(LOAD_LOCAL, {Json::integer(temp)}, n->span);
       } else if (target && target->kind == "Index") {
         int temp = new_temp();
         compile_expr(first(target, "obj"));

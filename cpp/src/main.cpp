@@ -16,6 +16,7 @@
 #include "larkin/lexer.hpp"
 #include "larkin/parser.hpp"
 #include "larkin/project.hpp"
+#include "larkin/incremental.hpp"
 
 #ifndef LARKIN_CPP_VERSION
 #define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase8"
@@ -250,25 +251,42 @@ struct BuildOutcome {
   size_t functions = 0;
 };
 
-BuildOutcome compile_source(const std::string& path, const std::string& target) {
-  BuildOutcome r;
+// 1:1 with larkin/build.py's per-unit pipeline (frontend → checker → codegen).
+// The returned vector is the serialisable unit object used by the cache.
+std::vector<Json> compile_functions(const std::string& path,
+                                    std::string& error) {
   Frontend f = load(path, true);
   if (!f.ok) {
-    r.error = f.parse.unsupported.empty() ? "frontend error" : f.parse.unsupported;
-    return r;
+    error = f.parse.unsupported.empty() ? "frontend error" : f.parse.unsupported;
+    return {};
   }
   larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
-  if (!c.unsupported.empty()) { r.error = c.unsupported; return r; }
+  if (!c.unsupported.empty()) { error = c.unsupported; return {}; }
   larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
-  if (!u.unsupported.empty()) { r.error = u.unsupported; return r; }
-  bool kernel_target = target == "amd64" || target == "bare-amd64";
-  larkin::ElfResult e = kernel_target
-      ? larkin::emit_kernel(u.functions, "main", target)
-      : larkin::emit_elf(u.functions, "main", target);
+  if (!u.unsupported.empty()) { error = u.unsupported; return {}; }
+  return u.functions;
+}
+
+larkin::ElfResult emit_functions(const std::vector<Json>& functions,
+                                 const std::string& target) {
+  if (target == "amd64" || target == "bare-amd64")
+    return larkin::emit_kernel(functions, "main", target);
+  return larkin::emit_elf(functions, "main", target);
+}
+
+BuildOutcome compile_source(const std::string& path, const std::string& target) {
+  BuildOutcome r;
+  std::string error;
+  std::vector<Json> fs = compile_functions(path, error);
+  if (!error.empty() || fs.empty()) {
+    r.error = error.empty() ? "no compiled functions" : error;
+    return r;
+  }
+  larkin::ElfResult e = emit_functions(fs, target);
   if (!e.unsupported.empty()) { r.error = e.unsupported; return r; }
   r.ok = true;
   r.elf = std::move(e);
-  r.functions = u.functions.size();
+  r.functions = fs.size();
   return r;
 }
 
@@ -308,39 +326,123 @@ int cmd_compile(const std::string& path, const std::string& out_path,
   return 0;
 }
 
-// build [DIR] [-o OUT] [--target T]: project-level compile using .config.lk.
+// build [DIR] [-o OUT] [--target T] [--verbose] [--bare]:
+// 1:1 with larkin/cli.py::_cmd_build's use of .config.lk + BuildCache, with
+// the C++ line's own compiled-unit objects.
 int cmd_build(const std::string& root, const std::string& out_path,
-              const std::string& target) {
+              const std::string& target, bool verbose, bool bare,
+              bool target_explicit) {
   larkin::ProjectConfig p = larkin::load_project(root);
   if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
   std::string src = (p.root == "." ? p.entry : p.root + "/" + p.entry);
-  BuildOutcome r = compile_source(src, target);
-  if (!r.ok) {
-    std::fprintf(stderr, "unsupported: %s\n", r.error.c_str());
+  std::string real_target = target_explicit ? target
+                            : (bare ? p.bare_target : target);
+
+  larkin::BuildCache cache(p, LARKIN_CPP_VERSION);
+  std::string manifest_warning = cache.load_manifest();
+  if (verbose && !manifest_warning.empty())
+    std::fprintf(stderr, "%s\n", manifest_warning.c_str());
+  bool hash_ok = false;
+  std::string source_hash = larkin::sha256_file(src, hash_ok);
+  if (!hash_ok) { std::fprintf(stderr, "error: cannot read %s\n", src.c_str());
+                  return 1; }
+  std::map<std::string, std::string> deps;  // single-unit C++ line (honest)
+  std::string key = cache.compute_key(p.entry, source_hash, deps);
+
+  std::string reason;
+  std::vector<Json> functions;
+  bool hit = false;
+  if (cache.enabled()) {
+    const Json* rec = cache.unit_record(p.entry);
+    const Json* rec_key = rec ? rec->get("key") : nullptr;
+    if (!rec) reason = "no cached entry";
+    else if (!rec_key || rec_key->s != key) reason = "source changed";
+    else {
+      std::string w;
+      hit = cache.load_object(key, functions, w);
+      if (!hit) reason = w.empty() ? "cached object missing or corrupt" : w;
+    }
+  } else reason = "cache disabled";
+
+  if (!hit) {
+    std::string error;
+    functions = compile_functions(src, error);
+    if (!error.empty() || functions.empty()) {
+      std::fprintf(stderr, "unsupported: %s\n",
+                   error.empty() ? "no compiled functions" : error.c_str());
+      return 2;
+    }
+    cache.set_unit_record(p.entry, key, source_hash, deps);
+    cache.store_object(key, functions);
+    cache.save_manifest();
+  }
+  if (verbose) {
+    std::fprintf(stderr, "%s: %s%s\n", p.entry.c_str(),
+                 hit ? "cache hit" : "cache miss",
+                 reason.empty() ? "" : (" (" + reason + ")").c_str());
+  }
+
+  larkin::ElfResult e = emit_functions(functions, real_target);
+  if (!e.unsupported.empty()) {
+    std::fprintf(stderr, "unsupported: %s\n", e.unsupported.c_str());
     return 2;
   }
   std::string out_file = out_path.empty()
       ? (p.root == "." ? p.output : p.root + "/" + p.output)
       : out_path;
-  // The configured output may name a directory component that does not exist.
   size_t slash = out_file.find_last_of('/');
-  if (slash != std::string::npos) {
-    std::string dir = out_file.substr(0, slash);
-    mkdir(dir.c_str(), 0755);
-  }
-  if (!larkin::write_file_bytes(out_file, r.elf.bytes)) {
+  if (slash != std::string::npos) mkdir(out_file.substr(0, slash).c_str(), 0755);
+  if (!larkin::write_file_bytes(out_file, e.bytes)) {
     std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
     return 1;
   }
   chmod(out_file.c_str(), 0755);
+
   Json j = Json::object();
   j.add("project", Json::string(p.name));
   j.add("config", Json::string(p.config_path));
   j.add("entry", Json::string(p.entry));
   j.add("output", Json::string(out_file));
-  j.add("target", Json::string(target));
-  j.add("functions", Json::integer(static_cast<int64_t>(r.functions)));
-  j.add("bytes", Json::integer(static_cast<int64_t>(r.elf.bytes.size())));
+  j.add("target", Json::string(real_target));
+  j.add("cache", Json::string(cache.enabled() ? (hit ? "hit" : "miss")
+                                              : "disabled"));
+  j.add("functions", Json::integer(static_cast<int64_t>(functions.size())));
+  j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
+
+  // Bare-metal: boot with the QEMU command declared in .config.lk when the
+  // emulator is available; otherwise report an honest skip.
+  if (bare && !p.bare_qemu.empty()) {
+    std::string qprog = p.bare_qemu.substr(0, p.bare_qemu.find(' '));
+    std::string probe = "command -v " + qprog + " >/dev/null 2>&1";
+    if (std::system(probe.c_str()) == 0) {
+      std::string cmd = p.bare_qemu;
+      size_t ph = cmd.find("{elf}");
+      if (ph != std::string::npos)
+        cmd.replace(ph, 5, shell_quote(out_file));
+      // Capture serial output to a log: QEMU writes to stdout, which would
+      // otherwise corrupt the JSON build report.
+      std::string log = "/tmp/larkin-cpp-qemu-" +
+                        std::to_string(static_cast<long>(getpid())) + ".log";
+      std::fflush(stdout);
+      int status = std::system(("timeout 20 " + cmd + " > " +
+                                shell_quote(log) + " 2>&1").c_str());
+      int rc = (status >= 0 && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+      // A halting kernel keeps QEMU alive until `timeout` fires (124): that
+      // is the expected boot path, not a failure.
+      j.add("qemu", Json::string(rc == 0 ? "booted"
+                                : rc == 124 ? "booted (halt timeout)"
+                                            : "boot failed"));
+      bool log_ok = false;
+      std::string serial = larkin::read_file(log, log_ok);
+      if (log_ok && !serial.empty()) {
+        size_t nl = serial.find('\n');
+        j.add("serial", Json::string(serial.substr(0, nl)));
+      }
+      std::remove(log.c_str());
+    } else {
+      j.add("qemu", Json::string("skipped (" + qprog + " not installed)"));
+    }
+  }
   std::printf("%s\n", j.dump(2).c_str());
   return 0;
 }
@@ -485,7 +587,7 @@ void usage() {
       "usage: larkin-cpp --version\n"
       "       larkin-cpp run [FILE|DIR] [-o OUT]\n"
       "       larkin-cpp compile [FILE|DIR] [-o OUT] [--target T]\n"
-      "       larkin-cpp build [DIR] [-o OUT] [--target T]\n"
+      "       larkin-cpp build [DIR] [-o OUT] [--target T] [--verbose] [--bare]\n"
       "       larkin-cpp task [NAME|--list] [ARGS...]\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"
@@ -549,17 +651,22 @@ int main(int argc, char** argv) {
     return cmd_task(rest);
   }
   if (args[0] == "run" || args[0] == "compile" || args[0] == "build") {
-    bool project = args[0] == "build";
     std::string path = args.size() > 1 ? args[1] : ".";
     std::string out, target = "amd64";
-    for (size_t i = 1; i + 1 < args.size(); ++i) {
-      if (args[i] == "-o") out = args[i + 1];
-      if (args[i] == "--target") target = args[i + 1];
+    bool verbose = false, bare = false, target_explicit = false;
+    for (size_t i = 1; i < args.size(); ++i) {
+      if (args[i] == "-o" && i + 1 < args.size()) out = args[i + 1];
+      if (args[i] == "--target" && i + 1 < args.size()) {
+        target = args[i + 1]; target_explicit = true;
+      }
+      if (args[i] == "--verbose" || args[i] == "-v") verbose = true;
+      if (args[i] == "--bare") bare = true;
     }
+    // A bare path is a directory / project root, never a positional flag.
+    if (path == "--bare" || path == "--verbose" || path == "-v") path = ".";
     if (args[0] == "run") return cmd_run(path, out, target);
     if (args[0] == "compile") return cmd_compile(path, out, target);
-    (void)project;
-    return cmd_build(path, out, target);
+    return cmd_build(path, out, target, verbose, bare, target_explicit);
   }
   if (args[0] == "emit-kernel") {
     if (args.size() < 2) { usage(); return 2; }

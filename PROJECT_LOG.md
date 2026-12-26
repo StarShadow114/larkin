@@ -1743,3 +1743,48 @@ regenerated via `tools/gen-config-spec.py`; `ci/config-parity.py` still green.
 this is not a full `larkin/build.py` port — incremental cache, multi-module
 link, packaging, formatter, LSP and lmm remain Python-side), README,
 `cpp/README.md`, 66 symmetric documents. Ecosystem preservation holds.
+
+### Phase 36 — 1:1 incremental cache, bare config, managed pointers (51/83)
+
+User: "继续翻译，顺便继续做裸机部分与 .config.lk". Three interlocking slices,
+`spec/opcodes.yml` **still untouched**.
+
+**Translation (1:1).** `cpp/include/larkin/incremental.hpp` +
+`cpp/src/incremental.cpp` port `larkin/incremental.py::BuildCache` and
+`larkin/modules.py::source_hash`: a dependency-free SHA-256 (verified against
+`hashlib.sha256`), `format`/`compiler`/`units` manifest, per-unit
+`key`/`source_hash`/`deps` records, `objects/<key>.json` storing the compiled
+`functions` unit, W0611/W0612-style warnings, hit/miss reasons. `core.cpp`
+gains a strict `parse_json` reader. `main.cpp` splits the pipeline into
+`compile_functions` (cacheable unit) and `emit_functions`, so `build` reuses
+cached units; `--verbose` prints `cache hit` / `cache miss (reason)`. C++ uses
+`<incremental.cache_dir>/cpp`, never colliding with the Python manifest.
+`ci/cpp-incremental.py` proves miss → hit → source-change miss → corrupt
+manifest W0612 → disabled cache → ELF == VM, in an isolated temp project.
+
+**Bare-metal + .config.lk.** `spec/config-schema.yml` gains key `bare` and
+section `bare: [target, qemu, serial, framebuffer]`; `.config.lk` declares
+`target = "bare-amd64"`, a QEMU command with `{elf}`, `serial = "com1"`, and a
+`boot` task. `cpp/src/project.cpp` reads `incremental`/`compiler`/`bare`
+sections (fixed a parser bug where `{elf}` in a value was mistaken for a
+section opener); `larkin/project.py` gains `BareOptions` + `_bare()` so the
+Python line no longer warns W0601. `build --bare` uses the declared target,
+captures QEMU serial to a log (JSON report stays clean), reports an honest
+skip when QEMU is absent, and treats `timeout` 124 after `hlt` as a boot.
+`tools/gen-config-spec.py` regenerates keys + `project.yml`; `config-parity`
+is now 18 schema keys / 9 sections / 15 config keys.
+
+**Language ↔ AOT.** `codegen.cpp` emits `ADDR_LOCAL` / `ADDR_GLOBAL` /
+`ADDR_FIELD` / `LOAD_PTR` / `STORE_PTR` for `&x`, `&field`, `*p`, `*p = v`
+byte-identically to `larkin/codegen.py`; `elf.cpp` implements the five cases
+on both kernel backends with `lea [rbp+disp]` stack-slot and heap-slot
+addresses (AOT equivalent of the VM's `PtrVal`). `cpp/tests/kernel/ptr.lk`
+is the differential corpus (8 kernel files total); `ci/cpp-kernel.py` and
+`ci/aot-parity.py` recompute automatically: **51/83** opcodes in AOT,
+L0 32/32, gap 32 (L1 11, L2 21), 0 mismatches.
+
+**Wiring:** `ci/run-tests.sh` and both C++ Actions runners gained
+`ci/cpp-incremental.py`; bilingual `version/v0.3.1.md` §17 (See also → §18),
+README, `cpp/README.md`, generated `aot-coverage.md`. Boundary unchanged for
+multi-module imports / LKO / nestle / fmt / LSP / lmm, and bare pointers are
+managed slots, not arbitrary MMIO addresses.

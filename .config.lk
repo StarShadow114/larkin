@@ -25,6 +25,12 @@ config {
         lock_timeout_ms = 5000
     }
 
+    bare {
+        target = "bare-amd64"
+        qemu = "qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio"
+        serial = "com1"
+    }
+
     format {
         indent = 4
         max_width = 100
@@ -47,5 +53,9 @@ config {
         }
         check = "./bin/larkin check examples/hello/src/main.lk"
         fmt = "./bin/larkin fmt --check examples"
+        boot {
+            command = "cpp/build/larkin-cpp build --bare -o build/hello-bare.elf"
+            description = "build and boot the bare-metal hello kernel in QEMU"
+        }
     }
 }

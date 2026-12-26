@@ -22,6 +22,13 @@ struct ProjectConfig {
   std::string version;
   std::string entry;         // config entry, or the discovered src/main.lk
   std::string output;        // config output, or build/<name>
+  // Phase 9: incremental cache + bare-metal target surface of .config.lk.
+  bool incremental_enabled = true;
+  std::string cache_dir = ".larkin-cache";
+  std::string compiler_target = "native";
+  std::string bare_target = "bare-amd64";
+  std::string bare_qemu;     // QEMU command with an {elf} placeholder
+  std::string bare_serial = "com1";
   std::map<std::string, TaskDef> tasks;
   bool found = false;
   std::string error;

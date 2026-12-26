@@ -67,6 +67,7 @@ if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   "$PYTHON" ci/cpp-cbridge.py
   "$PYTHON" ci/cpp-kernel.py
   "$PYTHON" ci/cpp-cli.py
+  "$PYTHON" ci/cpp-incremental.py
   "$PYTHON" ci/aot-parity.py
 else
   echo "no C++ compiler available; C++ oracle checks skipped"

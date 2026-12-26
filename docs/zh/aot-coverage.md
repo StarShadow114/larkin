@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 46 |
-| Remaining gap | 37 |
+| Implemented in the AOT translator | 51 |
+| Remaining gap | 32 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -87,7 +87,7 @@
 
 ### L2 — 运行时服务（trait、闭包、异常、async）
 
-0/26 已实现
+5/26 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
@@ -108,11 +108,11 @@
 | 71 | `LSHL` | — | 2→1 | int | no |
 | 72 | `LSHR` | — | 2→1 | int | no |
 | 73 | `LBITNOT` | — | 1→1 | int | no |
-| 74 | `ADDR_LOCAL` | local | 0→1 | any | no |
-| 75 | `ADDR_GLOBAL` | call | 0→1 | any | no |
-| 76 | `LOAD_PTR` | — | 1→1 | any | no |
-| 77 | `STORE_PTR` | — | 2→0 | any | no |
-| 78 | `ADDR_FIELD` | u | 1→1 | any | no |
+| 74 | `ADDR_LOCAL` | local | 0→1 | any | yes |
+| 75 | `ADDR_GLOBAL` | call | 0→1 | any | yes |
+| 76 | `LOAD_PTR` | — | 1→1 | any | yes |
+| 77 | `STORE_PTR` | — | 2→0 | any | yes |
+| 78 | `ADDR_FIELD` | u | 1→1 | any | yes |
 | 79 | `TYPE_IS` | type | 1→1 | any | no |
 | 80 | `SAFE_CAST` | type | 1→1 | any | no |
 | 81 | `MAKE_CLOSURE` | call,u | n→1 | any | no |
@@ -123,7 +123,7 @@
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
 - **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `ITER_NEW`, `ITER_NEXT`, `MAKE_RANGE`, `LAZY_GET`, `NEW_CLASS`, `CALL_METHOD`
-- **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `LADD`, `LSUB`, `LMUL`, `LDIV`, `LMOD`, `LPOW`, `LNEG`, `LBITAND`, `LBITOR`, `LBITXOR`, `LSHL`, `LSHR`, `LBITNOT`, `ADDR_LOCAL`, `ADDR_GLOBAL`, `LOAD_PTR`, `STORE_PTR`, `ADDR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`, `ASSERT`
+- **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `LADD`, `LSUB`, `LMUL`, `LDIV`, `LMOD`, `LPOW`, `LNEG`, `LBITAND`, `LBITOR`, `LBITXOR`, `LSHL`, `LSHR`, `LBITNOT`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`, `ASSERT`
 
 ## 4. 同步工作流
 

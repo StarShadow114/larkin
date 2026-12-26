@@ -54,6 +54,7 @@ struct Json {
   void add(const std::string& key, Json value);
   void push(Json value);
   std::string dump(int indent = 2) const;  // matches json.dumps(indent=2)
+  const Json* get(const std::string& key) const;
  private:
   void write(std::string& out, int level, int indent) const;
 };
@@ -146,6 +147,10 @@ Json span_to_json(const Span& s);
 // Little helpers used by both lexer and parser.
 std::string read_file(const std::string& path, bool& ok);
 std::string py_repr(const Json& value);
+
+// json.hpp reader — the incremental cache needs to load manifests and
+// serialised unit objects back. Strict JSON, same value model as the writer.
+Json parse_json(const std::string& text, bool& ok);
 
 }  // namespace larkin
 #endif  // LARKIN_CORE_HPP

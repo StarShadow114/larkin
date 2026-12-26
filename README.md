@@ -183,6 +183,15 @@ and wait on front-end support for their syntax. No `spec/opcodes.yml` edit
 was needed for any of this — the coverage report and C++ enum simply followed
 the new `case` labels. AOT: 43/83 opcodes, gap 40 (L1 14, L2 26).
 
+Phase 9 ports `larkin/incremental.py::BuildCache` 1:1 to
+`cpp/src/incremental.cpp` (SHA-256 source hashing, manifest, per-unit cached
+objects, hit/miss under `--verbose`, isolated `<cache_dir>/cpp` domain), adds
+the `bare` section to `spec/config-schema.yml` / `.config.lk` / both project
+readers, and teaches `build --bare` to boot the declared QEMU command. Five
+managed-pointer opcodes (`&x`, `*p`, `*p = v`) now work identically in the VM
+and both AOT kernel backends; `spec/opcodes.yml` remains untouched and the
+generated coverage report moved to 51/83 automatically.
+
 The C++ line also mirrors the Python CLI's project surface: `cpp/src/project.cpp`
 ports `.config.lk` discovery and task/entry resolution, and `larkin-cpp` now
 has `run` (file, directory or project discovery), `compile`, `build` and
@@ -195,7 +204,7 @@ A Phase 8 follow-up closes the four "machine code ready, no corpus" cases:
 the C++ front end now parses `Cell { v: 17 }`, annotates field/tuple access
 and emits `MAKE_STRUCT` / `TUPLE_GET` / `FIELD_GET` / `FIELD_SET` byte-identically
 to the Python codegen; `field.lk` and `ops.lk` prove it (plus `POW`, identity
-`CAST` and `UNWRAP`). AOT: 46/83, gap 37, seven kernel corpus files, 0
+`CAST` and `UNWRAP`). AOT: 51/83, gap 32, eight kernel corpus files, 0
 mismatches. `spec/opcodes.yml` remains untouched throughout.
 
 Phase 7 makes the **language and the AOT share one declaration**.

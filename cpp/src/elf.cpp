@@ -135,6 +135,12 @@ class Backend {
   virtual bool pow_int() { return false; }
   virtual bool cast_noop(int /*kind*/) { return false; }
   virtual bool unwrap_value() { return false; }
+  // ---- Phase 9: managed-pointer opcodes (VM PtrVal semantics) ----------
+  virtual bool addr_local(int /*slot*/) { return false; }
+  virtual bool addr_global(int /*slot*/) { return false; }
+  virtual bool load_ptr() { return false; }
+  virtual bool store_ptr() { return false; }
+  virtual bool addr_field(int /*idx*/) { return false; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -542,6 +548,32 @@ class KernelAmd64Backend : public Amd64Backend {
     return true;
   }
 
+  bool addr_local(int slot) override {
+    e_.bytes({0x48, 0x8D, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+    e_.u8(0x50);
+    return true;
+  }
+  bool addr_global(int slot) override {
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_ + (slot + 1) * 8);
+    e_.u8(0x50);
+    return true;
+  }
+  bool load_ptr() override {
+    e_.u8(0x58);
+    e_.bytes({0x48, 0x8B, 0x00, 0x50});
+    return true;
+  }
+  bool store_ptr() override {
+    e_.bytes({0x5A, 0x58, 0x48, 0x89, 0x10});
+    return true;
+  }
+  bool addr_field(int idx) override {
+    e_.u8(0x58);
+    e_.bytes({0x48, 0x81, 0xC0}); e_.u32(static_cast<uint32_t>(idx * 8));
+    e_.u8(0x50);
+    return true;
+  }
+
   const std::string& bad() const { return bad_; }
 
  public:
@@ -718,6 +750,32 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
   }
   bool unwrap_value() override {
     e_.bytes({0x58, 0x85, 0xC0, 0x75, 0x02, 0x0F, 0x0B, 0x50});
+    return true;
+  }
+
+  bool addr_local(int slot) override {
+    e_.bytes({0x8D, 0x85}); e_.u32(static_cast<uint32_t>(disp(slot)));
+    e_.u8(0x50);
+    return true;
+  }
+  bool addr_global(int slot) override {
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_ + (slot + 1) * 4));
+    e_.u8(0x50);
+    return true;
+  }
+  bool load_ptr() override {
+    e_.u8(0x58);
+    e_.bytes({0x8B, 0x00, 0x50});
+    return true;
+  }
+  bool store_ptr() override {
+    e_.bytes({0x5A, 0x58, 0x89, 0x10});
+    return true;
+  }
+  bool addr_field(int idx) override {
+    e_.u8(0x58);
+    e_.bytes({0x81, 0xC0}); e_.u32(static_cast<uint32_t>(idx * 4));
+    e_.u8(0x50);
     return true;
   }
 
@@ -1117,6 +1175,42 @@ struct Translator {
         }
         case 47: {  // UNWRAP (nil -> trap rather than a bilingual R0001)
           if (!allow_kernel || !be.unwrap_value()) { fail("opcode 47"); break; }
+          break;
+        }
+        // ---- Phase 9: managed pointers (L2, kernel mode only) ----------
+        case 74: {  // ADDR_LOCAL
+          if (!allow_kernel || !be.addr_local(static_cast<int>(num1))) {
+            fail("opcode 74"); break;
+          }
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 75: {  // ADDR_GLOBAL
+          if (!allow_kernel) { fail("opcode 75"); break; }
+          auto it = globals_.find(arg1);
+          if (it == globals_.end())
+            it = globals_.emplace(arg1, static_cast<int>(globals_.size())).first;
+          if (!be.addr_global(it->second)) { fail("opcode 75"); break; }
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 76: {  // LOAD_PTR
+          if (!allow_kernel || !be.load_ptr()) { fail("opcode 76"); break; }
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 77: {  // STORE_PTR
+          if (!allow_kernel || !be.store_ptr()) { fail("opcode 77"); break; }
+          pop_slot(); pop_slot();
+          break;
+        }
+        case 78: {  // ADDR_FIELD
+          if (!allow_kernel || !be.addr_field(static_cast<int>(num1))) {
+            fail("opcode 78"); break;
+          }
+          pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
           break;
         }
         default: fail("opcode " + std::to_string(op)); break;

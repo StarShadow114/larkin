@@ -24,7 +24,7 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 ./cpp/build/larkin-cpp --version
 ./cpp/build/larkin-cpp run [FILE|DIR]      # compile + execute (project-aware)
 ./cpp/build/larkin-cpp compile [FILE|DIR] -o app.elf --target amd64
-./cpp/build/larkin-cpp build [-o OUT]      # uses .config.lk entry / output
+./cpp/build/larkin-cpp build [-o OUT] [--verbose] [--bare]  # .config.lk + cache + QEMU
 ./cpp/build/larkin-cpp task --list         # or: task hello
 ./cpp/build/larkin-cpp dump-tokens examples/hello/src/main.lk
 ./cpp/build/larkin-cpp dump-tokens --json FILE
@@ -59,6 +59,7 @@ cpp/
 │   ├── codegen.hpp         Phase 2 bytecode backend
 │   ├── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
 │   ├── project.hpp         1:1 port of project discovery / .config.lk tasks
+│   ├── incremental.hpp     1:1 port of BuildCache / SHA-256 source hashing
 │   └── opcodes_gen.hpp     GENERATED from spec/opcodes.yml (Phase 7)
 └── src/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
@@ -69,6 +70,7 @@ cpp/
     ├── codegen.cpp         Function-JSON bytecode emitter (uses generated ISA enum)
     ├── elf.cpp             ELF32/64 headers + 6-target + ET_REL emitters
     ├── project.cpp         .config.lk reader + project discovery
+    ├── incremental.cpp     BuildCache port: manifest, objects, hit/miss
     └── main.cpp            CLI entry point (run/compile/build/task + dump/emit)
 ```
 
@@ -162,9 +164,23 @@ both. `parser.cpp` parses struct literals; `checker.cpp` records struct field
 order and annotates `FieldAccess`; `codegen.cpp` emits `MAKE_STRUCT` (qualified
 type name), `TUPLE_GET` / `FIELD_GET` / `FIELD_SET` exactly like the Python
 codegen. `cpp/tests/kernel/field.lk` and `ops.lk` add differential coverage
-for these plus `POW`, identity `CAST` and `UNWRAP` (46/83 opcodes, gap 37).
+for these plus `POW`, identity `CAST` and `UNWRAP` (46/83 at that point).
 Type names in expression position are an honest `unsupported` skip, so the
 oracle stays at 0 mismatches.
+
+## Phase 9 — cache, bare config, managed pointers
+
+`cpp/src/incremental.cpp` ports `larkin/incremental.py::BuildCache` and
+`modules.py::source_hash` (SHA-256, manifest, `<cache_dir>/cpp` isolated
+domain, `objects/<key>.json`, hit/miss under `--verbose`). `spec/config-schema.yml`
+and `.config.lk` gain a `bare` section (`target`, `qemu`, `serial`,
+`framebuffer`) and a `boot` task; `project.cpp` and `larkin/project.py` both
+read it. `build --bare` emits the declared bare-metal ELF and boots it with
+the declared QEMU command (serial captured to a log), honest skip otherwise.
+`codegen.cpp` + `elf.cpp` add the five managed-pointer opcodes on both
+kernel backends, matching the VM's `PtrVal` semantics. `cpp/tests/kernel/ptr.lk`
+proves it; generated AOT coverage is now 51/83 (gap 32), 0 mismatches.
+`spec/opcodes.yml` untouched, as required by the sync mechanism.
 
 ## CLI parity
 

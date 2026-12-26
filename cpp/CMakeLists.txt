@@ -28,6 +28,7 @@ add_library(larkin_core STATIC
   src/checker.cpp
   src/codegen.cpp
   src/elf.cpp
+  src/incremental.cpp
   src/project.cpp
 )
 target_include_directories(larkin_core PUBLIC include)
