@@ -11,6 +11,6 @@ CXX=${CXX:-g++}
   -DLARKIN_CPP_VERSION='"0.3.1-Snapshot1-Phase8"' \
   "$ROOT/src/core.cpp" "$ROOT/src/lexer.cpp" "$ROOT/src/parser.cpp" \
   "$ROOT/src/astdump.cpp" "$ROOT/src/checker.cpp" "$ROOT/src/codegen.cpp" \
-  "$ROOT/src/elf.cpp" "$ROOT/src/main.cpp" \
+  "$ROOT/src/elf.cpp" "$ROOT/src/project.cpp" "$ROOT/src/main.cpp" \
   -o "$OUT/larkin-cpp"
 echo "built $OUT/larkin-cpp"

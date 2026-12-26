@@ -183,6 +183,14 @@ and wait on front-end support for their syntax. No `spec/opcodes.yml` edit
 was needed for any of this — the coverage report and C++ enum simply followed
 the new `case` labels. AOT: 43/83 opcodes, gap 40 (L1 14, L2 26).
 
+The C++ line also mirrors the Python CLI's project surface: `cpp/src/project.cpp`
+ports `.config.lk` discovery and task/entry resolution, and `larkin-cpp` now
+has `run` (file, directory or project discovery), `compile`, `build` and
+`task` on a shared `compile_source` pipeline; `ci/cpp-cli.py` checks each
+against the frozen VM on both Actions runners. Full `larkin/build.py`
+(incremental cache, multi-module link, packaging) and LSP/lmm remain
+Python-side responsibilities — one language, two compilers, one oracle.
+
 A Phase 8 follow-up closes the four "machine code ready, no corpus" cases:
 the C++ front end now parses `Cell { v: 17 }`, annotates field/tuple access
 and emits `MAKE_STRUCT` / `TUPLE_GET` / `FIELD_GET` / `FIELD_SET` byte-identically

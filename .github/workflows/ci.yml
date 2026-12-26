@@ -220,6 +220,16 @@ jobs:
             tail -30 /tmp/parity.log | sed 's/^/::error::parity: /'
           fi
           exit "$rc"
+      - name: C++ CLI parity — run / compile / build / task against the VM
+        run: |
+          set +e
+          python ci/cpp-cli.py > /tmp/cpp-cli.log 2>&1
+          rc=$?
+          cat /tmp/cpp-cli.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/cpp-cli.log | sed 's/^/::error::cpp-cli: /'
+          fi
+          exit "$rc"
       - name: C ABI bridge — link emit-obj with real C code and run it
         run: |
           set +e

@@ -1707,3 +1707,39 @@ covers all three differentially. New `Backend` hooks `pow_int`,
 bytecode unit matches, 211 token streams, 0 mismatches. Docs: bilingual
 `version/v0.3.1.md` §15, README, `cpp/README.md`, generated coverage
 reports. Ecosystem preservation holds.
+
+### Phase 35 — C++ CLI parity: run / compile / build / task
+
+User reminder: the C++ line still lacked the Python toolchain's project-level
+commands; the 1:1 translation was incomplete at the CLI layer.
+
+**Project port.** `cpp/include/larkin/project.hpp` + `cpp/src/project.cpp`
+port the discovery and task/entry surface of `larkin/project.py` and
+`larkin/config_dsl.py`: parent-chain search for `.config.lk` → `project.yml`
+→ `src/main.lk`; a declarative reader for `config { ... }`, `section { ... }`,
+`task { name { command = ... } }` and `name = "cmd"`; resolution of `name`,
+`version`, `entry`, `output`. `build.sh` and `CMakeLists.txt` compile it in.
+
+**Shared CLI pipeline.** `main.cpp` extracts `compile_source(path, target)`
+(frontend → checker → codegen → `emit_kernel` for amd64/bare-amd64 or
+`emit_elf` for the other four targets) and `print_build_json`. New commands:
+`compile [FILE|DIR] [-o OUT] [--target T]` (emit ELF, never execute),
+`build [DIR] [-o OUT]` (read `.config.lk`, compile entry to output),
+`task [NAME|--list]` (list or run the command in the project root). `run`
+now accepts a file, a directory, or no argument (project discovery).
+Usage text and header comment updated.
+
+**Gate.** `ci/cpp-cli.py` checks compile metadata/ELF execution, build's
+`.config.lk` discovery, all three `run` spellings, `task --list` / `task
+hello` / unknown-task failure, and `compile --target arm64`'s ELF header —
+all byte-for-byte against `./bin/larkin run` where applicable. Wired into
+`ci/run-tests.sh` and both C++ Actions runners; non-amd64 hosts honestly skip
+the x86-64 execution steps.
+
+**Config.** `.config.lk` version corrected Phase7→Phase8 and `project.yml`
+regenerated via `tools/gen-config-spec.py`; `ci/config-parity.py` still green.
+
+**Docs:** bilingual `version/v0.3.1.md` §16 (CLI parity + honest boundary:
+this is not a full `larkin/build.py` port — incremental cache, multi-module
+link, packaging, formatter, LSP and lmm remain Python-side), README,
+`cpp/README.md`, 66 symmetric documents. Ecosystem preservation holds.

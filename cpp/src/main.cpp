@@ -1,9 +1,13 @@
-// larkin-cpp — 0.3.1-Snapshot1-Phase5 command line entry point.
-// Subcommands: --version, dump-tokens, dump-ast, check, dump-unit,
-// emit-elf, emit-elf-targets, emit-obj, emit-kernel.
+// larkin-cpp — 0.3.1-Snapshot1-Phase8 command line entry point.
+// Subcommands: --version, run, compile, build, task, dump-tokens, dump-ast,
+// check, dump-unit, emit-elf, emit-elf-targets, emit-obj, emit-kernel.
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "larkin/checker.hpp"
 #include "larkin/codegen.hpp"
@@ -11,6 +15,7 @@
 #include "larkin/elf.hpp"
 #include "larkin/lexer.hpp"
 #include "larkin/parser.hpp"
+#include "larkin/project.hpp"
 
 #ifndef LARKIN_CPP_VERSION
 #define LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase8"
@@ -43,7 +48,7 @@ struct Frontend {
   std::string module_path;
 };
 
-Frontend load(const std::string& path) {
+Frontend load(const std::string& path, bool quiet_errors = false) {
   Frontend f;
   f.path = path;
   f.module_path = stem(path);
@@ -58,20 +63,20 @@ Frontend load(const std::string& path) {
   if (bag.has_errors()) {
     Json j = Json::object();
     j.add("error", Json::string("lexical diagnostics"));
-    std::printf("%s\n", j.dump(2).c_str());
+    std::fprintf(quiet_errors ? stderr : stdout, "%s\n", j.dump(2).c_str());
     return f;
   }
   f.parse = larkin::parse_source(f.tokens, path, f.module_path);
   if (!f.parse.unsupported.empty()) {
     Json j = Json::object();
     j.add("unsupported", Json::string(f.parse.unsupported));
-    std::printf("%s\n", j.dump(2).c_str());
+    std::fprintf(quiet_errors ? stderr : stdout, "%s\n", j.dump(2).c_str());
     return f;
   }
   if (!f.parse.diagnostics.empty()) {
     Json j = Json::object();
     j.add("error", Json::string("parse diagnostics"));
-    std::printf("%s\n", j.dump(2).c_str());
+    std::fprintf(quiet_errors ? stderr : stdout, "%s\n", j.dump(2).c_str());
     return f;
   }
   f.ok = true;
@@ -223,6 +228,217 @@ int cmd_emit_obj(const std::string& path, const std::string& out_path) {
   return 0;
 }
 
+// `run` compiles the module through the same frontend as emit-kernel and
+// executes the resulting native ELF. Standard output is exactly the program's
+// own output, so it can be compared byte-for-byte with the Python VM's `run`.
+// LARKIN_RUN_PREFIX lets a foreign-architecture host (e.g. an AArch64 runner)
+// execute the amd64 image through qemu-x86_64.
+std::string shell_quote(const std::string& s) {
+  std::string out = "'";
+  for (char c : s) {
+    if (c == '\'') out += "'\\''";
+    else out += c;
+  }
+  return out + "'";
+}
+
+// ---- Shared compile pipeline for run / compile / build -------------------
+struct BuildOutcome {
+  bool ok = false;
+  larkin::ElfResult elf;
+  std::string error;
+  size_t functions = 0;
+};
+
+BuildOutcome compile_source(const std::string& path, const std::string& target) {
+  BuildOutcome r;
+  Frontend f = load(path, true);
+  if (!f.ok) {
+    r.error = f.parse.unsupported.empty() ? "frontend error" : f.parse.unsupported;
+    return r;
+  }
+  larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
+  if (!c.unsupported.empty()) { r.error = c.unsupported; return r; }
+  larkin::UnitResult u = larkin::compile_unit(f.parse.module, f.module_path, c);
+  if (!u.unsupported.empty()) { r.error = u.unsupported; return r; }
+  bool kernel_target = target == "amd64" || target == "bare-amd64";
+  larkin::ElfResult e = kernel_target
+      ? larkin::emit_kernel(u.functions, "main", target)
+      : larkin::emit_elf(u.functions, "main", target);
+  if (!e.unsupported.empty()) { r.error = e.unsupported; return r; }
+  r.ok = true;
+  r.elf = std::move(e);
+  r.functions = u.functions.size();
+  return r;
+}
+
+void print_build_json(const std::string& out_file, const std::string& target,
+                      const BuildOutcome& r) {
+  Json j = Json::object();
+  j.add("output", Json::string(out_file));
+  j.add("target", Json::string(target));
+  j.add("functions", Json::integer(static_cast<int64_t>(r.functions)));
+  j.add("bytes", Json::integer(static_cast<int64_t>(r.elf.bytes.size())));
+  std::printf("%s\n", j.dump(2).c_str());
+}
+
+// compile FILE|DIR [-o OUT] [--target T]: emit a real ELF, never execute it.
+int cmd_compile(const std::string& path, const std::string& out_path,
+                const std::string& target) {
+  std::string src = path;
+  if (larkin::is_dir_path(path)) {
+    larkin::ProjectConfig p = larkin::load_project(path);
+    if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
+    src = (p.root == "." ? p.entry : p.root + "/" + p.entry);
+  }
+  BuildOutcome r = compile_source(src, target);
+  if (!r.ok) {
+    std::fprintf(stderr, "unsupported: %s\n", r.error.c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty()
+      ? (src.substr(0, src.find_last_of('.')) + ".elf")
+      : out_path;
+  if (!larkin::write_file_bytes(out_file, r.elf.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  chmod(out_file.c_str(), 0755);
+  print_build_json(out_file, target, r);
+  return 0;
+}
+
+// build [DIR] [-o OUT] [--target T]: project-level compile using .config.lk.
+int cmd_build(const std::string& root, const std::string& out_path,
+              const std::string& target) {
+  larkin::ProjectConfig p = larkin::load_project(root);
+  if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
+  std::string src = (p.root == "." ? p.entry : p.root + "/" + p.entry);
+  BuildOutcome r = compile_source(src, target);
+  if (!r.ok) {
+    std::fprintf(stderr, "unsupported: %s\n", r.error.c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty()
+      ? (p.root == "." ? p.output : p.root + "/" + p.output)
+      : out_path;
+  // The configured output may name a directory component that does not exist.
+  size_t slash = out_file.find_last_of('/');
+  if (slash != std::string::npos) {
+    std::string dir = out_file.substr(0, slash);
+    mkdir(dir.c_str(), 0755);
+  }
+  if (!larkin::write_file_bytes(out_file, r.elf.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  chmod(out_file.c_str(), 0755);
+  Json j = Json::object();
+  j.add("project", Json::string(p.name));
+  j.add("config", Json::string(p.config_path));
+  j.add("entry", Json::string(p.entry));
+  j.add("output", Json::string(out_file));
+  j.add("target", Json::string(target));
+  j.add("functions", Json::integer(static_cast<int64_t>(r.functions)));
+  j.add("bytes", Json::integer(static_cast<int64_t>(r.elf.bytes.size())));
+  std::printf("%s\n", j.dump(2).c_str());
+  return 0;
+}
+
+// task [NAME|--list] [ARGS...]: mirror larkin/cli.py _cmd_task.
+int cmd_task(const std::vector<std::string>& args) {
+  larkin::ProjectConfig p = larkin::load_project("");
+  if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
+  bool list = args.empty();
+  std::string name;
+  std::vector<std::string> extra;
+  for (const std::string& a : args) {
+    if (a == "--list" || a == "-l") list = true;
+    else if (name.empty()) name = a;
+    else extra.push_back(a);
+  }
+  if (list || name.empty()) {
+    if (p.tasks.empty()) { std::printf("no tasks declared in the project config\n");
+                           return 0; }
+    std::printf("Available tasks:\n");
+    for (const auto& kv : p.tasks)
+      std::printf("  %s%s%s\n", kv.first.c_str(),
+                  kv.second.description.empty() ? "" : "  # ",
+                  kv.second.description.c_str());
+    return 0;
+  }
+  auto it = p.tasks.find(name);
+  if (it == p.tasks.end()) {
+    std::string avail;
+    for (const auto& kv : p.tasks) {
+      if (!avail.empty()) avail += ", ";
+      avail += kv.first;
+    }
+    if (avail.empty()) avail = "none";
+    std::fprintf(stderr, "error: unknown task '%s' (available: %s)\n",
+                 name.c_str(), avail.c_str());
+    return 1;
+  }
+  std::string command = it->second.command;
+  for (const std::string& e : extra) command += " " + shell_quote(e);
+  char* cwd_buf = getcwd(nullptr, 0);
+  std::string cwd = cwd_buf ? cwd_buf : ".";
+  if (cwd_buf) free(cwd_buf);
+  if (chdir(p.root.c_str()) != 0) {
+    std::fprintf(stderr, "error: cannot enter %s\n", p.root.c_str());
+    return 1;
+  }
+  std::fflush(stdout);
+  int status = std::system(command.c_str());
+  if (chdir(cwd.c_str()) != 0) {
+    std::fprintf(stderr, "warning: cannot restore cwd %s\n", cwd.c_str());
+  }
+  if (status < 0 || !WIFEXITED(status)) return 1;
+  return WEXITSTATUS(status);
+}
+
+int cmd_run(const std::string& path, const std::string& out_path,
+            const std::string& target) {
+  if (target != "amd64") {
+    std::fprintf(stderr,
+        "error: run target %s cannot execute natively; use emit-elf / emit-kernel with QEMU\n",
+        target.c_str());
+    return 2;
+  }
+  std::string src = path;
+  if (larkin::is_dir_path(path)) {
+    larkin::ProjectConfig p = larkin::load_project(path);
+    if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
+    src = (p.root == "." ? p.entry : p.root + "/" + p.entry);
+  }
+  BuildOutcome r = compile_source(src, target);
+  if (!r.ok) {
+    std::fprintf(stderr, "unsupported: %s\n", r.error.c_str());
+    return 2;
+  }
+  bool keep = !out_path.empty();
+  std::string out_file = keep
+      ? out_path
+      : "/tmp/larkin-cpp-run-" + std::to_string(static_cast<long>(getpid())) + ".elf";
+  if (!larkin::write_file_bytes(out_file, r.elf.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  if (chmod(out_file.c_str(), 0755) != 0) {
+    std::fprintf(stderr, "error: cannot chmod %s\n", out_file.c_str());
+    if (!keep) std::remove(out_file.c_str());
+    return 1;
+  }
+  std::string cmd = shell_quote(out_file);
+  const char* prefix = std::getenv("LARKIN_RUN_PREFIX");
+  if (prefix && *prefix) cmd = std::string(prefix) + " " + cmd;
+  std::fflush(stdout);
+  int status = std::system(cmd.c_str());
+  if (!keep) std::remove(out_file.c_str());
+  if (status < 0 || !WIFEXITED(status)) return 1;
+  return WEXITSTATUS(status);
+}
+
 int cmd_emit_kernel(const std::string& path, const std::string& out_path,
                     const std::string& target) {
   Frontend f = load(path);
@@ -267,6 +483,10 @@ void usage() {
   std::fprintf(stderr,
       "larkin-cpp %s — C++ compiler line (Phase 8)\n"
       "usage: larkin-cpp --version\n"
+      "       larkin-cpp run [FILE|DIR] [-o OUT]\n"
+      "       larkin-cpp compile [FILE|DIR] [-o OUT] [--target T]\n"
+      "       larkin-cpp build [DIR] [-o OUT] [--target T]\n"
+      "       larkin-cpp task [NAME|--list] [ARGS...]\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
       "       larkin-cpp dump-ast FILE\n"
       "       larkin-cpp check FILE\n"
@@ -323,6 +543,23 @@ int main(int argc, char** argv) {
     }
     if (path.empty()) { usage(); return 2; }
     return cmd_dump_tokens(path, as_json);
+  }
+  if (args[0] == "task") {
+    std::vector<std::string> rest(args.begin() + 1, args.end());
+    return cmd_task(rest);
+  }
+  if (args[0] == "run" || args[0] == "compile" || args[0] == "build") {
+    bool project = args[0] == "build";
+    std::string path = args.size() > 1 ? args[1] : ".";
+    std::string out, target = "amd64";
+    for (size_t i = 1; i + 1 < args.size(); ++i) {
+      if (args[i] == "-o") out = args[i + 1];
+      if (args[i] == "--target") target = args[i + 1];
+    }
+    if (args[0] == "run") return cmd_run(path, out, target);
+    if (args[0] == "compile") return cmd_compile(path, out, target);
+    (void)project;
+    return cmd_build(path, out, target);
   }
   if (args[0] == "emit-kernel") {
     if (args.size() < 2) { usage(); return 2; }

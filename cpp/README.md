@@ -22,6 +22,10 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 
 ```sh
 ./cpp/build/larkin-cpp --version
+./cpp/build/larkin-cpp run [FILE|DIR]      # compile + execute (project-aware)
+./cpp/build/larkin-cpp compile [FILE|DIR] -o app.elf --target amd64
+./cpp/build/larkin-cpp build [-o OUT]      # uses .config.lk entry / output
+./cpp/build/larkin-cpp task --list         # or: task hello
 ./cpp/build/larkin-cpp dump-tokens examples/hello/src/main.lk
 ./cpp/build/larkin-cpp dump-tokens --json FILE
 ./cpp/build/larkin-cpp dump-ast examples/hello/src/main.lk
@@ -54,6 +58,7 @@ cpp/
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
 │   ├── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
+│   ├── project.hpp         1:1 port of project discovery / .config.lk tasks
 │   └── opcodes_gen.hpp     GENERATED from spec/opcodes.yml (Phase 7)
 └── src/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
@@ -63,7 +68,8 @@ cpp/
     ├── checker.cpp         checker→codegen annotations (subset)
     ├── codegen.cpp         Function-JSON bytecode emitter (uses generated ISA enum)
     ├── elf.cpp             ELF32/64 headers + 6-target + ET_REL emitters
-    └── main.cpp            CLI entry point
+    ├── project.cpp         .config.lk reader + project discovery
+    └── main.cpp            CLI entry point (run/compile/build/task + dump/emit)
 ```
 
 ## Golden-oracle discipline
@@ -159,6 +165,16 @@ codegen. `cpp/tests/kernel/field.lk` and `ops.lk` add differential coverage
 for these plus `POW`, identity `CAST` and `UNWRAP` (46/83 opcodes, gap 37).
 Type names in expression position are an honest `unsupported` skip, so the
 oracle stays at 0 mismatches.
+
+## CLI parity
+
+`cpp/src/project.cpp` ports the discovery/task/entry surface of
+`larkin/project.py` + `config_dsl.py`; `main.cpp` shares `compile_source`
+across `run`, `compile`, `build` and `task`. `ci/cpp-cli.py` compares each
+command with the frozen Python VM on both C++ Actions runners (x86-64
+execution is an honest skip on the native arm64 runner). This is CLI parity,
+**not** a full `larkin/build.py` port: incremental caching, multi-module
+linking, LKO/nestle, formatter, LSP and lmm stay Python-side.
 
 ## CI
 
