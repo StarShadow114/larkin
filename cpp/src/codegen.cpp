@@ -402,6 +402,11 @@ class FunctionCompiler {
     }
     if (k == "FieldAccess") {
       const Annotation* a = ann(n);
+      if (a && !a->error_field.empty()) {
+        compile_expr(first(n, "obj"));
+        emit(ERROR_FIELD, {Json::string(a->error_field)}, n->span);
+        return;
+      }
       int idx = a ? a->field_index : -1;
       if (idx < 0) { unsupported("unresolved field access"); return; }
       compile_expr(first(n, "obj"));
@@ -685,47 +690,125 @@ class FunctionCompiler {
       for (int j : breaks) patch_to(j, static_cast<int>(code_.size()) - 1);
       return;
     }
+    if (k == "LambdaExpr") {
+      // 1:1 with larkin/codegen.py::_gen_LambdaExpr: lift the body into a
+      // synthetic function whose leading params are the ordered captures,
+      // then emit MAKE_CLOSURE with those values on the stack.
+      const Annotation* la = ann(n);
+      std::string name = la ? la->lambda_name : "";
+      if (name.empty()) { unsupported("codegen for LambdaExpr"); return; }
+      std::vector<std::string> caps;
+      std::string cur;
+      for (char c : la->lambda_captures) {
+        if (c == ',') { if (!cur.empty()) caps.push_back(cur); cur.clear(); }
+        else cur += c;
+      }
+      if (!cur.empty()) caps.push_back(cur);
+      std::vector<NodePtr> params;
+      for (const auto& c : caps)
+        params.push_back(make_node("Param", n->span,
+                                  {{"name", NodeValue::str(c)}}));
+      for (const NodePtr& p : children(n, "params")) params.push_back(p);
+      NodePtr synthetic = make_node("FnDecl", n->span,
+          {{"name", NodeValue::str(name)},
+           {"params", NodeValue::nodes(params)},
+           {"body", NodeValue::nd(first(n, "body"))},
+           {"ret", NodeValue::nd(first(n, "ret"))},
+           {"exported", NodeValue::boolean(false)},
+           {"bounds", NodeValue::values({})},
+           {"pre", NodeValue::values({})}, {"post", NodeValue::values({})}});
+      FunctionCompiler fc(synthetic, name, module_path_, check_, out_);
+      out_.functions.push_back(fc.compile());
+      for (const auto& c : caps)
+        emit(LOAD_LOCAL, {Json::integer(lookup(c))}, n->span);
+      emit(MAKE_CLOSURE, {Json::string(name),
+                          Json::integer(static_cast<int>(caps.size()))}, n->span);
+      return;
+    }
     if (k == "TryExpr") {
-      // finally-only form (the shape _lower_defers produces); handler-bearing
-      // TryExpr stays an honest skip until its dispatch is ported.
+      // 1:1 with larkin/codegen.py::_gen_TryExpr: normal body -> handler
+      // dispatch -> finally (or RAISE) -> result load, plus handler ranges.
       NodePtr fin = first(n, "finally_body");
       auto hs = children(n, "handlers");
-      if (!fin || !hs.empty()) { unsupported("codegen for TryExpr"); return; }
       int entry_depth = 0;
       int result_slot = new_temp();
       int body_start = static_cast<int>(code_.size());
       compile_block(first(n, "body"), false);
       emit(STORE_LOCAL, {Json::integer(result_slot)}, n->span);
       int body_end = static_cast<int>(code_.size());
-      int normal_jump = emit_jump(JUMP);
+      std::vector<int> normal_jumps{emit_jump(JUMP)};
+
       int dispatch_start = static_cast<int>(code_.size());
-      int error_slot = new_temp();
-      emit(STORE_LOCAL, {Json::integer(error_slot)}, n->span);
-      int raise_jump = emit_jump(JUMP);
+      std::vector<int> fail_jumps;
+      for (const NodePtr& h : hs) {
+        NodePtr pat = first(h, "pattern");
+        if (!pat) continue;
+        std::string kind = node_str(pat, "kind");
+        if (!kind.empty()) {
+          emit(DUP, {}, pat->span);
+          emit(ERROR_KIND, {}, pat->span);
+          push_const("str", Json::string(kind));
+          emit(EQ, {}, pat->span);
+          fail_jumps.push_back(emit_jump(JUMP_IF_FALSE));
+        }
+        NodePtr code = first(pat, "code");
+        if (code) {
+          emit(DUP, {}, pat->span);
+          emit(ERROR_CODE, {}, pat->span);
+          const std::string& ck = code->kind;
+          std::string tag = ck == "IntLit" ? "int" :
+                            ck == "StrLit" ? "str" : "nil";
+          push_const(tag, tag == "nil" ? Json::null() : literal_value(code));
+          emit(EQ, {}, pat->span);
+          fail_jumps.push_back(emit_jump(JUMP_IF_FALSE));
+        }
+        std::string name = node_str(pat, "name");
+        if (!name.empty()) emit(STORE_LOCAL, {Json::integer(declare(name))},
+                                pat->span);
+        else emit(POP, {}, pat->span);
+        compile_block(first(h, "body"), false);
+        emit(STORE_LOCAL, {Json::integer(result_slot)}, h->span);
+        normal_jumps.push_back(emit_jump(JUMP));
+        int target = static_cast<int>(code_.size());
+        for (int j : fail_jumps) patch_to(j, target);
+        fail_jumps.clear();
+      }
+      int error_slot = -1, raise_jump = -1;
+      if (fin) {
+        error_slot = new_temp();
+        emit(STORE_LOCAL, {Json::integer(error_slot)}, n->span);
+        raise_jump = emit_jump(JUMP);
+      } else {
+        emit(RAISE, {}, n->span);
+      }
       int dispatch_end = static_cast<int>(code_.size());
 
       int finally_normal = static_cast<int>(code_.size());
-      compile_block(fin, false);
-      emit(POP, {}, fin->span);
+      if (fin) {
+        compile_block(fin, false);
+        emit(POP, {}, fin->span);
+      }
       emit(LOAD_LOCAL, {Json::integer(result_slot)}, n->span);
-      // Python's emit_jump_placeholder inherits _current_span: the last
-      // compiled expression inside the finally body.
-      current_span_ = finally_body_first_span(fin);
+      if (fin) current_span_ = finally_body_first_span(fin);
       int end_jump = emit_jump(JUMP);
 
-      int finally_raise = static_cast<int>(code_.size());
-      compile_block(fin, false);
-      emit(POP, {}, fin->span);
-      emit(LOAD_LOCAL, {Json::integer(error_slot)}, n->span);
-      emit(RAISE, {}, n->span);
-      patch_to(raise_jump, finally_raise);
-      handlers_.push_back({body_start, body_end, dispatch_start, entry_depth});
-      handlers_.push_back({dispatch_start, dispatch_end, finally_raise,
-                           entry_depth});
+      int finally_raise = -1;
+      if (fin) {
+        finally_raise = static_cast<int>(code_.size());
+        compile_block(fin, false);
+        emit(POP, {}, fin->span);
+        emit(LOAD_LOCAL, {Json::integer(error_slot)}, n->span);
+        emit(RAISE, {}, n->span);
+        patch_to(raise_jump, finally_raise);
+        handlers_.push_back({body_start, body_end, dispatch_start, entry_depth});
+        handlers_.push_back({dispatch_start, dispatch_end, finally_raise,
+                             entry_depth});
+      } else {
+        handlers_.push_back({body_start, body_end, dispatch_start, entry_depth});
+      }
       int end = static_cast<int>(code_.size());
-      patch_to(normal_jump, finally_normal);
+      for (int j : normal_jumps) patch_to(j, finally_normal);
       patch_to(end_jump, end);
-      (void)entry_depth;
       return;
     }
     if (k == "MatchExpr") {
@@ -1061,8 +1144,15 @@ UnitResult compile_unit(const NodePtr& module, const std::string& module_path,
       else if (decl->kind == "ImplDecl") {
         owner = node_str(first(decl, "type"), "name");
         if (owner.empty()) owner = node_str(decl, "type_name");
-        size_t pos = owner.rfind("::");
-        if (pos != std::string::npos) owner = owner.substr(pos + 2);
+        auto quals = node_str_list(first(decl, "type"), "qualifier");
+        if (!quals.empty()) {
+          std::string full;
+          for (const auto& q : quals) {
+            if (!full.empty()) full += "::";
+            full += q;
+          }
+          owner = full + "::" + owner;
+        }
       } else owner = node_str(decl, "name");
       for (const NodePtr& m : node_list(decl, "methods")) {
         if (!node_field(m, "body")) continue;

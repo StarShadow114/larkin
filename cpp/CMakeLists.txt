@@ -23,6 +23,7 @@ set(LARKIN_CPP_VERSION "0.3.1-Snapshot1-Phase8")
 add_library(larkin_core STATIC
   src/core.cpp
   src/lexer.cpp
+  src/macros.cpp
   src/parser.cpp
   src/astdump.cpp
   src/checker.cpp

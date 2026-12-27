@@ -14,6 +14,7 @@
 #include "larkin/core.hpp"
 #include "larkin/elf.hpp"
 #include "larkin/lexer.hpp"
+#include "larkin/macros.hpp"
 #include "larkin/parser.hpp"
 #include "larkin/project.hpp"
 #include "larkin/incremental.hpp"
@@ -60,7 +61,9 @@ Frontend load(const std::string& path, bool quiet_errors = false) {
     return f;
   }
   DiagnosticBag bag;
-  f.tokens = larkin::tokenize(source, path, bag);
+  larkin::MacroTable macros;
+  std::string cleaned = larkin::preprocess(source, path, macros);
+  f.tokens = larkin::expand_tokens(larkin::tokenize(cleaned, path, bag), macros);
   if (bag.has_errors()) {
     Json j = Json::object();
     j.add("error", Json::string("lexical diagnostics"));

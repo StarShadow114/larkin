@@ -156,10 +156,19 @@ NodePtr first_child(const NodePtr& n, const std::string& key) {
 std::string type_expr_name(const NodePtr& n) {
   if (!n) return "Any";
   if (n->kind == "TypeName") {
-    // Type subcategories (Int::Signed, Foo::Bar) keep their base for
-    // field/method lookup but remain distinguishable for casts.
-    std::string base = node_str(n, "name");
-    return base;
+    // Type subcategories (Int::Signed, Foo::Bar) keep their full path so
+    // impl/method lookup and casts stay distinguishable from the base type.
+    std::string name = node_str(n, "name");
+    auto quals = node_str_list(n, "qualifier");
+    if (!quals.empty()) {
+      std::string full;
+      for (const auto& q : quals) {
+        if (!full.empty()) full += "::";
+        full += q;
+      }
+      return full + "::" + name;
+    }
+    return name;
   }
   if (n->kind == "TypeOptional" || n->kind == "TypePtr")
     return type_expr_name(first_child(n, "inner"));
@@ -200,7 +209,8 @@ class Checker {
           if (decl->kind == "ClassDecl") owner = node_str(decl, "name");
           else if (decl->kind == "ImplDecl") {
             NodePtr t = first_node(decl, "type");
-            owner = node_str(t, "name");
+            auto quals = node_str_list(t, "qualifier");
+            owner = quals.empty() ? node_str(t, "name") : quals.front();
             if (owner.empty()) owner = node_str(decl, "type_name");
           }
           check_function(m, owner);
@@ -233,6 +243,7 @@ class Checker {
   std::map<std::string, std::string> class_base_;
   std::string current_class_;
   std::map<std::string, std::string> team_methods_;
+  int lambda_counter_ = 0;
   std::map<std::string, std::set<std::string>> impl_methods_;
   std::map<std::string, std::string> method_ret_;   // Type::method -> ret
   std::map<std::string, std::map<std::string, std::string>> struct_field_types_;
@@ -425,6 +436,15 @@ class Checker {
           if (NodePtr b = first_node(decl, "base"))
             class_base_[cname] = node_str(b, "name");
           std::vector<std::string> fields;
+          // Python's class layout includes inherited fields first, so
+          // FIELD_GET/FIELD_SET indices are stable across the hierarchy.
+          if (NodePtr b = first_node(decl, "base")) {
+            auto bit = struct_fields_.find(node_str(b, "name"));
+            if (bit != struct_fields_.end()) fields = bit->second;
+            auto bt = struct_field_types_.find(node_str(b, "name"));
+            if (bt != struct_field_types_.end())
+              struct_field_types_[cname] = bt->second;
+          }
           for (const NodePtr& f : node_list(decl, "fields")) {
             std::string fn = node_str(f, "name");
             fields.push_back(fn);
@@ -440,11 +460,20 @@ class Checker {
           if (decl->kind == "ImplDecl") {
             NodePtr t = first_node(decl, "type");
             target = node_str(t, "name");
+            auto quals = node_str_list(t, "qualifier");
+            if (!quals.empty()) {
+              std::string full;
+              for (const auto& q : quals) {
+                if (!full.empty()) full += "::";
+                full += q;
+              }
+              full += "::" + target;
+              target = full;  // e.g. impl Foo::Bar -> "Foo::Bar"
+            }
           }
           for (const NodePtr& m : node_list(decl, "methods")) {
-            fn_types_[node_str(m, "name")] =
-                type_expr_name(first_node(m, "ret"));
             std::string mn = node_str(m, "name");
+            fn_types_[mn] = type_expr_name(first_node(m, "ret"));
             if (!target.empty()) {
               impl_methods_[target].insert(mn);
               method_ret_[target + "::" + mn] =
@@ -482,6 +511,84 @@ class Checker {
     return {};
   }
 
+  // 1:1 (subset) with larkin/checker.py::_lambda_free_names.
+  std::vector<std::string> lambda_captures(const NodePtr& body,
+                                           const NodePtr& lam) {
+    std::vector<std::string> params;
+    for (const NodePtr& p : node_list(lam, "params"))
+      params.push_back(node_str(p, "name"));
+    std::set<std::string> excluded(params.begin(), params.end());
+    // Names bound inside the lambda body are not captures.
+    std::vector<std::string> bound;
+    collect_bound_names(body, bound);
+    excluded.insert(bound.begin(), bound.end());
+    std::vector<std::string> out;
+    std::set<std::string> seen;
+    std::vector<NodePtr> stack{body};
+    while (!stack.empty()) {
+      NodePtr n = stack.back();
+      stack.pop_back();
+      if (!n) continue;
+      if (n->kind == "Var") {
+        std::string name = node_str(n, "name");
+        if (excluded.count(name) || seen.count(name)) continue;
+        if (is_builtin_name(name) || fn_types_.count(name) ||
+            extern_fns_.count(name) || globals_.count(name) ||
+            name == "self" || name == "E" || name == "W" || name == "R")
+          continue;
+        seen.insert(name);
+        out.push_back(name);
+        continue;
+      }
+      for (const auto& f : n->fields) {
+        if (f.second.kind == NodeValue::Kind::Node) stack.push_back(f.second.node);
+        else if (f.second.kind == NodeValue::Kind::List)
+          for (const auto& it : f.second.list)
+            if (it.kind == NodeValue::Kind::Node) stack.push_back(it.node);
+      }
+    }
+    return out;
+  }
+
+  static void collect_bound_names(const NodePtr& n,
+                                  std::vector<std::string>& out) {
+    if (!n) return;
+    if (n->kind == "LetStmt") out.push_back(node_str(n, "name"));
+    if (n->kind == "ForExpr") out.push_back(node_str(n, "name"));
+    if (n->kind == "BindingPat") out.push_back(node_str(n, "name"));
+    for (const auto& f : n->fields) {
+      if (f.second.kind == NodeValue::Kind::Node)
+        collect_bound_names(f.second.node, out);
+      else if (f.second.kind == NodeValue::Kind::List)
+        for (const auto& it : f.second.list)
+          if (it.kind == NodeValue::Kind::Node)
+            collect_bound_names(it.node, out);
+    }
+  }
+
+  // Record lifted names/captures on LambdaExpr annotations before annotating.
+  void lift_lambdas(const NodePtr& n) {
+    if (!n) return;
+    if (n->kind == "LambdaExpr") {
+      auto caps = lambda_captures(first_node(n, "body"), n);
+      ++lambda_counter_;
+      Annotation& a = result_.annotations[n.get()];
+      a.lambda_name = path_ + "::__lambda" + std::to_string(lambda_counter_);
+      std::string joined;
+      for (const auto& c : caps) {
+        if (!joined.empty()) joined += ",";
+        joined += c;
+      }
+      a.lambda_captures = joined;
+    }
+    for (const auto& f : n->fields) {
+      if (f.second.kind == NodeValue::Kind::Node) lift_lambdas(f.second.node);
+      else if (f.second.kind == NodeValue::Kind::List)
+        for (const auto& it : f.second.list)
+          if (it.kind == NodeValue::Kind::Node) lift_lambdas(it.node);
+    }
+  }
+
   void check_function(const NodePtr& decl, const std::string& owner = "") {
     scopes_.clear();
     scopes_.emplace_back();
@@ -492,6 +599,7 @@ class Checker {
           ? owner : type_expr_name(first_node(p, "type"));
     }
     NodePtr body = first_node(decl, "body");
+    lift_lambdas(body);
     annotate(body);
     scopes_.pop_back();
     current_class_.clear();
@@ -590,7 +698,10 @@ class Checker {
         std::string objtype = annotate(first_node(callee, "obj"));
         cname = node_str(callee, "name");
         auto im = impl_methods_.find(objtype);
-        if (im != impl_methods_.end() && im->second.count(cname)) {
+        NodePtr obj = first_node(callee, "obj");
+        bool is_super = obj && obj->kind == "SuperExpr";
+        if ((im != impl_methods_.end() && im->second.count(cname)) ||
+            is_super) {
           ann.call_kind = "impl_static";
           ann.target_name = path_ + "::" + objtype + "::" + cname;
           const NodeValue* ta = node_field(n, "type_args");
@@ -722,6 +833,11 @@ class Checker {
         if (ann.test_desc.empty()) unsupported("safe cast descriptor");
       } else if (is_subtype_expr(first_node(n, "target")) ||
                  is_subtype_expr(first_node(n, "value")) ||
+                 (from != "Int" && from != "Float" && from != "Long" &&
+                  from != "Str" && from != "Bool" && from != "Char" &&
+                  from != "Any" && from != "Void" &&
+                  (to == "Int" || to == "Float" || to == "Long" ||
+                   to == "Str" || to == "Bool" || to == "Char")) ||
                  (to != "Int" && to != "Float" && to != "Long" &&
                   to != "Str" && to != "Bool" && to != "Char" &&
                   to != "Any" && to != "Void")) {
@@ -834,7 +950,9 @@ class Checker {
       } else {
         auto it = struct_fields_.find(obj);
         if (it == struct_fields_.end()) {
-          if (decl_kinds_.count(obj) && class_methods_[obj].count(field)) {
+          if (field == "message" || field == "code" || field == "kind") {
+            ann.error_field = field;  // ERROR_FIELD on an error value
+          } else if (decl_kinds_.count(obj) && class_methods_[obj].count(field)) {
             ann.field_index = -1;  // method reference, resolved by Call
           } else unsupported("unresolved field " + field);
         } else {
@@ -855,12 +973,24 @@ class Checker {
         else ann.type_name = "Any";
       } else ann.type_name = "Any";
     } else if (k == "LambdaExpr") {
+      const Annotation* lifted = annotation(result_.annotations, n);
+      std::string caps = lifted ? lifted->lambda_captures : "";
       scopes_.emplace_back();
+      std::string cur;
+      for (char c : caps) {
+        if (c == ',') {
+          if (!cur.empty()) scopes_.back()[cur] = "Any";
+          cur.clear();
+        } else cur += c;
+      }
+      if (!cur.empty()) scopes_.back()[cur] = "Any";
       for (const NodePtr& p : node_list(n, "params"))
         scopes_.back()[node_str(p, "name")] =
             type_expr_name(first_node(p, "type"));
       annotate(first_node(n, "body"));
       scopes_.pop_back();
+      ann.lambda_name = lifted ? lifted->lambda_name : "";
+      ann.lambda_captures = caps;
       ann.type_name = "Any";
     } else if (k == "SuperExpr") {
       auto b = class_base_.find(current_class_);
@@ -893,9 +1023,23 @@ class Checker {
         scopes_.pop_back();
       }
       ann.type_name = "Any";
+    } else if (k == "TryExpr") {
+      // Handler bodies see the bound error name as a local (1:1 with the
+      // checker's _check_try / _gen_TryExpr declare + STORE_LOCAL).
+      annotate(first_node(n, "body"));
+      for (const NodePtr& h : node_list(n, "handlers")) {
+        scopes_.emplace_back();
+        NodePtr pat = first_node(h, "pattern");
+        std::string name = node_str(pat, "name");
+        if (!name.empty()) scopes_.back()[name] = "Any";
+        annotate(first_node(h, "body"));
+        scopes_.pop_back();
+      }
+      if (NodePtr fin = first_node(n, "finally_body")) annotate(fin);
+      ann.type_name = "Any";
     } else if (k == "BelieveExpr" || k == "LoopExpr" || k == "RaiseExpr" ||
                k == "MatchExpr" || k == "DeferStmt" || k == "GuardStmt" ||
-               k == "TryExpr" || k == "DoWhileExpr" || k == "LambdaExpr" ||
+               k == "DoWhileExpr" || k == "LambdaExpr" ||
                k == "TogetherExpr" || k == "WithExpr" ||
                k == "DestructureStmt" || k == "ErrorKindLit") {
       // 0.2.5 expression surface: still annotate the sub-expressions so

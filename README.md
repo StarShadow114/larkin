@@ -530,8 +530,10 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
   idempotent `install.sh` and `ci/geany-config.py` parity check. See
   [Geany support](docs/en/geany.md) and
   [What's new in v0.3.1](docs/en/version/v0.3.1.md#22-phase-13-c-front-end-parity-and-the-geany-editor-line).
-  The same phase continues the 1:1 C++ front-end translation (74 `dump-unit`
-  corpus matches, 0 mismatches, computed AOT gap still 0).
+  The same phase continues the 1:1 C++ front-end translation (80 `dump-unit`
+  corpus matches, 0 mismatches, computed AOT gap still 0); Phase 14 closes
+  the last front-end skips (macros, closures, exception handlers) — see
+  [§23 of What's new in v0.3.1](docs/en/version/v0.3.1.md#23-phase-14-the-last-front-end-passes).
 
 ## Packaging the delivery
 

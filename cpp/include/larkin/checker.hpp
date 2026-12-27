@@ -28,6 +28,9 @@ struct Annotation {
   std::string type_args;      // inferred concrete type args (comma-separated)
   std::string enum_type_name;  // module::Enum for MAKE_ENUM
   std::string method_owner;   // class whose init a construct must call
+  std::string lambda_name;    // lifted synthetic function
+  std::string lambda_captures;  // comma-separated outer locals
+  std::string error_field;    // ERROR_FIELD operand (message/code/kind)
   int variant_tag = -1;
 };
 

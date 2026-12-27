@@ -158,13 +158,6 @@ def main() -> int:
 
     for path in files:
         rel = str(path.relative_to(REPO_ROOT))
-        # Macros are expanded by larkin/macros.py before lexing in the Python
-        # toolchain. Snapshot 1 of the C++ line does not port that pass yet.
-        macro_file = path.read_text(encoding="utf-8").lstrip().startswith("#![")
-        if macro_file:
-            ast_skip += 1
-            continue
-
         proc = subprocess.run([str(cpp), "dump-tokens", "--json", str(path)],
                               capture_output=True, text=True)
         if proc.returncode != 0:

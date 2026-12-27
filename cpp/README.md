@@ -56,6 +56,7 @@ cpp/
 ├── include/larkin/
 │   ├── core.hpp            Span / Json / Token / DiagnosticBag / Node
 │   ├── lexer.hpp           1:1 port of larkin/lexer.py
+│   ├── macros.hpp          inner attributes + declarative token macros
 │   ├── parser.hpp          Snapshot 1 subset of larkin/parser.py
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
@@ -66,6 +67,7 @@ cpp/
 └── src/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
     ├── lexer.cpp           Unicode code-point lexer, 1:1 with Python
+    ├── macros.cpp          1:1 port of larkin/macros.py (preprocess + expand)
     ├── parser.cpp          recursive-descent parser subset
     ├── astdump.cpp         canonical AST field order + dump-ast JSON
     ├── checker.cpp         checker→codegen annotations (subset)
@@ -115,14 +117,22 @@ It is also wired into `ci/run-tests.sh` and `.github/workflows/ci.yml`.
 
 ## What is deliberately missing
 
-Macros/directives, the full checker (qualified calls, field access, type
-tests, safe casts, methods, exceptions, pattern matching, generics,
-contracts), the full AOT backend (user-function calls, locals, control flow,
-runtime integer formatting, monomorphisation, relocations), the language
+The C++ front end now ports the lexer, parser, macro preprocessor, checker
+annotations and bytecode backend for the whole 0.2.5 corpus: qualified calls,
+field access with inheritance, runtime type tests and safe casts, class/impl/
+team methods and virtual `init`, exceptions with handlers and finally,
+`MatchExpr`, `DoWhileExpr`, `defer` lowering, generics/monomorphisation,
+subcategories, closures and contracts. `ci/cpp-oracle.py` compares all 215
+corpus files with 0 mismatches (215 token streams, 177 ASTs, 80 bytecode
+units); files with diagnostics are reported as SKIP rather than a fake
+success.
+
+Still missing: bilingual diagnostic rendering (155 codes), the language
 additions needed to write a real kernel (`volatile`, raw pointers, inline
 `asm`, `no_std` / `no_main`, `#[link_section]`, `extern fn`, interrupts,
-framebuffer), VM, LSP and lmm. Bilingual diagnostic rendering (155 codes) is likewise a later
-snapshot. The detailed per-phase status is in `docs/en/version/v0.3.1.md` and
+framebuffer), and the VM, LSP and lmm on the C++ line — those live on the
+Python toolchain and are out of scope for this compiler line. The detailed
+per-phase status is in `docs/en/version/v0.3.1.md` and
 `docs/zh/version/v0.3.1.md`.
 
 ## Phase 7 — one ISA declaration

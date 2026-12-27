@@ -1936,3 +1936,36 @@ GEANY_CONFIG_DIR. Wired into ci/run-tests.sh and the Actions editors job
 tools/check-docs.py REQUIRED += geany.md; bilingual docs/en/geany.md and
 docs/zh/geany.md added; 68 symmetric files. Bilingual v0.3.1 section 22,
 README and PROJECT_LOG updated.
+
+## Phase 42 — Full C++ front-end parity (0.3.1-Snapshot1-Phase14)
+
+User: "continue". Closed every remaining dump-unit skip against the frozen
+Python 0.2.5 oracle.
+
+checker/codegen: inherited class fields use the Python layout (base fields
+first), super.init resolves to a static CALL on the base init, impl owner
+with qualifier ("Foo::Bar") produces module::Foo::Bar::method while self
+sees the base type, type_expr_name keeps qualifier paths, subcategory->base
+casts map to "subtype", error-valued field access emits ERROR_FIELD.
+Lambda lifting: _lambda_free_names-equivalent ordered capture collection,
+module::__lambdaN naming, synthetic FnDecl with captures as leading params,
+MAKE_CLOSURE in the caller. Full _gen_TryExpr port: handler dispatch with
+ERROR_KIND/ERROR_CODE/ERROR_FIELD tests, pattern bindings, normal/finally
+paths, RAISE for unmatched errors, handler ranges and line-table spans.
+
+New cpp/src/macros.cpp + include/larkin/macros.hpp: preprocess blanks
+#![...] inner attributes / macro declarations keeping positions, tokenises
+macro bodies, expand_tokens substitutes $params and expands name!(...) with
+depth limit 32. load() in main.cpp now preprocesses + expands; cmd_dump_tokens
+keeps the raw stream (the oracle compares raw tokens). build.sh and
+CMakeLists.txt gain macros.cpp.
+
+ci/cpp-oracle.py: removed the hard-coded #![ macro exemption. Final corpus
+result: 215/215 dump-tokens, 177 dump-ast (38 diag snapshots skipped),
+80 dump-unit, 18 emit-elf runs — 0 mismatches everywhere. Including
+cpp/tests/runtime: 86 unit matches, 0 skips, 0 differences. AOT gap still
+0 (83/83), spec/opcodes.yml untouched.
+
+Docs: bilingual v0.3.1 section 23 (-> 24 See also), cpp/README.md "What is
+deliberately missing" rewritten to the accurate boundary, README Phase 13
+entry updated, 68 symmetric bilingual docs, check-docs passes.
