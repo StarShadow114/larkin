@@ -1,0 +1,6 @@
+/// Phase 12: MAKE_CLOSURE with a by-value capture.
+fn main() -> Void {
+    let base = 100
+    let f = fn(x: Int) -> Int { x + base }
+    [f(5) == 105] println("closure ok")
+}

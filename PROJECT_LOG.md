@@ -1873,3 +1873,30 @@ Honest boundary: 20 semantic-layer skips (method lifting, MatchExpr /
 DoWhileExpr codegen, qualified calls, field resolution, subcategory casts),
 macro preprocessor (4 files) and bilingual diagnostic rendering (35 files).
 Bilingual v0.3.1 §20. Version string stays 0.3.1-Snapshot1-Phase8.
+
+### Phase 40 — Phase 12: computed AOT gap reaches zero (83/83)
+
+User: "fill in the remaining 17%". Both kernel backends now emit real
+machine code for the last 14 opcodes: SLICE (half-open runtime copy loop),
+MAKE_ENUM/ENUM_TAG/ENUM_GET (variant tag in header bits 24+),
+NEW_CLASS/CALL_METHOD (field block + static monomorphised dispatch),
+CALL_VALUE (bare fn address and closure captures baked at compile-expanded
+offsets), MAKE_CLOSURE (absolute lifted-fn address via new patch_absolute
+hook), RAISE (jump to first handler pc), ERROR_KIND/CODE/FIELD (error block
+fields), TYPE_IS/SAFE_CAST (static slot-category + descriptor resolution).
+Translator gained: handler_pc_ from the handlers table, locals_ slot
+categories, field_capacity_ pre-scan, desc_matches/desc_key, last_class_,
+builtin::CustomError constructor, fn-constant absolute address patches.
+Backend gained push_fn_address / patch_absolute and 14 new hooks.
+
+New `emit-kernel-unit UNIT.json` consumes Python-oracle bytecode units.
+New `ci/cpp-runtime-opcodes.py` differential suite: 6 corpora, 31 distinct
+opcodes, asserts all 14 target opcodes present; amd64 ELF == VM byte-for-byte,
+bare-amd64 multiboot images + QEMU boot on Actions. Wired into
+ci/run-tests.sh and .github/workflows/ci.yml.
+
+`tools/gen-opcodes.py`: generated coverage 69 -> 83/83, gap 14 -> 0,
+`spec/opcodes.yml` STILL untouched. Bilingual v0.3.1 section 21, docs
+symmetric at 66 files. Honest boundary: same-frame exceptions only, static
+method dispatch, addresses for strings; ~20 front-end skips remain in
+ci/cpp-oracle.py and are not opcode gaps.

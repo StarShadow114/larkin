@@ -162,6 +162,13 @@ machine code are emitted byte by byte). Subcommands: `dump-tokens` /
 produces a native executable that prints `hello, larkin` with no Python at
 run time. With `--target bare-arm64` or `--target bare-amd64` it produces a
 kernel that `qemu-system-… -kernel` boots straight to a serial port.
+`cpp/build/larkin-cpp emit-kernel FILE -o kernel.elf` links every compiled
+function into one amd64 / bare-amd64 image; `emit-kernel-unit UNIT.json`
+consumes a bytecode unit from the Python oracle. `ci/aot-parity.py` now
+reports **83/83 declared opcodes in AOT, computed gap 0**, with
+`spec/opcodes.yml` as the single source and `ci/cpp-runtime-opcodes.py`
+proving the last 14 opcodes against the VM on both kernel backends.
+
 `ci/cpp-oracle.py` and `ci/cpp-elf-targets.py` check all of it against the
 frozen Python toolchain over a 215-file corpus (211 token streams, 131 ASTs,
 57 bytecode units and 18 native amd64 ELF runs match; 108 images emitted

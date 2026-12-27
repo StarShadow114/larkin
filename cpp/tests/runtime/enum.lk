@@ -1,0 +1,15 @@
+/// Phase 12: MAKE_ENUM / ENUM_TAG / ENUM_GET via match.
+enum Shape { Circle(Int), Box(Int, Int), Empty }
+
+fn main() -> Void {
+    let c = Shape::Circle(7)
+    match c {
+        Shape::Circle(x) => { [x == 7] println("enum get ok") }
+        _ => println("no")
+    }
+    let b = Shape::Box(1, 2)
+    match b {
+        Shape::Box(x, y) => { [x + y == 3] println("enum box ok") }
+        _ => println("no")
+    }
+}

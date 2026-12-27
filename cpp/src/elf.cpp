@@ -120,6 +120,7 @@ class Backend {
   virtual size_t jump(bool /*conditional*/, bool /*if_true*/) { return 0; }
   virtual size_t call_internal(int /*argc*/ = 0) { return 0; }
   virtual void patch(size_t /*imm_off*/, size_t /*target_off*/) {}
+  virtual void patch_absolute(size_t /*imm_off*/, uint64_t /*addr*/) {}
 
   // ---- Phase 8: L1 aggregates / globals (kernel mode only) --------------
   // `false` means "not implemented on this backend", so the Translator
@@ -151,6 +152,24 @@ class Backend {
   // (returned rel32 immediate for fn_offsets patching), cache the result in
   // the global slot and set the flag; then push the global value.
   virtual size_t lazy_get(int /*slot*/) { return 0; }
+  // ---- Phase 12: the last opcode layer (L1/L2 runtime services) -------
+  // Every default reports "not implemented on this backend" so the
+  // Translator fails honestly instead of emitting wrong machine code.
+  virtual bool slice_value(int /*flags*/) { return false; }
+  virtual bool make_enum(int /*n*/, int /*tag*/) { return false; }
+  virtual bool enum_tag() { return false; }
+  virtual bool enum_get(int /*idx*/) { return false; }
+  virtual bool call_value(int /*argc*/, int /*captures*/) { return false; }
+  virtual bool new_class(int /*capacity*/) { return false; }
+  virtual size_t call_method(int /*argc*/) { return 0; }
+  virtual size_t raise_error() { return 0; }
+  virtual bool error_kind() { return false; }
+  virtual bool error_code() { return false; }
+  virtual bool error_field(const std::string& /*name*/) { return false; }
+  virtual size_t push_fn_address() { return 0; }
+  virtual bool type_is(bool /*answer*/) { return false; }
+  virtual bool safe_cast(bool /*keep*/) { return false; }
+  virtual size_t make_closure(int /*argc*/) { return 0; }
   size_t pc() const { return e_.out.size(); }
 
  protected:
@@ -690,6 +709,191 @@ class KernelAmd64Backend : public Amd64Backend {
     return true;
   }
 
+  // ---- Phase 12: the last opcode layer ---------------------------------
+  bool slice_value(int flags) override {
+    // Runtime copy loop. Stack (top-first): [end], [start], obj.
+    if (flags & 2) e_.bytes({0x41, 0x59});              // pop r9  (end)
+    if (flags & 1) e_.bytes({0x41, 0x58});              // pop r8  (start)
+    e_.u8(0x58);                                        // pop rax (obj base)
+    e_.bytes({0x49, 0x89, 0xC7});                      // mov r15,rax (save obj)
+    e_.bytes({0x48, 0x8B, 0x58, 0xF8});                // mov rbx,[rax-8] meta
+    e_.bytes({0x48, 0xC1, 0xEB, 0x08});                // shr rbx,8 -> len
+    if (!(flags & 2)) e_.bytes({0x49, 0x89, 0xD9});    // mov r9,rbx
+    if (!(flags & 1)) e_.bytes({0x4D, 0x31, 0xC0});    // xor r8,r8
+    e_.bytes({0x4D, 0x89, 0xCD, 0x4D, 0x29, 0xC5});   // mov r13,r9; sub r13,r8
+    // Allocate a fixed 64-slot block (heap is zero-filled, 64 KiB).
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_);             // movabs rdx,&bump
+    e_.bytes({0x48, 0x8B, 0x32});                      // mov rsi,[rdx]
+    e_.bytes({0x48, 0x81, 0xC6}); e_.u32(64 * 8);      // add rsi,512
+    e_.bytes({0x48, 0x89, 0x32});                      // mov [rdx],rsi
+    e_.bytes({0x48, 0x81, 0xEE}); e_.u32(64 * 8);      // sub rsi,512
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData); // movabs rdx,data
+    e_.bytes({0x48, 0x8D, 0x3C, 0x32});                // lea rdi,[rdx+rsi] = header
+    // meta = (count<<8)|8
+    e_.bytes({0x4C, 0x89, 0xE8, 0x48, 0xC1, 0xE0, 0x08,
+              0x48, 0x83, 0xC8, 0x08, 0x48, 0x89, 0x07});
+    e_.bytes({0x48, 0x83, 0xC7, 0x08});                // add rdi,8 -> dst base
+    e_.bytes({0x4D, 0x31, 0xD2});                      // xor r10,r10 (k)
+    size_t loop = e_.out.size();
+    e_.bytes({0x4D, 0x39, 0xEA});                      // cmp r10,r13
+    e_.u8(0x0F); e_.u8(0x8D); size_t done_j = e_.out.size(); e_.u32(0);
+    // rax = obj + (start + k) * 8
+    e_.bytes({0x4C, 0x89, 0xC0});                      // mov rax,r8
+    e_.bytes({0x4C, 0x01, 0xD0});                      // add rax,r10
+    e_.bytes({0x48, 0xC1, 0xE0, 0x03});                // shl rax,3
+    e_.bytes({0x4C, 0x01, 0xF8});                      // add rax,r15
+    e_.bytes({0x48, 0x8B, 0x00});                      // mov rax,[rax]
+    // rbx = dst + k*8
+    e_.bytes({0x4C, 0x89, 0xD3});                      // mov rbx,r10
+    e_.bytes({0x48, 0xC1, 0xE3, 0x03});                // shl rbx,3
+    e_.bytes({0x48, 0x01, 0xFB});                      // add rbx,rdi
+    e_.bytes({0x48, 0x89, 0x03});                      // mov [rbx],rax
+    e_.bytes({0x49, 0xFF, 0xC2});                      // inc r10
+    e_.u8(0xE9); e_.u32(static_cast<uint32_t>(
+        static_cast<int64_t>(loop) - static_cast<int64_t>(e_.out.size() + 4)));
+    patch(done_j, e_.out.size());
+    e_.u8(0x57);                                        // push rdi (new base)
+    return true;
+  }
+  bool make_enum(int n, int tag) override {
+    // Like make_aggregate but the header carries the variant tag in bits 24+.
+    if (n < 0 || n > 64) return false;
+    size_t slots = n + 1;
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_);
+    e_.bytes({0x48, 0x8B, 0x18});
+    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0x89, 0x18});
+    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData);
+    e_.bytes({0x48, 0x8D, 0x04, 0x1A});                // lea rax,header
+    // meta = (tag<<24)|(n<<8)|17
+    uint64_t meta = (static_cast<uint64_t>(static_cast<uint8_t>(tag)) << 24) |
+                    (static_cast<uint64_t>(n) << 8) | 17;
+    e_.bytes({0x48, 0xB9}); e_.u64(meta);              // movabs rcx,meta
+    e_.bytes({0x48, 0x89, 0x08});                      // mov [rax],rcx
+    e_.bytes({0x48, 0x83, 0xC0, 0x08});                // add rax,8
+    for (int k = n - 1; k >= 0; --k) {
+      e_.u8(0x5A); e_.bytes({0x48, 0x89, 0x90}); e_.u32(k * 8);
+    }
+    e_.u8(0x50);
+    return true;
+  }
+  bool enum_tag() override {
+    e_.u8(0x58);                                        // pop rax (base)
+    e_.bytes({0x48, 0x8B, 0x58, 0xF8});                // mov rbx,[rax-8]
+    e_.bytes({0x48, 0xC1, 0xEB, 0x18});                // shr rbx,24 -> vtag
+    e_.bytes({0x48, 0x89, 0xD8, 0x50});                // mov rax,rbx; push
+    return true;
+  }
+  bool enum_get(int idx) override { return field_get(idx); }
+  bool call_value(int argc, int captures) override {
+    // Indirect call; the callable is argc slots below the top.
+    e_.bytes({0x48, 0x8B, 0x84, 0x24});
+    e_.u32(argc * 8);                                  // mov rax,[rsp+argc*8]
+    if (captures == 0) {
+      e_.bytes({0xFF, 0xD0});                          // call rax
+      e_.bytes({0x48, 0x83, 0xC4});
+      e_.u8(static_cast<uint8_t>((argc + 1) * 8));
+      e_.u8(0x50);
+      return true;
+    }
+    // Closure: bake captured values into the argument block.
+    e_.bytes({0x4C, 0x8B, 0x18});                      // mov r11,[rax] = fn addr
+    e_.bytes({0x48, 0x83, 0xEC});
+    e_.u8(static_cast<uint8_t>(captures * 8));         // sub rsp,cap*8
+    for (int k = 0; k < argc; ++k) {
+      e_.bytes({0x4C, 0x8B, 0xBC, 0x24}); e_.u32((captures + k) * 8);
+      e_.bytes({0x4C, 0x89, 0xBC, 0x24}); e_.u32(k * 8);
+    }
+    for (int j = 0; j < captures; ++j) {
+      e_.bytes({0x4C, 0x8B, 0xB8}); e_.u32((j + 1) * 8);
+      e_.bytes({0x4C, 0x89, 0xBC, 0x24}); e_.u32((argc + j) * 8);
+    }
+    e_.bytes({0x41, 0xFF, 0xD3});                      // call r11
+    e_.bytes({0x48, 0x83, 0xC4});
+    e_.u8(static_cast<uint8_t>((argc + captures) * 8));
+    e_.u8(0x50);
+    return true;
+  }
+  bool new_class(int capacity) override {
+    if (capacity < 0 || capacity > 64) return false;
+    size_t slots = capacity + 1;
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_);
+    e_.bytes({0x48, 0x8B, 0x18});
+    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0x89, 0x18});
+    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData);
+    e_.bytes({0x48, 0x8D, 0x04, 0x1A});
+    e_.bytes({0x48, 0xB9});
+    e_.u64((static_cast<uint64_t>(capacity) << 8) | 59);
+    e_.bytes({0x48, 0x89, 0x08});
+    e_.bytes({0x48, 0x83, 0xC0, 0x08});
+    e_.bytes({0x48, 0x31, 0xC9});
+    for (int k = 0; k < capacity; ++k) {
+      e_.bytes({0x48, 0x89, 0x88}); e_.u32(k * 8);     // mov [rax+k*8],rcx (nil)
+    }
+    e_.u8(0x50);
+    return true;
+  }
+  size_t call_method(int argc) override { return call_internal(argc + 1); }
+  size_t raise_error() override { return jump(false, false); }
+  bool error_kind() override { return field_get(0); }
+  bool error_code() override { return field_get(1); }
+  bool error_field(const std::string& name) override {
+    if (name == "kind") return field_get(0);
+    if (name == "code") return field_get(1);
+    if (name == "message") return field_get(2);
+    return false;
+  }
+  bool type_is(bool answer) override {
+    e_.bytes({0x48, 0xB8}); e_.u64(answer ? 1 : 0);
+    e_.u8(0x50);
+    return true;
+  }
+  bool safe_cast(bool keep) override {
+    if (!keep) { e_.bytes({0x48, 0x83, 0xC4, 0x08});
+                 e_.bytes({0x48, 0x31, 0xC0, 0x50}); }
+    return true;
+  }
+  size_t make_closure(int argc) override {
+    // Closure block: header + [fn address, captures...]. The fn address is
+    // patched by emit_kernel through the returned rel32 immediate slot.
+    size_t slots = argc + 2;
+    e_.bytes({0x48, 0xB8}); e_.u64(heap_);
+    e_.bytes({0x48, 0x8B, 0x18});
+    e_.bytes({0x48, 0x81, 0xC3}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0x89, 0x18});
+    e_.bytes({0x48, 0x81, 0xEB}); e_.u32(slots * 8);
+    e_.bytes({0x48, 0xBA}); e_.u64(heap_ + kHeapData);
+    e_.bytes({0x48, 0x8D, 0x04, 0x1A});
+    e_.bytes({0x48, 0xB9}); e_.u64((static_cast<uint64_t>(argc + 1) << 8) | 81);
+    e_.bytes({0x48, 0x89, 0x08});
+    e_.bytes({0x48, 0x83, 0xC0, 0x08});                // rax = base
+    // Leave a zero qword for the function address; patch fills it with the
+    // absolute address of the lifted function.
+    e_.bytes({0x48, 0xB9}); e_.u64(0);
+    size_t imm = e_.out.size() - 8;
+    e_.bytes({0x48, 0x89, 0x08});
+    for (int k = argc - 1; k >= 0; --k) {
+      e_.u8(0x5A);
+      e_.bytes({0x48, 0x89, 0x90}); e_.u32((k + 1) * 8);
+    }
+    e_.u8(0x50);
+    return imm;
+  }
+
+  size_t push_fn_address() override {
+    e_.bytes({0x48, 0xB8}); e_.u64(0);            // movabs rax, patched addr
+    size_t imm = e_.out.size() - 8;
+    e_.u8(0x50);
+    return imm;
+  }
+  void patch_absolute(size_t off, uint64_t addr) override {
+    for (int i = 0; i < 8; ++i) e_.out[off + i] =
+        static_cast<uint8_t>(addr >> (8 * i));
+  }
+
   const std::string& bad() const { return bad_; }
 
  public:
@@ -991,6 +1195,167 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     return true;
   }
 
+  // ---- Phase 12: the last opcode layer (32-bit twin) -------------------
+  static constexpr uint32_t kScratch = 0x900;     // heap scratch for SLICE
+  bool slice_value(int flags) override {
+    if (flags & 2) e_.u8(0x5E);                   // pop esi (end)
+    if (flags & 1) e_.u8(0x5F);                   // pop edi (start)
+    e_.u8(0x58);                                  // pop eax (obj base)
+    e_.u8(0xA3); e_.u32(static_cast<uint32_t>(heap_ + kScratch));
+    e_.bytes({0x8B, 0x40, 0xFC});                // mov eax,[eax-4] meta
+    e_.bytes({0xC1, 0xE8, 0x08});                // shr eax,8 -> len
+    if (!(flags & 2)) e_.bytes({0x89, 0xC6});   // mov esi,eax
+    if (!(flags & 1)) e_.bytes({0x31, 0xFF});   // xor edi,edi
+    e_.bytes({0x89, 0xF1, 0x29, 0xF9});         // mov ecx,esi; sub ecx,edi
+    e_.bytes({0x8B, 0x15}); e_.u32(static_cast<uint32_t>(heap_));
+    e_.bytes({0x81, 0xC2}); e_.u32(256);        // add edx,64*4
+    e_.bytes({0x89, 0x15}); e_.u32(static_cast<uint32_t>(heap_));
+    e_.bytes({0x81, 0xEA}); e_.u32(256);        // edx = old bump
+    e_.bytes({0x81, 0xC2}); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x89, 0xD0});                     // eax = header
+    e_.bytes({0x89, 0xCB, 0xC1, 0xE3, 0x08, 0x83, 0xCB, 0x08});
+    e_.bytes({0x89, 0x18});                     // mov [eax],ebx = meta
+    e_.bytes({0x83, 0xC0, 0x04});               // add eax,4 -> dst base
+    e_.bytes({0x31, 0xDB});                     // xor ebx,ebx (k)
+    size_t loop = e_.out.size();
+    e_.bytes({0x39, 0xCB});                     // cmp ebx,ecx
+    e_.u8(0x0F); e_.u8(0x8D); size_t done_j = e_.out.size(); e_.u32(0);
+    e_.bytes({0x8B, 0x15}); e_.u32(static_cast<uint32_t>(heap_ + kScratch));
+    e_.bytes({0x8D, 0x14, 0xBA});               // lea edx,[edx+edi*4]
+    e_.bytes({0x8D, 0x14, 0x9A});               // lea edx,[edx+ebx*4]
+    e_.bytes({0x8B, 0x12});                     // mov edx,[edx]
+    e_.bytes({0x8D, 0x34, 0x98});               // lea esi,[eax+ebx*4]
+    e_.bytes({0x89, 0x16});                     // mov [esi],edx
+    e_.u8(0x43);                                // inc ebx
+    e_.u8(0xE9); e_.u32(static_cast<uint32_t>(
+        static_cast<int64_t>(loop) - static_cast<int64_t>(e_.out.size() + 4)));
+    patch(done_j, e_.out.size());
+    e_.u8(0x50);                                // push eax
+    return true;
+  }
+  bool make_enum(int n, int tag) override {
+    if (n < 0 || n > 64) return false;
+    size_t slots = n + 1;
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_));
+    e_.bytes({0x8B, 0x18});
+    e_.bytes({0x81, 0xC3}); e_.u32(slots * 4);
+    e_.bytes({0x89, 0x18});
+    e_.bytes({0x81, 0xEB}); e_.u32(slots * 4);
+    e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x8D, 0x04, 0x1A});               // lea eax,header
+    uint32_t meta = (static_cast<uint32_t>(static_cast<uint8_t>(tag)) << 24) |
+                    (static_cast<uint32_t>(n) << 8) | 17;
+    e_.u8(0xB9); e_.u32(meta);
+    e_.bytes({0x89, 0x08});
+    e_.bytes({0x83, 0xC0, 0x04});
+    for (int k = n - 1; k >= 0; --k) {
+      e_.u8(0x5A); e_.bytes({0x89, 0x90}); e_.u32(k * 4);
+    }
+    e_.u8(0x50);
+    return true;
+  }
+  bool enum_tag() override {
+    e_.u8(0x58);
+    e_.bytes({0x8B, 0x58, 0xFC});               // mov ebx,[eax-4]
+    e_.bytes({0xC1, 0xEB, 0x18});               // shr ebx,24
+    e_.bytes({0x89, 0xD8, 0x50});
+    return true;
+  }
+  bool enum_get(int idx) override { return field_get(idx); }
+  bool call_value(int argc, int captures) override {
+    e_.bytes({0x8B, 0x84, 0x24}); e_.u32(argc * 4);  // mov eax,[esp+argc*4]
+    if (captures == 0) {
+      e_.bytes({0xFF, 0xD0});                   // call eax
+      e_.bytes({0x83, 0xC4}); e_.u8(static_cast<uint8_t>((argc + 1) * 4));
+      e_.u8(0x50);
+      return true;
+    }
+    e_.bytes({0x8B, 0x30});                    // mov esi,[eax] = fn addr
+    e_.bytes({0x83, 0xEC}); e_.u8(static_cast<uint8_t>(captures * 4));
+    for (int k = 0; k < argc; ++k) {
+      e_.bytes({0x8B, 0xBC, 0x24}); e_.u32((captures + k) * 4);
+      e_.bytes({0x89, 0xBC, 0x24}); e_.u32(k * 4);
+    }
+    for (int j = 0; j < captures; ++j) {
+      e_.bytes({0x8B, 0xB8}); e_.u32((j + 1) * 4);
+      e_.bytes({0x89, 0xBC, 0x24}); e_.u32((argc + j) * 4);
+    }
+    e_.bytes({0xFF, 0xD6});                    // call esi
+    e_.bytes({0x83, 0xC4}); e_.u8(static_cast<uint8_t>((argc + captures) * 4));
+    e_.u8(0x50);
+    return true;
+  }
+  bool new_class(int capacity) override {
+    if (capacity < 0 || capacity > 64) return false;
+    size_t slots = capacity + 1;
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_));
+    e_.bytes({0x8B, 0x18});
+    e_.bytes({0x81, 0xC3}); e_.u32(slots * 4);
+    e_.bytes({0x89, 0x18});
+    e_.bytes({0x81, 0xEB}); e_.u32(slots * 4);
+    e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x8D, 0x04, 0x1A});
+    e_.u8(0xB9); e_.u32((static_cast<uint32_t>(capacity) << 8) | 59);
+    e_.bytes({0x89, 0x08});
+    e_.bytes({0x83, 0xC0, 0x04});
+    e_.bytes({0x31, 0xC9});
+    for (int k = 0; k < capacity; ++k) {
+      e_.bytes({0x89, 0x88}); e_.u32(k * 4);
+    }
+    e_.u8(0x50);
+    return true;
+  }
+  size_t call_method(int argc) override { return call_internal(argc + 1); }
+  size_t raise_error() override { return jump(false, false); }
+  bool error_kind() override { return field_get(0); }
+  bool error_code() override { return field_get(1); }
+  bool error_field(const std::string& name) override {
+    if (name == "kind") return field_get(0);
+    if (name == "code") return field_get(1);
+    if (name == "message") return field_get(2);
+    return false;
+  }
+  bool type_is(bool answer) override {
+    e_.u8(0xB8); e_.u32(answer ? 1 : 0); e_.u8(0x50);
+    return true;
+  }
+  bool safe_cast(bool keep) override {
+    if (!keep) { e_.bytes({0x83, 0xC4, 0x04, 0x31, 0xC0, 0x50}); }
+    return true;
+  }
+  size_t make_closure(int argc) override {
+    size_t slots = argc + 2;
+    e_.u8(0xB8); e_.u32(static_cast<uint32_t>(heap_));
+    e_.bytes({0x8B, 0x18});
+    e_.bytes({0x81, 0xC3}); e_.u32(slots * 4);
+    e_.bytes({0x89, 0x18});
+    e_.bytes({0x81, 0xEB}); e_.u32(slots * 4);
+    e_.u8(0xBA); e_.u32(static_cast<uint32_t>(heap_ + kHeapData));
+    e_.bytes({0x8D, 0x04, 0x1A});
+    e_.u8(0xB9); e_.u32((static_cast<uint32_t>(argc + 1) << 8) | 81);
+    e_.bytes({0x89, 0x08});
+    e_.bytes({0x83, 0xC0, 0x04});
+    e_.u8(0xB9); e_.u32(0);                     // fn address slot (patched)
+    size_t imm = e_.out.size() - 4;
+    e_.bytes({0x89, 0x08});
+    for (int k = argc - 1; k >= 0; --k) {
+      e_.u8(0x5A); e_.bytes({0x89, 0x90}); e_.u32((k + 1) * 4);
+    }
+    e_.u8(0x50);
+    return imm;
+  }
+
+  size_t push_fn_address() override {
+    e_.u8(0xB8); e_.u32(0);                        // mov eax, patched addr
+    size_t imm = e_.out.size() - 4;
+    e_.u8(0x50);
+    return imm;
+  }
+  void patch_absolute(size_t off, uint64_t addr) override {
+    for (int i = 0; i < 4; ++i) e_.out[off + i] =
+        static_cast<uint8_t>(addr >> (8 * i));
+  }
+
   const std::string& bad() const { return bad_; }
 
  private:
@@ -1126,7 +1491,7 @@ std::string fold_const(const Json& c) {
   // Integer literals may be carried as RawNumber (arbitrary-precision text
   // from the lexer) even when their tag is "int".
   if (v->kind == Json::Kind::RawNumber) return v->s;
-  if ((tag == "str" || tag == "long") && v->kind == Json::Kind::Str) return v->s;
+  if ((tag == "str" || tag == "long" || tag == "fn") && v->kind == Json::Kind::Str) return v->s;
   if (tag == "int" && v->kind == Json::Kind::Int) return std::to_string(v->i);
   if (tag == "bool" && v->kind == Json::Kind::Bool) return v->b ? "true" : "false";
   if (tag == "char" && v->kind == Json::Kind::Int) {
@@ -1168,6 +1533,7 @@ struct KernelPatch {
   std::string fn;        // owning function (for pc lookup, or call target)
   int pc = -1;           // target instruction index for jumps
   bool is_call = false;
+  bool absolute = false;
 };
 
 struct Translator {
@@ -1182,9 +1548,20 @@ struct Translator {
   std::vector<KernelPatch>* patches = nullptr;
   std::vector<size_t> pc_offsets;
   std::map<std::string, int> globals_;   // GLOBAL_* name -> heap slot
+  int handler_pc_ = -1;                  // first exception handler pc
+  int field_capacity_ = 4;               // for NEW_CLASS layout
+  std::vector<StackSlot> locals_;        // compile-time slot categories
+  std::string last_class_;               // for static method dispatch
 
   Translator(const Json& f, Backend& b, std::vector<ConstEntry>& c, uint64_t nl)
-      : fn(f), be(b), consts(c), newline_addr(nl) {}
+      : fn(f), be(b), consts(c), newline_addr(nl) {
+    const auto* hs = json_arr(f, "handlers");
+    if (hs) for (const Json& h : *hs)
+      if (h.kind == Json::Kind::Array && h.arr.size() >= 3 && h.arr[2].kind == Json::Kind::Int) {
+        if (handler_pc_ < 0 || h.arr[2].i < handler_pc_)
+          handler_pc_ = static_cast<int>(h.arr[2].i);
+      }
+  }
 
   void fail(const std::string& reason) {
     if (unsupported.empty()) unsupported = reason;
@@ -1196,10 +1573,73 @@ struct Translator {
     return s;
   }
 
+  static std::string desc_key(const Json& j) {
+    if (j.kind == Json::Kind::Str) return j.s;
+    if (j.kind == Json::Kind::Array) {
+      std::string out;
+      for (const Json& x : j.arr) {
+        if (!out.empty()) out += ":";
+        out += desc_key(x);
+      }
+      return out;
+    }
+    if (j.kind == Json::Kind::Int) return std::to_string(j.i);
+    return "";
+  }
+  // Stack-slot type is compile-time known in AOT: TYPE_IS / SAFE_CAST
+  // are resolved statically here, exactly like a monomorphising compiler.
+  bool desc_matches(const std::string& d, int agg_tag,
+                    bool num, bool str, bool nil) {
+    if (d.empty()) return false;
+    size_t colon = d.find(':');
+    std::string head = colon == std::string::npos ? d : d.substr(0, colon);
+    if (head == "any") return true;
+    if (head == "int") return num;
+    if (head == "str") return str;
+    if (head == "bool" || head == "float") return false;
+    if (head == "nil") return nil;
+    if (head == "optional") {
+      if (nil) return true;
+      return desc_matches(colon == std::string::npos ? "any" : d.substr(colon + 1),
+                          agg_tag, num, str, false);
+    }
+    if (head == "array") return agg_tag == 8;
+    if (head == "tuple") return agg_tag == 12;
+    if (head == "struct") return agg_tag == 14;
+    if (head == "enum") return agg_tag == 17;
+    if (head == "class") return agg_tag == 59;
+    if (head == "error") return agg_tag == 55;
+    return false;
+  }
+  void slot_flags(bool& num, bool& str, bool& nil, int& agg) {
+    num = str = nil = false; agg = 0;
+    if (stack.empty()) { num = true; return; }
+    switch (stack.back().kind) {
+      case Slot::Nil: nil = true; break;
+      case Slot::Str: str = true; break;
+      case Slot::Num: num = true; break;
+      default: agg = static_cast<int>(stack.back().len); break;
+    }
+  }
+
   void run() {
     const auto* code_arr = json_arr(fn, "code");
     const auto* consts_arr = json_arr(fn, "consts");
     if (!code_arr || !consts_arr) { fail("malformed function"); return; }
+    if (const Json* nl = json_get(fn, "locals"))
+      if (nl->kind == Json::Kind::Int && nl->i >= 0)
+        locals_.assign(static_cast<size_t>(nl->i),
+                       StackSlot{Slot::Num, 0, ""});
+    // NEW_CLASS has no field count operand in the bytecode; derive the
+    // required capacity from every field access in this function.
+    for (const Json& iv : *code_arr) {
+      if (iv.kind != Json::Kind::Array || iv.arr.size() < 2) continue;
+      int o = static_cast<int>(iv.arr[0].i);
+      if ((o == 15 || o == 16 || o == 78 || o == 19) &&
+          iv.arr[1].kind == Json::Kind::Int)
+        field_capacity_ = std::max(field_capacity_,
+                                   static_cast<int>(iv.arr[1].i) + 1);
+    }
     for (const Json& iv : *code_arr) {
       pc_offsets.push_back(be.pc());
       if (iv.kind != Json::Kind::Array || iv.arr.empty()) {
@@ -1218,7 +1658,14 @@ struct Translator {
             fail("bad const index"); break;
           }
           const ConstEntry& c = consts[num1];
-          if (c.tag == "fn") { fail("first-class function"); break; }
+          if (c.tag == "fn") {
+            if (!allow_kernel || !patches) { fail("first-class function"); break; }
+            size_t imm = be.push_fn_address();
+            if (imm == 0) { fail("first-class function"); break; }
+            patches->push_back({imm, c.text, -1, true, true});
+            stack.push_back({Slot::Num, 0, ""});
+            break;
+          }
           if (c.tag == "int" && (allow_extern || allow_kernel)) {
             // Object backend: a C ABI integer is an immediate value, not the
             // address of its folded text (which is what the syscall-only
@@ -1252,6 +1699,15 @@ struct Translator {
             bool nl = arg1 == "builtin::println";
             be.write(fd, nl, newline_addr, s.len, s.text);
             stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1 == "builtin::CustomError" && allow_kernel) {
+            // ErrorVal is a heap block with tag 55 and payload
+            // [kind, code, message], matching OP_ERROR_KIND/CODE/FIELD.
+            int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+            if (argc != 3 || !be.make_aggregate(3, 55)) {
+              fail("call " + arg1); break;
+            }
+            for (int k = 0; k < 3; ++k) pop_slot();
+            stack.push_back({Slot::Other, static_cast<size_t>(55), ""});
           } else if (arg1.rfind("extern::", 0) == 0 && allow_extern) {
             int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
             if (static_cast<size_t>(argc) > stack.size()) {
@@ -1277,13 +1733,23 @@ struct Translator {
           else be.exit(static_cast<int>(stack.size()));
           break;
         case 6:   // LOAD_LOCAL
-          if (allow_kernel) { be.load_local(static_cast<int>(num1));
-                              stack.push_back({Slot::Num, 0, ""}); }
+          if (allow_kernel) {
+            be.load_local(static_cast<int>(num1));
+            StackSlot v = (num1 >= 0 &&
+                           static_cast<size_t>(num1) < locals_.size())
+                          ? locals_[static_cast<size_t>(num1)]
+                          : StackSlot{Slot::Num, 0, ""};
+            stack.push_back(v);
+          }
           else fail("opcode 6");
           break;
         case 7:   // STORE_LOCAL
-          if (allow_kernel) { be.store_local(static_cast<int>(num1));
-                              pop_slot(); }
+          if (allow_kernel) {
+            be.store_local(static_cast<int>(num1));
+            StackSlot v = pop_slot();
+            if (num1 >= 0 && static_cast<size_t>(num1) < locals_.size())
+              locals_[static_cast<size_t>(num1)] = v;
+          }
           else fail("opcode 7");
           break;
         case 23: case 24: case 25: {  // JUMP / JUMP_IF_FALSE / JUMP_IF_TRUE
@@ -1321,7 +1787,7 @@ struct Translator {
           if (!be.make_aggregate(n, op)) { fail("aggregate opcode "
                                             + std::to_string(op)); break; }
           for (int k = 0; k < n; ++k) pop_slot();
-          stack.push_back({Slot::Num, 0, ""});
+          stack.push_back({Slot::Other, static_cast<size_t>(op), ""}); // tag
           break;
         }
         case 9: {  // INDEX (runtime index)
@@ -1498,6 +1964,140 @@ struct Translator {
           }
           pop_slot();
           stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        // ---- Phase 12: the last 14 opcodes -----------------------------
+        case 11: {  // SLICE (flags: 1=start, 2=end)
+          if (!allow_kernel || !be.slice_value(static_cast<int>(num1))) {
+            fail("opcode 11"); break;
+          }
+          pop_slot();  // obj
+          if (num1 & 1) pop_slot();
+          if (num1 & 2) pop_slot();
+          stack.push_back({Slot::Other, 0, ""});
+          break;
+        }
+        case 17: {  // MAKE_ENUM (name, tag, argc)
+          int argc = iv.arr.size() > 3 ? static_cast<int>(iv.arr[3].i) : 0;
+          int tag = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+          if (!allow_kernel || !be.make_enum(argc, tag)) {
+            fail("opcode 17"); break;
+          }
+          for (int k = 0; k < argc; ++k) pop_slot();
+          stack.push_back({Slot::Other, static_cast<size_t>(17), ""});
+          break;
+        }
+        case 18: {  // ENUM_TAG
+          if (!allow_kernel || !be.enum_tag()) { fail("opcode 18"); break; }
+          pop_slot(); stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 19: {  // ENUM_GET (u)
+          if (!allow_kernel || !be.enum_get(static_cast<int>(num1))) {
+            fail("opcode 19"); break;
+          }
+          pop_slot(); stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 21: {  // CALL_VALUE (argc)
+          int argc = static_cast<int>(num1);
+          int captures = 0;
+          if (static_cast<size_t>(argc) + 1 <= stack.size()) {
+            const StackSlot& callee_slot = stack[stack.size() - 1 - argc];
+            if (callee_slot.kind == Slot::Other && callee_slot.len == 81)
+              captures = callee_slot.text.size();  // capture count
+          }
+          if (!allow_kernel || !be.call_value(argc, captures)) {
+            fail("opcode 21"); break;
+          }
+          pop_slot();  // callee
+          for (int k = 0; k < argc; ++k) pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 59: {  // NEW_CLASS (name)
+          last_class_ = arg1;
+          if (!allow_kernel || !be.new_class(field_capacity_)) {
+            fail("opcode 59"); break;
+          }
+          stack.push_back({Slot::Other, static_cast<size_t>(59), ""});
+          break;
+        }
+        case 60: {  // CALL_METHOD (call, argc)
+          int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+          if (!allow_kernel || !patches) { fail("opcode 60"); break; }
+          size_t imm = be.call_method(argc);
+          if (imm == 0) { fail("opcode 60"); break; }
+          std::string target = last_class_.empty()
+              ? arg1 : last_class_ + "::" + arg1;
+          patches->push_back({imm, target, -1, true});
+          pop_slot();  // receiver
+          for (int k = 0; k < argc; ++k) pop_slot();
+          stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 55: {  // RAISE
+          if (!allow_kernel || !patches) { fail("opcode 55"); break; }
+          size_t imm = be.raise_error();
+          if (imm == 0) { fail("opcode 55"); break; }
+          if (handler_pc_ >= 0) {
+            // Leave the error value on the stack and jump to the handler.
+            patches->push_back({imm, "", handler_pc_, false});
+          } else {
+            // No handler in this function: terminate the image.
+            be.patch(imm, be.pc());
+          }
+          stack.push_back({Slot::Num, 0, ""});   // unreachable NIL operand
+          break;
+        }
+        case 56: {  // ERROR_KIND
+          if (!allow_kernel || !be.error_kind()) { fail("opcode 56"); break; }
+          pop_slot(); stack.push_back({Slot::Str, 0, ""});
+          break;
+        }
+        case 57: {  // ERROR_CODE
+          if (!allow_kernel || !be.error_code()) { fail("opcode 57"); break; }
+          pop_slot(); stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 58: {  // ERROR_FIELD (name)
+          if (!allow_kernel || !be.error_field(arg1)) {
+            fail("opcode 58"); break;
+          }
+          pop_slot(); stack.push_back({Slot::Other, 0, ""});
+          break;
+        }
+        case 79: {  // TYPE_IS (descriptor)
+          bool num, str, nil; int agg;
+          slot_flags(num, str, nil, agg);
+          std::string d = iv.arr.size() > 1 ? desc_key(iv.arr[1]) : "";
+          bool answer = desc_matches(d, agg, num, str, nil);
+          if (!allow_kernel || !be.type_is(answer)) {
+            fail("opcode 79"); break;
+          }
+          pop_slot(); stack.push_back({Slot::Num, 0, ""});
+          break;
+        }
+        case 80: {  // SAFE_CAST (descriptor)
+          bool num, str, nil; int agg;
+          slot_flags(num, str, nil, agg);
+          std::string d = iv.arr.size() > 1 ? desc_key(iv.arr[1]) : "";
+          bool keep = desc_matches(d, agg, num, str, nil);
+          if (!allow_kernel || !be.safe_cast(keep)) {
+            fail("opcode 80"); break;
+          }
+          if (!keep) { pop_slot(); stack.push_back({Slot::Nil, 0, ""}); }
+          break;
+        }
+        case 81: {  // MAKE_CLOSURE (call, argc)
+          int argc = iv.arr.size() > 2 ? static_cast<int>(iv.arr[2].i) : 0;
+          if (!allow_kernel || !patches) { fail("opcode 81"); break; }
+          size_t imm = be.make_closure(argc);
+          if (imm == 0) { fail("opcode 81"); break; }
+          patches->push_back({imm, arg1, -1, true, true});
+          for (int k = 0; k < argc; ++k) pop_slot();
+          stack.push_back({Slot::Other, static_cast<size_t>(81), std::string(
+              static_cast<size_t>(argc), 'c')});  // len=81, text=capture count
           break;
         }
         default: fail("opcode " + std::to_string(op)); break;
@@ -1944,6 +2544,20 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
     if (pt.is_call) {
       auto it = fn_offsets.find(pt.fn);
       if (it == fn_offsets.end()) {
+        // OP_CALL_METHOD carries only the short method name. Resolve it to
+        // the monomorphised class method in this unit (static dispatch).
+        std::string matched;
+        for (const auto& kv : fn_offsets) {
+          const std::string& key = kv.first;
+          if (key.size() > pt.fn.size() &&
+              key.compare(key.size() - pt.fn.size(), pt.fn.size(), pt.fn) == 0 &&
+              key.compare(key.size() - pt.fn.size() - 2, 2, "::") == 0) {
+            matched = key; break;
+          }
+        }
+        if (!matched.empty()) it = fn_offsets.find(matched);
+      }
+      if (it == fn_offsets.end()) {
         result.unsupported = "call to unknown function " + pt.fn;
         return result;
       }
@@ -1957,7 +2571,11 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
       }
       dest = it->second[pt.pc];
     }
-    be->patch(pt.imm, dest);
+    if (pt.absolute) {
+      be->patch_absolute(pt.imm, target->vaddr + code_offset + dest);
+    } else {
+      be->patch(pt.imm, dest);
+    }
   }
 
   size_t total = code_offset + code.out.size();

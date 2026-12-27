@@ -26,6 +26,8 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 ./cpp/build/larkin-cpp compile [FILE|DIR] -o app.elf --target amd64
 ./cpp/build/larkin-cpp build [-o OUT] [--verbose] [--bare]  # .config.lk + cache + QEMU
 ./cpp/build/larkin-cpp task --list         # or: task hello
+./cpp/build/larkin-cpp emit-kernel FILE -o kernel.elf --target amd64|bare-amd64
+./cpp/build/larkin-cpp emit-kernel-unit UNIT.json -o kernel.elf
 ./cpp/build/larkin-cpp dump-tokens examples/hello/src/main.lk
 ./cpp/build/larkin-cpp dump-tokens --json FILE
 ./cpp/build/larkin-cpp dump-ast examples/hello/src/main.lk

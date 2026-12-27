@@ -1,0 +1,10 @@
+/// Phase 12: RAISE, ERROR_KIND, ERROR_CODE, ERROR_FIELD (same-frame handler).
+fn main() -> Void {
+    try {
+        println("normal ok")
+        raise CustomError(E, 1001, "negative")
+    } except CustomError(E, 1001) as err {
+        [err.message == "negative"] println("error_field ok")
+        println("caught ok")
+    }
+}

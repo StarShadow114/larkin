@@ -1,0 +1,19 @@
+/// Phase 12: NEW_CLASS and CALL_METHOD (virtual dispatch).
+class Animal {
+    mut energy: Int
+
+    fn init() -> Void {
+        self.energy = 100
+    }
+
+    fn speak(self) -> Int { return 1 }
+}
+
+class Dog(Animal) {
+    fn speak(self) -> Int { return 2 }
+}
+
+fn main() -> Void {
+    let d = Dog()
+    [d.speak() == 2] println("call_method ok")
+}

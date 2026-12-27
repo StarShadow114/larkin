@@ -7,8 +7,8 @@
 | 指标 | 数值 |
 |---|---|
 | Declared opcodes | 83 |
-| Implemented in the AOT translator | 69 |
-| Remaining gap | 14 |
+| Implemented in the AOT translator | 83 |
+| Remaining gap | 0 |
 | L0 opcodes required by the AOT contract | 32 |
 | L0 / L1 / L2 | 32 / 25 / 26 |
 
@@ -55,23 +55,23 @@
 
 ### L1 — 聚合类型、全局量与分配
 
-18/25 已实现
+25/25 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
 | 8 | `MAKE_ARRAY` | u | n→1 | any | yes |
 | 9 | `INDEX` | — | 2→1 | any | yes |
 | 10 | `INDEX_SET` | — | 3→0 | any | yes |
-| 11 | `SLICE` | flags | flags→1 | any | no |
+| 11 | `SLICE` | flags | flags→1 | any | yes |
 | 12 | `MAKE_TUPLE` | u | n→1 | any | yes |
 | 13 | `TUPLE_GET` | u | 1→1 | any | yes |
 | 14 | `MAKE_STRUCT` | name,u | n→1 | any | yes |
 | 15 | `FIELD_GET` | u | 1→1 | any | yes |
 | 16 | `FIELD_SET` | u | 2→0 | any | yes |
-| 17 | `MAKE_ENUM` | name,tag,u | n→1 | any | no |
-| 18 | `ENUM_TAG` | — | 1→1 | any | no |
-| 19 | `ENUM_GET` | u | 1→1 | any | no |
-| 21 | `CALL_VALUE` | u | n→1 | any | no |
+| 17 | `MAKE_ENUM` | name,tag,u | n→1 | any | yes |
+| 18 | `ENUM_TAG` | — | 1→1 | any | yes |
+| 19 | `ENUM_GET` | u | 1→1 | any | yes |
+| 21 | `CALL_VALUE` | u | n→1 | any | yes |
 | 31 | `POW` | — | 2→1 | int | yes |
 | 46 | `CAST` | cast | 1→1 | any | yes |
 | 47 | `UNWRAP` | — | 1→1 | any | yes |
@@ -82,19 +82,19 @@
 | 52 | `GLOBAL_GET` | call | 0→1 | any | yes |
 | 53 | `GLOBAL_SET` | call | 1→0 | any | yes |
 | 54 | `LAZY_GET` | call,call | 0→1 | any | yes |
-| 59 | `NEW_CLASS` | name | n→1 | any | no |
-| 60 | `CALL_METHOD` | call,u | n→1 | any | no |
+| 59 | `NEW_CLASS` | name | n→1 | any | yes |
+| 60 | `CALL_METHOD` | call,u | n→1 | any | yes |
 
 ### L2 — 运行时服务（trait、闭包、异常、async）
 
-19/26 已实现
+26/26 已实现
 
 编号 | 操作码 | 操作数 | 栈效应 | 类型 | AOT
 |---|---|---|---|---|---|
-| 55 | `RAISE` | — | 1→0 | any | no |
-| 56 | `ERROR_KIND` | — | 1→1 | any | no |
-| 57 | `ERROR_CODE` | — | 1→1 | any | no |
-| 58 | `ERROR_FIELD` | call | 2→1 | any | no |
+| 55 | `RAISE` | — | 1→0 | any | yes |
+| 56 | `ERROR_KIND` | — | 1→1 | any | yes |
+| 57 | `ERROR_CODE` | — | 1→1 | any | yes |
+| 58 | `ERROR_FIELD` | call | 2→1 | any | yes |
 | 61 | `LADD` | — | 2→1 | int | yes |
 | 62 | `LSUB` | — | 2→1 | int | yes |
 | 63 | `LMUL` | — | 2→1 | int | yes |
@@ -113,17 +113,15 @@
 | 76 | `LOAD_PTR` | — | 1→1 | any | yes |
 | 77 | `STORE_PTR` | — | 2→0 | any | yes |
 | 78 | `ADDR_FIELD` | u | 1→1 | any | yes |
-| 79 | `TYPE_IS` | type | 1→1 | any | no |
-| 80 | `SAFE_CAST` | type | 1→1 | any | no |
-| 81 | `MAKE_CLOSURE` | call,u | n→1 | any | no |
+| 79 | `TYPE_IS` | type | 1→1 | any | yes |
+| 80 | `SAFE_CAST` | type | 1→1 | any | yes |
+| 81 | `MAKE_CLOSURE` | call,u | n→1 | any | yes |
 | 82 | `ASSERT` | name | 1→0 | any | yes |
 
 ## 3. 剩余差集
 
 下列每一项在 Python 虚拟机中可用，但 AOT 翻译器中没有对应 `case`。`ci/aot-parity.py` 每次构建都会重新计算该集合。
 
-- **L1**: `SLICE`, `MAKE_ENUM`, `ENUM_TAG`, `ENUM_GET`, `CALL_VALUE`, `NEW_CLASS`, `CALL_METHOD`
-- **L2**: `RAISE`, `ERROR_KIND`, `ERROR_CODE`, `ERROR_FIELD`, `TYPE_IS`, `SAFE_CAST`, `MAKE_CLOSURE`
 
 ## 4. 同步工作流
 

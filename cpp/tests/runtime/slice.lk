@@ -1,0 +1,16 @@
+/// Phase 12: SLICE, TYPE_IS, SAFE_CAST against the frozen Python VM.
+fn main() -> Void {
+    let a = [10, 20, 30, 40]
+    let b = a[1..3]
+    [b[0] == 20] println("slice start ok")
+    [b[1] == 30] println("slice end ok")
+    let c = a[..2]
+    [c[0] == 10] println("open start ok")
+    let d = a[2..]
+    [d[0] == 30] println("open end ok")
+    [a is [Int]] println("type_is ok")
+    let e = a as? [Int]
+    [e != nil] println("safe_cast keep ok")
+    let f = a as? Bool
+    [f == nil] println("safe_cast nil ok")
+}

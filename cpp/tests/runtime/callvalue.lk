@@ -1,0 +1,7 @@
+/// Phase 12: CALL_VALUE through a first-class function.
+fn double(x: Int) -> Int { x * 2 }
+
+fn main() -> Void {
+    let f = double
+    [f(3) == 6] println("call_value ok")
+}

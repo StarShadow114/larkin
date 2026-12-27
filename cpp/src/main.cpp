@@ -586,6 +586,51 @@ int cmd_emit_kernel(const std::string& path, const std::string& out_path,
   return 0;
 }
 
+
+// emit-kernel-unit UNIT.json [-o OUT] [--target amd64|bare-amd64]:
+// consume a bytecode unit (e.g. produced by the Python 0.2.5 oracle) so
+// opcodes the C++ front-end does not yet emit can still be differentially
+// verified against the frozen VM.
+int cmd_emit_kernel_unit(const std::string& path, const std::string& out_path,
+                         const std::string& target) {
+  bool ok = false;
+  std::string text = larkin::read_file(path, ok);
+  if (!ok) { std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
+             return 1; }
+  bool parsed = false;
+  Json root = larkin::parse_json(text, parsed);
+  if (!parsed) { std::fprintf(stderr, "error: invalid JSON in %s\n",
+                              path.c_str()); return 1; }
+  const Json* arr = root.get("functions");
+  if (!arr || arr->kind != Json::Kind::Array) {
+    std::fprintf(stderr, "error: no functions array in %s\n", path.c_str());
+    return 1;
+  }
+  std::vector<Json> functions;
+  for (const Json& f : arr->arr) functions.push_back(f);
+  larkin::ElfResult e = larkin::emit_kernel(functions, "main", target);
+  if (!e.unsupported.empty()) {
+    Json j = Json::object();
+    j.add("unsupported", Json::string(e.unsupported));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 2;
+  }
+  std::string out_file = out_path.empty()
+      ? path + (target == "bare-amd64" ? "-bare.elf" : "-kernel.elf")
+      : out_path;
+  if (!larkin::write_file_bytes(out_file, e.bytes)) {
+    std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+    return 1;
+  }
+  chmod(out_file.c_str(), 0755);
+  Json j = Json::object();
+  j.add("output", Json::string(out_file));
+  j.add("target", Json::string(target));
+  j.add("bytes", Json::integer(static_cast<int64_t>(e.bytes.size())));
+  std::printf("%s\n", j.dump(2).c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(stderr,
       "larkin-cpp %s — C++ compiler line (Phase 8)\n"
@@ -601,7 +646,8 @@ void usage() {
       "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32|bare-arm64|bare-amd64]\n"
       "       larkin-cpp emit-elf-targets\n"
       "       larkin-cpp emit-obj FILE [-o OUT]\n"
-      "       larkin-cpp emit-kernel FILE [-o OUT] [--target amd64|bare-amd64]\n",
+      "       larkin-cpp emit-kernel FILE [-o OUT] [--target amd64|bare-amd64]\n"
+      "       larkin-cpp emit-kernel-unit UNIT.json [-o OUT] [--target amd64|bare-amd64]\n",
       LARKIN_CPP_VERSION);
 }
 
@@ -673,13 +719,15 @@ int main(int argc, char** argv) {
     if (args[0] == "compile") return cmd_compile(path, out, target);
     return cmd_build(path, out, target, verbose, bare, target_explicit);
   }
-  if (args[0] == "emit-kernel") {
+  if (args[0] == "emit-kernel" || args[0] == "emit-kernel-unit") {
     if (args.size() < 2) { usage(); return 2; }
     std::string out, target = "amd64";
     for (size_t i = 2; i + 1 < args.size(); ++i) {
       if (args[i] == "-o") out = args[i + 1];
       if (args[i] == "--target") target = args[i + 1];
     }
+    if (args[0] == "emit-kernel-unit")
+      return cmd_emit_kernel_unit(args[1], out, target);
     return cmd_emit_kernel(args[1], out, target);
   }
   if (args[0] == "emit-obj") {
