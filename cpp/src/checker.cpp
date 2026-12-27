@@ -155,7 +155,12 @@ NodePtr first_child(const NodePtr& n, const std::string& key) {
 
 std::string type_expr_name(const NodePtr& n) {
   if (!n) return "Any";
-  if (n->kind == "TypeName") return node_str(n, "name");
+  if (n->kind == "TypeName") {
+    // Type subcategories (Int::Signed, Foo::Bar) keep their base for
+    // field/method lookup but remain distinguishable for casts.
+    std::string base = node_str(n, "name");
+    return base;
+  }
   if (n->kind == "TypeOptional" || n->kind == "TypePtr")
     return type_expr_name(first_child(n, "inner"));
   if (n->kind == "TypeArray") return "Array";
@@ -185,6 +190,21 @@ class Checker {
     for (const NodePtr& decl : node_list(module_, "decls")) {
       if (decl->kind == "FnDecl" && node_field(decl, "body")) {
         check_function(decl);
+      } else if (decl->kind == "ClassDecl" || decl->kind == "ImplDecl" ||
+                 decl->kind == "TraitDecl") {
+        // Python compiles class/impl methods as their own bytecode functions;
+        // annotate their bodies with the same contract as top-level functions.
+        for (const NodePtr& m : node_list(decl, "methods")) {
+          if (!node_field(m, "body")) continue;
+          std::string owner;
+          if (decl->kind == "ClassDecl") owner = node_str(decl, "name");
+          else if (decl->kind == "ImplDecl") {
+            NodePtr t = first_node(decl, "type");
+            owner = node_str(t, "name");
+            if (owner.empty()) owner = node_str(decl, "type_name");
+          }
+          check_function(m, owner);
+        }
       } else if (decl->kind == "GlobalDecl") {
         const NodeValue* v = node_field(decl, "init");
         if (v && v->kind == NodeValue::Kind::Node && v->node) {
@@ -203,11 +223,149 @@ class Checker {
   std::string path_;
   CheckResult result_;
   std::map<std::string, std::string> fn_types_;
-  std::map<std::string, std::vector<std::string>> struct_fields_;   // short name -> return type
+  std::map<std::string, std::vector<std::string>> struct_fields_;   // short name -> fields
+  std::map<std::string, std::string> decl_kinds_;  // short name -> struct|class|enum
+  std::map<std::string, std::vector<std::string>> enum_variants_;
+  std::map<std::string, std::vector<std::string>> fn_type_params_;
+  std::map<std::string, std::vector<NodePtr>> fn_param_types_;
+  std::map<std::string, std::string> binding_type_args_;
+  std::map<std::string, std::set<std::string>> class_methods_;
+  std::map<std::string, std::string> class_base_;
+  std::string current_class_;
+  std::map<std::string, std::string> team_methods_;
+  std::map<std::string, std::set<std::string>> impl_methods_;
+  std::map<std::string, std::string> method_ret_;   // Type::method -> ret
+  std::map<std::string, std::map<std::string, std::string>> struct_field_types_;
   std::vector<std::string> fn_names_;
   std::set<std::string> extern_fns_;    // Phase 5: `extern "C" fn` names
   std::map<std::string, GlobalMeta> globals_;
   std::vector<std::map<std::string, std::string>> scopes_;
+
+  void collect_bindings(const NodePtr& p) {
+    if (!p) return;
+    if (p->kind == "BindingPat" && !scopes_.empty())
+      scopes_.back()[node_str(p, "name")] = "Any";
+    for (const auto& f : p->fields) {
+      if (f.second.kind == NodeValue::Kind::Node) collect_bindings(f.second.node);
+      else if (f.second.kind == NodeValue::Kind::List)
+        for (const auto& it : f.second.list)
+          if (it.kind == NodeValue::Kind::Node) collect_bindings(it.node);
+    }
+  }
+
+  bool is_subtype_expr(const NodePtr& t) {
+    if (!t || t->kind != "TypeName") return false;
+    const NodeValue* q = node_field(t, "qualifier");
+    if (q && q->kind == NodeValue::Kind::List && !q->list.empty()) return true;
+    // `Int::Signed` may also arrive as a Path-like TypeName with args.
+    const NodeValue* a = node_field(t, "args");
+    return a && a->kind == NodeValue::Kind::List && !a->list.empty();
+  }
+
+  // 1:1 (subset) with larkin/checker.py::_finalize_mono: infer concrete
+  // type arguments from the call's annotated arguments and unify them with
+  // the callee's declared parameter types.
+  std::string infer_mono(const std::string& fn, const std::vector<NodePtr>& args) {
+    auto tp = fn_type_params_.find(fn);
+    if (tp == fn_type_params_.end() || tp->second.empty()) return "";
+    auto pit = fn_param_types_.find(fn);
+    if (pit == fn_param_types_.end()) return "";
+    std::map<std::string, std::string> mapping;
+    auto arg_type = [&](size_t i) -> std::string {
+      if (i >= args.size() || !args[i]) return "Any";
+      const Annotation* a = annotation(result_.annotations, args[i]);
+      return a && !a->type_name.empty() ? a->type_name : "Any";
+    };
+    auto arg_type_args = [&](size_t i) -> std::vector<std::string> {
+      std::vector<std::string> out;
+      if (i < args.size() && args[i]) {
+        const Annotation* a = annotation(result_.annotations, args[i]);
+        if (a && !a->type_args.empty()) {
+          std::string cur;
+          for (char c : a->type_args) {
+            if (c == ',') { out.push_back(cur); cur.clear(); }
+            else cur += c;
+          }
+          if (!cur.empty()) out.push_back(cur);
+        }
+      }
+      return out;
+    };
+    for (size_t i = 0; i < pit->second.size() && i < args.size(); ++i) {
+      NodePtr pt = pit->second[i];
+      if (!pt || pt->kind != "TypeName") continue;
+      const std::string& pname = node_str(pt, "name");
+      bool is_tvar = std::find(tp->second.begin(), tp->second.end(), pname)
+                     != tp->second.end();
+      if (is_tvar) {
+        std::string t = arg_type(i);
+        if (t != "Any" && t != "Void") mapping[pname] = t;
+      } else {
+        auto ptypes = node_list(pt, "args");
+        auto atypes = arg_type_args(i);
+        for (size_t j = 0; j < ptypes.size() && j < atypes.size(); ++j) {
+          std::string tv = node_str(ptypes[j], "name");
+          if (!tv.empty() && atypes[j] != "Any") mapping[tv] = atypes[j];
+        }
+      }
+    }
+    std::string suffix;
+    for (const auto& tv : tp->second) {
+      auto it = mapping.find(tv);
+      if (it == mapping.end()) return "";  // not concrete
+      if (!suffix.empty()) suffix += "$";
+      suffix += it->second;
+    }
+    return suffix;
+  }
+
+  // 1:1 with larkin/checker.py::_type_test_descriptor (subset).
+  // Returns a JSON array as text, or "" when not runtime-testable.
+  std::string descriptor(const NodePtr& t) {
+    if (!t) return "";
+    const std::string& k = t->kind;
+    if (k == "TypeName") {
+      std::string name = node_str(t, "name");
+      if (name == "Any") return "[\"any\"]";
+      if (name == "Int") return "[\"int\"]";
+      if (name == "Float") return "[\"float\"]";
+      if (name == "Bool") return "[\"bool\"]";
+      if (name == "Str") return "[\"str\"]";
+      if (name == "Error") return "[\"error\"]";
+      std::string kind = decl_kinds_.count(name) ? decl_kinds_[name] : "";
+      if (kind.empty()) {
+        // Qualified name (module::Type): match on the short suffix.
+        size_t pos = name.rfind("::");
+        std::string short_name = pos == std::string::npos
+            ? name : name.substr(pos + 2);
+        auto it = decl_kinds_.find(short_name);
+        if (it != decl_kinds_.end()) kind = it->second;
+      }
+      if (kind.empty()) return "";
+      return "[\"" + kind + "\",\"" + name + "\"]";
+    }
+    if (k == "TypeOptional") {
+      std::string inner = descriptor(first_node(t, "inner"));
+      if (inner.empty()) return "";
+      return "[\"optional\"," + inner + "]";
+    }
+    if (k == "TypeArray") {
+      std::string inner = descriptor(first_node(t, "elem"));
+      if (inner.empty()) return "";
+      return "[\"array\"," + inner + "]";
+    }
+    if (k == "TypeTuple") {
+      std::string items;
+      for (const NodePtr& it : node_list(t, "items")) {
+        std::string d = descriptor(it);
+        if (d.empty()) return "";
+        if (!items.empty()) items += ",";
+        items += d;
+      }
+      return "[\"tuple\",[" + items + "]]";
+    }
+    return "";
+  }
 
   void unsupported(const std::string& reason) {
     if (result_.unsupported.empty()) result_.unsupported = reason;
@@ -219,6 +377,9 @@ class Checker {
         std::string name = node_str(decl, "name");
         fn_names_.push_back(name);
         fn_types_[name] = type_expr_name(first_node(decl, "ret"));
+        fn_type_params_[name] = node_str_list(decl, "type_params");
+        for (const NodePtr& p : node_list(decl, "params"))
+          fn_param_types_[name].push_back(first_node(p, "type"));
         if (node_str(decl, "abi") == "C") extern_fns_.insert(name);
       } else if (decl->kind == "GlobalDecl") {
         std::string name = node_str(decl, "name");
@@ -230,9 +391,14 @@ class Checker {
         result_.globals[meta.name] = meta;
       } else if (decl->kind == "StructDecl") {
         std::vector<std::string> fields;
-        for (const NodePtr& f : node_list(decl, "fields"))
-          fields.push_back(node_str(f, "name"));
+        for (const NodePtr& f : node_list(decl, "fields")) {
+          std::string fn = node_str(f, "name");
+          fields.push_back(fn);
+          struct_field_types_[node_str(decl, "name")][fn] =
+              type_expr_name(first_node(f, "type"));
+        }
         struct_fields_[node_str(decl, "name")] = fields;
+        decl_kinds_[node_str(decl, "name")] = "struct";
       } else if (decl->kind == "ImportDecl" ||
                  decl->kind == "TypeAliasDecl") {
         // Cross-module interfaces / aliases are later phases; keep annotation
@@ -245,17 +411,56 @@ class Checker {
         // annotated by their own bodies in a later phase.
         std::string dname = node_str(decl, "name");
         if (decl->kind == "ClassDecl") {
+          decl_kinds_[node_str(decl, "name")] = "class";
+          const std::string& cname = node_str(decl, "name");
+          bool is_team = node_bool(decl, "is_team");
+          for (const NodePtr& m : node_list(decl, "methods")) {
+            std::string mn = node_str(m, "name");
+            class_methods_[cname].insert(mn);
+            method_ret_[cname + "::" + mn] =
+                type_expr_name(first_node(m, "ret"));
+            if (is_team)
+              team_methods_[mn] = path_ + "::" + cname + "::" + mn;
+          }
+          if (NodePtr b = first_node(decl, "base"))
+            class_base_[cname] = node_str(b, "name");
           std::vector<std::string> fields;
-          for (const NodePtr& f : node_list(decl, "fields"))
-            fields.push_back(node_str(f, "name"));
+          for (const NodePtr& f : node_list(decl, "fields")) {
+            std::string fn = node_str(f, "name");
+            fields.push_back(fn);
+            struct_field_types_[cname][fn] =
+                type_expr_name(first_node(f, "type"));
+          }
           struct_fields_[dname] = fields;
           for (const NodePtr& m : node_list(decl, "methods"))
             fn_types_[node_str(m, "name")] =
                 type_expr_name(first_node(m, "ret"));
         } else if (decl->kind == "ImplDecl" || decl->kind == "TraitDecl") {
-          for (const NodePtr& m : node_list(decl, "methods"))
+          std::string target;
+          if (decl->kind == "ImplDecl") {
+            NodePtr t = first_node(decl, "type");
+            target = node_str(t, "name");
+          }
+          for (const NodePtr& m : node_list(decl, "methods")) {
             fn_types_[node_str(m, "name")] =
                 type_expr_name(first_node(m, "ret"));
+            std::string mn = node_str(m, "name");
+            if (!target.empty()) {
+              impl_methods_[target].insert(mn);
+              method_ret_[target + "::" + mn] =
+                  type_expr_name(first_node(m, "ret"));
+            }
+          }
+        }
+        if (decl->kind == "EnumDecl") {
+          decl_kinds_[node_str(decl, "name")] = "enum";
+          std::vector<std::string> vs;
+          for (const NodePtr& v : node_list(decl, "variants"))
+            vs.push_back(node_str(v, "name"));
+          enum_variants_[node_str(decl, "name")] = vs;
+          for (size_t i = 0; i < vs.size(); ++i)
+            result_.enum_variant_tags[node_str(decl, "name") + "::" + vs[i]] =
+                static_cast<int>(i);
         }
         (void)dname;
       } else {
@@ -277,16 +482,19 @@ class Checker {
     return {};
   }
 
-  void check_function(const NodePtr& decl) {
+  void check_function(const NodePtr& decl, const std::string& owner = "") {
     scopes_.clear();
     scopes_.emplace_back();
+    current_class_ = owner;
     for (const NodePtr& p : node_list(decl, "params")) {
       std::string name = node_str(p, "name");
-      scopes_.back()[name] = type_expr_name(first_node(p, "type"));
+      scopes_.back()[name] = (name == "self" && !owner.empty())
+          ? owner : type_expr_name(first_node(p, "type"));
     }
     NodePtr body = first_node(decl, "body");
     annotate(body);
     scopes_.pop_back();
+    current_class_.clear();
   }
 
   std::string infer(const NodePtr& n) {
@@ -317,10 +525,17 @@ class Checker {
       ann.type_name = "Tuple";
     } else if (k == "Var") {
       std::string name = node_str(n, "name");
+      if (name == "E" || name == "W" || name == "R") {
+        ann.binding_kind = "error_kind";
+        ann.fn_name = name;
+        ann.type_name = "Str";
+      } else {
       std::string local = lookup_local(name);
       if (!local.empty()) {
         ann.binding_kind = "local";
         ann.type_name = local;
+        auto ta = binding_type_args_.find(name);
+        if (ta != binding_type_args_.end()) ann.type_args = ta->second;
       } else if (is_builtin_name(name)) {
         ann.binding_kind = "builtin";
         ann.fn_name = name;
@@ -338,6 +553,7 @@ class Checker {
         ann.binding_kind = "local";
         ann.type_name = "Any";
       }
+      }
     } else if (k == "Call") {
       NodePtr callee = first_node(n, "callee");
       std::string cname;
@@ -345,12 +561,78 @@ class Checker {
       else if (callee && callee->kind == "Path") {
         auto segs = node_str_list(callee, "segments");
         if (!segs.empty()) cname = segs.back();
-        unsupported("qualified call");
+        // Enum variant construction: module::Enum::Variant(args...).
+        if (segs.size() >= 2 && enum_variants_.count(segs[segs.size() - 2])) {
+          const std::string& ename = segs[segs.size() - 2];
+          const auto& vs = enum_variants_[ename];
+          int tag = -1;
+          for (size_t i = 0; i < vs.size(); ++i)
+            if (vs[i] == cname) tag = static_cast<int>(i);
+          if (tag >= 0) {
+            ann.call_kind = "enum_variant";
+            ann.enum_type_name = path_ + "::" + ename;
+            ann.variant_tag = tag;
+            ann.type_name = ename;
+          } else unsupported("unknown enum variant " + cname);
+        } else if (!segs.empty()) {
+          ann.call_kind = "fn";
+          std::string joined;
+          for (const auto& s2 : segs) {
+            if (!joined.empty()) joined += "::";
+            joined += s2;
+          }
+          ann.target_name = joined;
+          ann.type_name = "Any";
+        } else unsupported("qualified call");
+      } else if (callee && callee->kind == "FieldAccess") {
+        // obj.method(args): impl methods are statically dispatched by the
+        // Python checker; class methods use virtual CALL_METHOD.
+        std::string objtype = annotate(first_node(callee, "obj"));
+        cname = node_str(callee, "name");
+        auto im = impl_methods_.find(objtype);
+        if (im != impl_methods_.end() && im->second.count(cname)) {
+          ann.call_kind = "impl_static";
+          ann.target_name = path_ + "::" + objtype + "::" + cname;
+          const NodeValue* ta = node_field(n, "type_args");
+          if (ta && ta->kind == NodeValue::Kind::List && !ta->list.empty()) {
+            std::string suffix;
+            for (const auto& it2 : ta->list) {
+              if (it2.kind != NodeValue::Kind::Node || !it2.node) continue;
+              if (!suffix.empty()) suffix += "$";
+              suffix += mangle_type(it2.node);
+            }
+            if (!suffix.empty()) ann.target_name += "$" + suffix;
+          }
+        } else {
+          ann.call_kind = "method";
+          ann.target_name = cname;
+        }
+        auto mr = method_ret_.find(objtype + "::" + cname);
+        ann.type_name = mr != method_ret_.end() ? mr->second : "Any";
       } else {
         annotate(callee);
       }
       for (const auto& arg : node_list(n, "args")) annotate(arg);
-      if (is_builtin_name(cname)) {
+      if (ann.call_kind == "enum_variant" || ann.call_kind == "method" ||
+          ann.call_kind == "impl_static") {
+        // Already resolved above; keep the annotation.
+      } else if (team_methods_.count(cname)) {
+        // Team methods are a function namespace: calls pass an implicit
+        // NIL receiver and address module::Team::method.
+        ann.call_kind = "team";
+        ann.target_name = team_methods_[cname];
+        ann.type_name = "Any";
+      } else if (decl_kinds_.count(cname) && decl_kinds_[cname] == "class") {
+        ann.call_kind = "construct";
+        ann.target_name = path_ + "::" + cname;
+        ann.type_name = cname;
+        // init may live on a base class (1:1 with Python's virtual init).
+        std::string owner = cname;
+        while (!class_methods_[owner].count("init") &&
+               class_base_.count(owner)) owner = class_base_[owner];
+        if (class_methods_[owner].count("init"))
+          ann.method_owner = path_ + "::" + owner + "::init";
+      } else if (is_builtin_name(cname)) {
         ann.call_kind = "builtin";
         ann.target_name = cname;
         ann.type_name = builtin_return(cname);
@@ -373,10 +655,44 @@ class Checker {
             suffix += mangle_type(item.node);
           }
           if (!suffix.empty()) ann.target_name += "$" + suffix;
+        } else {
+          std::string suffix = infer_mono(cname, node_list(n, "args"));
+          if (!suffix.empty()) ann.target_name += "$" + suffix;
         }
         ann.type_name = fn_types_[cname];
-      } else {
+      } else if (ann.call_kind.empty()) {
         ann.call_kind = "value";
+        ann.type_name = "Any";
+      }
+    } else if (k == "Path") {
+      // Qualified references: enum variants without a payload (Path, not
+      // Call) become a zero-argument MAKE_ENUM; everything else is a
+      // callable placeholder resolved at its call site.
+      auto segs = node_str_list(n, "segments");
+      std::string joined;
+      for (const auto& s2 : segs) {
+        if (!joined.empty()) joined += "::";
+        joined += s2;
+      }
+      bool variant = false;
+      if (segs.size() >= 2) {
+        const std::string& ename = segs[segs.size() - 2];
+        auto ev = enum_variants_.find(ename);
+        if (ev != enum_variants_.end()) {
+          for (size_t i = 0; i < ev->second.size(); ++i)
+            if (ev->second[i] == segs.back()) {
+              ann.binding_kind = "enum_variant";
+              ann.enum_type_name = path_ + "::" + ename;
+              ann.variant_tag = static_cast<int>(i);
+              ann.type_name = ename;
+              variant = true;
+              break;
+            }
+        }
+      }
+      if (!variant) {
+        ann.binding_kind = "fn";
+        ann.fn_name = joined;
         ann.type_name = "Any";
       }
     } else if (k == "Binary") {
@@ -392,12 +708,28 @@ class Checker {
       std::string op = node_str(n, "op");
       std::string t = annotate(first_node(n, "operand"));
       ann.type_name = (op == "!" || op == "not") ? "Bool" : t;
+    } else if (k == "TypeTest") {
+      annotate(first_node(n, "value"));
+      ann.test_desc = descriptor(first_node(n, "target"));
+      ann.type_name = "Bool";
+      if (ann.test_desc.empty()) unsupported("annotation for TypeTest");
     } else if (k == "Cast") {
       std::string from = annotate(first_node(n, "value"));
       std::string to = type_expr_name(first_node(n, "target"));
       ann.type_name = to;
-      ann.cast_kind = cast_pair(from, to);
-      if (ann.cast_kind.empty()) { unsupported("cast " + from + " to " + to); }
+      if (node_bool(n, "safe")) {
+        ann.test_desc = descriptor(first_node(n, "target"));
+        if (ann.test_desc.empty()) unsupported("safe cast descriptor");
+      } else if (is_subtype_expr(first_node(n, "target")) ||
+                 is_subtype_expr(first_node(n, "value")) ||
+                 (to != "Int" && to != "Float" && to != "Long" &&
+                  to != "Str" && to != "Bool" && to != "Char" &&
+                  to != "Any" && to != "Void")) {
+        ann.cast_kind = "subtype";
+      } else {
+        ann.cast_kind = cast_pair(from, to);
+        if (ann.cast_kind.empty()) { unsupported("cast " + from + " to " + to); }
+      }
     } else if (k == "Assign") {
       annotate(first_node(n, "target"));
       std::string t = annotate(first_node(n, "value"));
@@ -409,6 +741,33 @@ class Checker {
       std::string name = node_str(n, "name");
       if (!scopes_.empty()) scopes_.back()[name] = t;
       ann.type_name = t;
+      NodePtr init = first_node(n, "init");
+      if (init && init->kind == "StructLit") {
+        const Annotation* ia = annotation(result_.annotations, init);
+        std::vector<std::string> order;
+        if (ia) {
+          std::string cur;
+          for (char c : ia->field_order) {
+            if (c == ',') { order.push_back(cur); cur.clear(); }
+            else cur += c;
+          }
+          if (!cur.empty()) order.push_back(cur);
+        }
+        std::map<std::string, NodePtr> by_name;
+        for (const NodePtr& f : node_list(init, "fields"))
+          by_name[node_str(f, "name")] = f;
+        std::string joined;
+        for (const auto& fn : order) {
+          auto it = by_name.find(fn);
+          NodePtr val = it == by_name.end() ? nullptr
+                        : first_node(it->second, "value");
+          const Annotation* va = annotation(result_.annotations, val);
+          std::string vt = va && !va->type_name.empty() ? va->type_name : "Any";
+          if (!joined.empty()) joined += ",";
+          joined += vt;
+        }
+        if (!joined.empty()) binding_type_args_[name] = joined;
+      }
     } else if (k == "Block") {
       scopes_.emplace_back();
       auto items = node_list(n, "items");
@@ -425,8 +784,8 @@ class Checker {
       if (k == "ForExpr") {
         std::string name = node_str(n, "name");
         std::string iterable = annotate(first_node(n, "iterable"));
-        if (!scopes_.empty()) scopes_.back()[name] = "Any";
-        (void)iterable;
+        if (!scopes_.empty())
+          scopes_.back()[name] = iterable == "Str" ? "Char" : "Int";
       } else annotate(first_node(n, "cond"));
       scopes_.emplace_back();
       annotate(first_node(n, "body"));
@@ -475,16 +834,37 @@ class Checker {
       } else {
         auto it = struct_fields_.find(obj);
         if (it == struct_fields_.end()) {
-          unsupported("unresolved field " + field);
+          if (decl_kinds_.count(obj) && class_methods_[obj].count(field)) {
+            ann.field_index = -1;  // method reference, resolved by Call
+          } else unsupported("unresolved field " + field);
         } else {
           int idx = -1;
           for (size_t i = 0; i < it->second.size(); ++i)
             if (it->second[i] == field) idx = static_cast<int>(i);
-          if (idx < 0) unsupported("unknown field " + field);
+          if (idx < 0) {
+            if (class_methods_[obj].count(field)) ann.field_index = -1;
+            else unsupported("unknown field " + field);
+          }
           ann.field_index = idx;
         }
       }
+      auto sft = struct_field_types_.find(obj);
+      if (sft != struct_field_types_.end()) {
+        auto fit = sft->second.find(field);
+        if (fit != sft->second.end()) ann.type_name = fit->second;
+        else ann.type_name = "Any";
+      } else ann.type_name = "Any";
+    } else if (k == "LambdaExpr") {
+      scopes_.emplace_back();
+      for (const NodePtr& p : node_list(n, "params"))
+        scopes_.back()[node_str(p, "name")] =
+            type_expr_name(first_node(p, "type"));
+      annotate(first_node(n, "body"));
+      scopes_.pop_back();
       ann.type_name = "Any";
+    } else if (k == "SuperExpr") {
+      auto b = class_base_.find(current_class_);
+      ann.type_name = b != class_base_.end() ? b->second : current_class_;
     } else if (k == "RangeExpr") {
       annotate(first_node(n, "start"));
       annotate(first_node(n, "end"));
@@ -499,6 +879,20 @@ class Checker {
     } else if (k == "ContractAssert") {
       annotate(first_node(n, "cond"));
       ann.type_name = "Void";
+    } else if (k == "MatchExpr") {
+      // Arms hold real expressions: annotate bodies and guards so codegen
+      // sees the same call/field annotations as any other expression.
+      // Pattern bindings are locals inside their arm (1:1 with the Python
+      // checker's scoped declare in _test_pattern).
+      annotate(first_node(n, "subject"));
+      for (const NodePtr& arm : node_list(n, "arms")) {
+        scopes_.emplace_back();
+        collect_bindings(first_node(arm, "pattern"));
+        if (NodePtr g = first_node(arm, "guard")) annotate(g);
+        annotate(first_node(arm, "body"));
+        scopes_.pop_back();
+      }
+      ann.type_name = "Any";
     } else if (k == "BelieveExpr" || k == "LoopExpr" || k == "RaiseExpr" ||
                k == "MatchExpr" || k == "DeferStmt" || k == "GuardStmt" ||
                k == "TryExpr" || k == "DoWhileExpr" || k == "LambdaExpr" ||

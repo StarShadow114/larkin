@@ -136,7 +136,7 @@ users write:
   `lmm` and `.larkin-venv`, all of `stdlib/std/` (including **`std::py`** and
   `larkin/python_api.py` for the bidirectional Larkin–Python bridge), the
   LazyVim and VSCode extensions, `tools/build-compiler-elf.py`, the 30 example
-  projects, the 62 symmetric bilingual documents and the whole test suite.
+  projects, the 68 symmetric bilingual documents and the whole test suite.
   No phase may delete, stub out or weaken any of it. The Python line remains
   the golden oracle **and** the everyday toolchain; `cpp/` is a second
   compiler reading the same language and emitting to new targets. `no_std`
@@ -302,7 +302,8 @@ else in this README is still the Python 0.2.5 reference implementation.
   `--verbose` hit/miss reporting.
 * **Toolchain**: `build`, `run`, `check`, `fmt`, `test`, `task`, `new`, `debug`, `lko`,
   `nestle`, `decompile` (FlowerLarkin), `dump-tokens`, `dump-ast`, plus the LSP
-  server and the LazyVim/Neovim extension.
+  server, the LazyVim/Neovim extension, the VSCode extension and the Geany
+  filetypes / LSP Client configuration (see `docs/en/geany.md`).
 * **v0.2.2 interoperability**: `input()` for stdin, a bidirectional
   Larkin–Python bridge (`std::py` and `larkin.python_api`), textual hexadecimal
   `.lko` bytecode artifacts, the Nestle obfuscator and the FlowerLarkin
@@ -507,7 +508,7 @@ Individual gates (all must pass before a change is merged):
 ```bash
 python3 -m py_compile larkin/*.py        # compiler byte-compiles
 python3 ci/check-messages.py             # 155 codes present in en + zh
-python3 tools/check-docs.py              # 60 docs, symmetric, links, codes
+python3 tools/check-docs.py              # 68 docs, symmetric, links, codes
 ./bin/larkin fmt --check .               # formatting is canonical
 python3 tests/run_examples.py            # 30 example projects, byte-exact output
 ```
@@ -522,6 +523,15 @@ python3 -m unittest discover -s tests/incremental -t . -v
 python3 -m unittest discover -s tests/concurrency -t . -v
 python3 benchmarks/bench.py --runs 3     # compile + VM timings
 ```
+
+* **0.3.1-Snapshot1-Phase13**: the Geany editor line — custom `Larkin` and
+  `LarkinHeader` filetypes with C-lexer styling and grammar-mirrored keywords,
+  LSP Client configuration for `tools/larkin-lsp`, 18 template snippets, an
+  idempotent `install.sh` and `ci/geany-config.py` parity check. See
+  [Geany support](docs/en/geany.md) and
+  [What's new in v0.3.1](docs/en/version/v0.3.1.md#22-phase-13-c-front-end-parity-and-the-geany-editor-line).
+  The same phase continues the 1:1 C++ front-end translation (74 `dump-unit`
+  corpus matches, 0 mismatches, computed AOT gap still 0).
 
 ## Packaging the delivery
 

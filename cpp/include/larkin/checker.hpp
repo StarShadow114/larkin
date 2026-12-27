@@ -15,7 +15,7 @@ struct Annotation {
   std::string binding_kind;  // local | global | fn | builtin
   std::string fn_name;       // qualified callable name (short for builtins)
   std::string global_name;   // qualified global name
-  std::string call_kind;     // fn | builtin | value
+  std::string call_kind;     // fn | builtin | value | construct | method | team | impl_static
   std::string target_name;   // call target / mono key
   std::string type_name;     // inferred primitive type name
   std::string cast_kind;     // int_float, float_int, ...
@@ -23,6 +23,12 @@ struct Annotation {
   int field_index = -1;      // FIELD_GET / TUPLE_GET / FIELD_SET operand
   bool tuple_field = false;  // numeric `.0` field -> TUPLE_GET
   std::string field_order;   // comma-separated struct field order (MAKE_STRUCT)
+  // Phase 13: runtime type descriptor as JSON text for TYPE_IS / SAFE_CAST.
+  std::string test_desc;
+  std::string type_args;      // inferred concrete type args (comma-separated)
+  std::string enum_type_name;  // module::Enum for MAKE_ENUM
+  std::string method_owner;   // class whose init a construct must call
+  int variant_tag = -1;
 };
 
 using AnnotationMap = std::map<const Node*, Annotation>;
@@ -37,6 +43,8 @@ struct CheckResult {
   AnnotationMap annotations;
   std::map<std::string, GlobalMeta> globals;
   std::vector<std::string> diagnostics;  // codes only in this subset
+  // Phase 13: short "Enum::Variant" -> declared tag (for MatchExpr codegen).
+  std::map<std::string, int> enum_variant_tags;
   std::string unsupported;
 };
 

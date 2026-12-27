@@ -1900,3 +1900,39 @@ ci/run-tests.sh and .github/workflows/ci.yml.
 symmetric at 66 files. Honest boundary: same-frame exceptions only, static
 method dispatch, addresses for strings; ~20 front-end skips remain in
 ci/cpp-oracle.py and are not opcode gaps.
+
+## Phase 41 — Geany editor line + C++ front-end parity (0.3.1-Snapshot1-Phase13)
+
+User: "continue your work, then add Geany highlighting, LSP and completion".
+
+C++ checker/codegen extended 1:1 against the frozen Python 0.2.5 oracle:
+runtime type descriptors (TYPE_IS / SAFE_CAST), error-kind literals, enum
+variant construction + Path expressions, MatchExpr with scoped pattern
+bindings and pattern tests, method/impl/class lifting, generic monomorphisation
+(explicit, inferred, turbofish), construct DUP/CALL/POP, CALL_METHOD,
+impl_static and team namespaces, SuperExpr base-class receiver, DoWhileExpr,
+subcategory casts, struct field types, break/continue patching on
+the vector's LoopInfo (a copy-paste bug), and match line-table spans.
+defer lowering into nested try/finally (with handler ranges, matching
+thread::Mutex::with_lock byte-for-byte) completed. ci/cpp-oracle.py:
+dump-unit 60 -> 74 matching corpus files, 0 mismatches (78 matches including
+cpp/tests/runtime), 8 honest skips (handler-bearing TryExpr, LambdaExpr,
+macro preprocessing, diagnostic rendering, super/field chains, subcategory
+cast chains). spec/opcodes.yml untouched, AOT gap 0 (83/83).
+
+New editors/geany/: filetype_extensions.conf, filedefs/filetypes.Larkin.conf
+([styling=C], lexer_filetype=C, 41 primary + 11 secondary keywords mirrored
+from the TextMate grammar, typedefs, build commands),
+filedefs/filetypes.LarkinHeader.conf, plugins/lsp/lsp.conf (template with
+@LARKIN_REPO@, [all] enable_by_default / autocomplete_enable, [Larkin] and
+[LarkinHeader] cmd=tools/larkin-lsp), snippets.conf ([Larkin] 18 templates)
+and idempotent install.sh with .larkin-backup handling.
+
+New ci/geany-config.py: keyword parity against
+editors/vscode/syntaxes/larkin.tmLanguage.json, section checks, snippet
+syntax, resolved cmd and a real idempotent install in a temporary
+GEANY_CONFIG_DIR. Wired into ci/run-tests.sh and the Actions editors job
+(renamed "Editor integrations (VSCode + Geany)").
+tools/check-docs.py REQUIRED += geany.md; bilingual docs/en/geany.md and
+docs/zh/geany.md added; 68 symmetric files. Bilingual v0.3.1 section 22,
+README and PROJECT_LOG updated.

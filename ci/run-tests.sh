@@ -59,6 +59,10 @@ else
 fi
 echo
 
+echo "== Geany filetypes, LSP config and snippets =="
+"$PYTHON" ci/geany-config.py
+echo
+
 echo "== C++ compiler line (0.3.1-Snapshot1-Phase8) against the Python oracle =="
 if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   ./cpp/build.sh

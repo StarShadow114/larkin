@@ -63,7 +63,7 @@ jobs:
 
   # -------------------------------------------------------------- Editors
   editors:
-    name: VSCode extension (node --check + LSP smoke)
+    name: Editor integrations (VSCode + Geany)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +80,8 @@ jobs:
           node --check editors/vscode/scripts/smoke.js
       - name: LSP smoke test against the real larkin lsp
         run: node editors/vscode/scripts/smoke.js
+      - name: Geany filetypes, LSP config and snippets
+        run: python ci/geany-config.py
 
   # ------------------------------------------- C++ line, real architectures
   # ubuntu-latest is x86_64; ubuntu-24.04-arm is a native AArch64 runner.

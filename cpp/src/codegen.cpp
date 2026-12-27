@@ -52,6 +52,7 @@ std::vector<NodePtr> children(const NodePtr& n, const std::string& key) {
 struct LoopInfo {
   std::vector<int> break_jumps;
   int continue_jump = -1;
+  std::vector<int> continue_jumps;  // DoWhile: patched to the condition
 };
 
 class FunctionCompiler {
@@ -99,7 +100,13 @@ class FunctionCompiler {
     Json lines = Json::array();
     for (const auto& l : lines_) lines.push(l);
     fn.add("lines", std::move(lines));
-    fn.add("handlers", Json::array());
+    Json hs = Json::array();
+    for (const auto& h : handlers_) {
+      Json row = Json::array();
+      for (int v : h) row.push(Json::integer(v));
+      hs.push(std::move(row));
+    }
+    fn.add("handlers", std::move(hs));
     Json names = Json::array();
     for (const auto& n : local_names_) names.push(Json::string(n));
     fn.add("local_names", std::move(names));
@@ -113,6 +120,7 @@ class FunctionCompiler {
   UnitResult& out_;
   Span current_span_;
   std::vector<Json> code_, lines_, consts_;
+  std::vector<std::vector<int>> handlers_;
   std::map<std::string, int> const_index_;
   int locals_count_ = 0;
   std::vector<std::string> local_names_;
@@ -120,6 +128,7 @@ class FunctionCompiler {
   std::vector<LoopInfo> loops_;
   bool thunk_ = false;
   std::vector<std::pair<NodePtr, NodePtr>> beliefs_;
+  std::vector<int>* pattern_fail_jumps_ = nullptr;
   bool in_belief_ = false;
 
   static std::string type_name_of(const NodePtr& n) {
@@ -268,6 +277,11 @@ class FunctionCompiler {
     if (k == "NilLit") { emit(NIL, {}, n->span); return; }
     if (k == "Var") {
       std::string kind = a ? a->binding_kind : "local";
+      if (kind == "error_kind") {
+        push_const("str", Json::string(a && !a->fn_name.empty()
+                                       ? a->fn_name : node_str(n, "name")));
+        return;
+      }
       if (kind == "local") {
         int slot = lookup(node_str(n, "name"));
         if (slot < 0) { unsupported("unresolved local"); return; }
@@ -292,7 +306,40 @@ class FunctionCompiler {
     if (k == "Call") {
       std::string kind = a ? a->call_kind : "fn";
       auto args = children(n, "args");
-      if (kind == "builtin") {
+      if (kind == "enum_variant") {
+        for (const auto& arg : args) compile_expr(arg);
+        emit(MAKE_ENUM, {Json::string(a ? a->enum_type_name : ""),
+                         Json::integer(a ? a->variant_tag : 0),
+                         Json::integer(static_cast<int>(args.size()))}, n->span);
+      } else if (kind == "construct") {
+        // NEW_CLASS leaves the object on the stack; the init method then
+        // receives it as the implicit `self` (argc + 1).
+        emit(NEW_CLASS, {Json::string(a ? a->target_name : "")}, n->span);
+        if (a && !a->method_owner.empty()) {
+          emit(DUP, {}, n->span);
+          for (const auto& arg : args) compile_expr(arg);
+          emit(CALL, {Json::string(a->method_owner),
+                      Json::integer(static_cast<int>(args.size()) + 1)}, n->span);
+          emit(POP, {}, n->span);
+        }
+      } else if (kind == "team") {
+        emit(NIL, {}, n->span);  // implicit receiver
+        for (const auto& arg : args) compile_expr(arg);
+        emit(CALL, {Json::string(a ? a->target_name : ""),
+                    Json::integer(static_cast<int>(args.size()) + 1)}, n->span);
+      } else if (kind == "impl_static") {
+        NodePtr callee = first(n, "callee");
+        compile_expr(first(callee, "obj"));
+        for (const auto& arg : args) compile_expr(arg);
+        emit(CALL, {Json::string(a ? a->target_name : ""),
+                    Json::integer(static_cast<int>(args.size()) + 1)}, n->span);
+      } else if (kind == "method") {
+        NodePtr callee = first(n, "callee");
+        compile_expr(first(callee, "obj"));
+        for (const auto& arg : args) compile_expr(arg);
+        emit(CALL_METHOD, {Json::string(a ? a->target_name : ""),
+                           Json::integer(static_cast<int>(args.size()))}, n->span);
+      } else if (kind == "builtin") {
         std::string name = a ? a->target_name : "";
         if (name.rfind("builtin::", 0) != 0) name = "builtin::" + name;
         for (const auto& arg : args) compile_expr(arg);
@@ -306,6 +353,23 @@ class FunctionCompiler {
         compile_expr(first(n, "callee"));
         for (const auto& arg : args) compile_expr(arg);
         emit(CALL_VALUE, {Json::integer(args.size())}, n->span);
+      }
+      return;
+    }
+    if (k == "Path") {
+      const Annotation* pa = ann(n);
+      if (pa && pa->binding_kind == "enum_variant") {
+        emit(MAKE_ENUM, {Json::string(pa->enum_type_name),
+                         Json::integer(pa->variant_tag),
+                         Json::integer(0)}, n->span);
+      } else {
+        auto segs = node_str_list(n, "segments");
+        std::string joined;
+        for (const auto& s2 : segs) {
+          if (!joined.empty()) joined += "::";
+          joined += s2;
+        }
+        push_const("fn", Json::string(joined));
       }
       return;
     }
@@ -464,8 +528,27 @@ class FunctionCompiler {
       emit(opcode, {}, n->span);
       return;
     }
+    if (k == "TypeTest") {
+      if (!a || a->test_desc.empty()) { unsupported("codegen for TypeTest [a=" +
+          std::string(a ? a->test_desc : "NOANN") + "]"); return; }
+      bool ok = false;
+      Json desc = parse_json(a->test_desc, ok);
+      if (!ok) { unsupported("codegen for TypeTest"); return; }
+      compile_expr(first(n, "value"));
+      emit(TYPE_IS, {desc}, n->span);
+      if (node_bool(n, "negated")) emit(NOT, {}, n->span);
+      return;
+    }
     if (k == "Cast") {
-      if (node_bool(n, "safe")) { unsupported("safe cast"); return; }
+      if (node_bool(n, "safe")) {
+        if (!a || a->test_desc.empty()) { unsupported("safe cast"); return; }
+        bool ok = false;
+        Json desc = parse_json(a->test_desc, ok);
+        if (!ok) { unsupported("safe cast"); return; }
+        compile_expr(first(n, "value"));
+        emit(SAFE_CAST, {desc}, n->span);
+        return;
+      }
       int code = a ? cast_code(a->cast_kind) : -1;
       if (code < 0) { unsupported("cast " + (a ? a->cast_kind : "")); return; }
       compile_expr(first(n, "value"));
@@ -508,9 +591,11 @@ class FunctionCompiler {
       emit(POP, {}, n->span);
       emit(JUMP, {Json::integer(start)}, n->span);
       patch(exit_jump);
+      // break_jumps live on the vector's LoopInfo (BreakExpr writes there).
+      std::vector<int> breaks = loops_.back().break_jumps;
       loops_.pop_back();
       emit(NIL, {}, n->span);
-      for (int j : loop.break_jumps) patch_to(j, static_cast<int>(code_.size()) - 1);
+      for (int j : breaks) patch_to(j, static_cast<int>(code_.size()) - 1);
       return;
     }
     if (k == "ForExpr") { compile_for(n); return; }
@@ -527,8 +612,12 @@ class FunctionCompiler {
       return;
     }
     if (k == "ContinueExpr") {
-      if (!loops_.empty())
-        emit(JUMP, {Json::integer(loops_.back().continue_jump)}, n->span);
+      if (!loops_.empty()) {
+        LoopInfo& li = loops_.back();
+        if (li.continue_jump >= 0)
+          emit(JUMP, {Json::integer(li.continue_jump)}, n->span);
+        else li.continue_jumps.push_back(emit_jump(JUMP));
+      }
       emit(NIL, {}, n->span);
       return;
     }
@@ -557,13 +646,209 @@ class FunctionCompiler {
       compile_expr(first(n, "body"));
       emit(POP, {}, n->span);
       emit(JUMP, {Json::integer(start)}, n->span);
+      std::vector<int> breaks = loops_.back().break_jumps;
       loops_.pop_back();
       emit(NIL, {}, n->span);
-      for (int j : loop.break_jumps)
+      for (int j : breaks)
         patch_to(j, static_cast<int>(code_.size()) - 1);
       return;
     }
+    if (k == "DeferStmt") {
+      // 1:1 with larkin/codegen.py::_gen_DeferStmt (lowered by _lower_defers).
+      emit(NIL, {}, n->span);
+      return;
+    }
+    if (k == "SuperExpr") {
+      int slot = lookup("self");
+      if (slot < 0) { unsupported("codegen for SuperExpr"); return; }
+      emit(LOAD_LOCAL, {Json::integer(slot)}, n->span);
+      return;
+    }
+    if (k == "DoWhileExpr") {
+      LoopInfo loop;  // continue_jump stays -1 until the condition label
+      loops_.push_back(loop);
+      int body_start = static_cast<int>(code_.size());
+      scopes_.emplace_back();
+      compile_block(first(n, "body"), true);
+      scopes_.pop_back();
+      emit(POP, {}, n->span);
+      int cond_label = static_cast<int>(code_.size());
+      for (int j : loops_.back().continue_jumps) patch_to(j, cond_label);
+      compile_expr(first(n, "cond"));
+      int exit_jump = emit_jump(node_bool(n, "until") ? JUMP_IF_TRUE
+                                                     : JUMP_IF_FALSE);
+      emit(JUMP, {Json::integer(body_start)}, n->span);
+      patch(exit_jump);
+      std::vector<int> breaks = loops_.back().break_jumps;
+      loops_.pop_back();
+      emit(NIL, {}, n->span);
+      for (int j : breaks) patch_to(j, static_cast<int>(code_.size()) - 1);
+      return;
+    }
+    if (k == "TryExpr") {
+      // finally-only form (the shape _lower_defers produces); handler-bearing
+      // TryExpr stays an honest skip until its dispatch is ported.
+      NodePtr fin = first(n, "finally_body");
+      auto hs = children(n, "handlers");
+      if (!fin || !hs.empty()) { unsupported("codegen for TryExpr"); return; }
+      int entry_depth = 0;
+      int result_slot = new_temp();
+      int body_start = static_cast<int>(code_.size());
+      compile_block(first(n, "body"), false);
+      emit(STORE_LOCAL, {Json::integer(result_slot)}, n->span);
+      int body_end = static_cast<int>(code_.size());
+      int normal_jump = emit_jump(JUMP);
+      int dispatch_start = static_cast<int>(code_.size());
+      int error_slot = new_temp();
+      emit(STORE_LOCAL, {Json::integer(error_slot)}, n->span);
+      int raise_jump = emit_jump(JUMP);
+      int dispatch_end = static_cast<int>(code_.size());
+
+      int finally_normal = static_cast<int>(code_.size());
+      compile_block(fin, false);
+      emit(POP, {}, fin->span);
+      emit(LOAD_LOCAL, {Json::integer(result_slot)}, n->span);
+      // Python's emit_jump_placeholder inherits _current_span: the last
+      // compiled expression inside the finally body.
+      current_span_ = finally_body_first_span(fin);
+      int end_jump = emit_jump(JUMP);
+
+      int finally_raise = static_cast<int>(code_.size());
+      compile_block(fin, false);
+      emit(POP, {}, fin->span);
+      emit(LOAD_LOCAL, {Json::integer(error_slot)}, n->span);
+      emit(RAISE, {}, n->span);
+      patch_to(raise_jump, finally_raise);
+      handlers_.push_back({body_start, body_end, dispatch_start, entry_depth});
+      handlers_.push_back({dispatch_start, dispatch_end, finally_raise,
+                           entry_depth});
+      int end = static_cast<int>(code_.size());
+      patch_to(normal_jump, finally_normal);
+      patch_to(end_jump, end);
+      (void)entry_depth;
+      return;
+    }
+    if (k == "MatchExpr") {
+      compile_expr(first(n, "subject"));
+      int slot = new_temp();
+      emit(STORE_LOCAL, {Json::integer(slot)}, n->span);
+      std::vector<int> end_jumps, arm_fail_jumps;
+      for (const NodePtr& arm : children(n, "arms")) {
+        for (int j : arm_fail_jumps) patch_to(j, static_cast<int>(code_.size()));
+        arm_fail_jumps.clear();
+        pattern_fail_jumps_ = &arm_fail_jumps;
+        scopes_.emplace_back();
+        test_pattern(first(arm, "pattern"), slot);
+        if (NodePtr g = first(arm, "guard")) {
+          compile_expr(g);
+          arm_fail_jumps.push_back(emit_jump(JUMP_IF_FALSE));
+        }
+        compile_expr(first(arm, "body"));
+        end_jumps.push_back(emit_jump(JUMP));
+        scopes_.pop_back();
+        pattern_fail_jumps_ = nullptr;
+      }
+      for (int j : arm_fail_jumps) patch_to(j, static_cast<int>(code_.size()));
+      emit(NIL, {}, n->span);
+      int end = static_cast<int>(code_.size());
+      for (int j : end_jumps) patch_to(j, end);
+      return;
+    }
     unsupported("codegen for " + k);
+  }
+
+  int enum_tag_of(const NodePtr& p) {
+    std::string key = node_str(p, "qualifier");
+    if (!key.empty()) key += "::";
+    key += node_str(p, "name");
+    auto it = check_.enum_variant_tags.find(key);
+    if (it != check_.enum_variant_tags.end()) return it->second;
+    return 0;
+  }
+
+  // 1:1 with larkin/codegen.py::_test_pattern (stack-neutral tests).
+  void test_pattern(const NodePtr& p, int slot) {
+    if (!p) return;
+    const std::string& k = p->kind;
+    auto fail = [&]() {
+      if (pattern_fail_jumps_)
+        pattern_fail_jumps_->push_back(emit_jump(JUMP_IF_FALSE));
+    };
+    if (k == "WildcardPat") return;
+    if (k == "BindingPat") {
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      int binding = declare(node_str(p, "name"));
+      emit(STORE_LOCAL, {Json::integer(binding)}, p->span);
+      return;
+    }
+    if (k == "NilPat") {
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      push_const("nil", Json::null());
+      emit(EQ, {}, p->span);
+      fail();
+      return;
+    }
+    if (k == "LitPat") {
+      // Python uses push_const (not compile_expr) so the inherited
+      // current_span_ — the last compiled expression — stays unchanged.
+      NodePtr lit = first(p, "lit");
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      if (lit) {
+        const std::string& lk = lit->kind;
+        std::string tag = lk == "IntLit" ? "int" :
+                          lk == "FloatLit" ? "float" :
+                          lk == "StrLit" ? "str" :
+                          lk == "CharLit" ? "char" :
+                          lk == "BoolLit" ? "bool" : "nil";
+        push_const(tag, tag == "nil" ? Json::null() : literal_value(lit));
+      } else push_const("nil", Json::null());
+      emit(EQ, {}, p->span);
+      fail();
+      return;
+    }
+    if (k == "RangePat") {
+      const NodeValue* lo = node_field(p, "lo");
+      const NodeValue* hi = node_field(p, "hi");
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      push_const("int", Json::integer(lo && lo->kind == NodeValue::Kind::Int
+                                      ? lo->i : 0));
+      emit(GE, {}, p->span);
+      fail();
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      push_const("int", Json::integer(hi && hi->kind == NodeValue::Kind::Int
+                                      ? hi->i : 0));
+      emit(LE, {}, p->span);
+      fail();
+      return;
+    }
+    if (k == "TuplePat") {
+      int idx = 0;
+      for (const NodePtr& item : children(p, "items")) {
+        emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+        emit(TUPLE_GET, {Json::integer(idx++)}, p->span);
+        int item_slot = new_temp();
+        emit(STORE_LOCAL, {Json::integer(item_slot)}, p->span);
+        test_pattern(item, item_slot);
+      }
+      return;
+    }
+    if (k == "EnumPat") {
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      emit(ENUM_TAG, {}, p->span);
+      push_const("int", Json::integer(enum_tag_of(p)));
+      emit(EQ, {}, p->span);
+      fail();
+      int idx = 0;
+      for (const NodePtr& item : children(p, "payload")) {
+        emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+        emit(ENUM_GET, {Json::integer(idx++)}, p->span);
+        int item_slot = new_temp();
+        emit(STORE_LOCAL, {Json::integer(item_slot)}, p->span);
+        test_pattern(item, item_slot);
+      }
+      return;
+    }
+    unsupported("codegen for pattern " + k);
   }
 
   static Json literal_value(const NodePtr& n) {
@@ -583,10 +868,51 @@ class FunctionCompiler {
     emit(STORE_LOCAL, {Json::integer(slot)}, n->span);
   }
 
+  static Span finally_body_first_span(const NodePtr& fin) {
+    // Python's compile_expr sets _current_span = node.span for every
+    // sub-expression, so after compile_block(finally_body) returns it holds
+    // the deepest last sub-expression of the body's last item (e.g. the
+    // `self.handle` argument of the deferred call).
+    NodePtr n = fin;
+    if (!n) return Span{};
+    for (int guard = 0; guard < 32; ++guard) {
+      NodePtr last;
+      for (const auto& f : n->fields) {
+        if (f.second.kind == NodeValue::Kind::Node && f.second.node)
+          last = f.second.node;
+        else if (f.second.kind == NodeValue::Kind::List)
+          for (const auto& it : f.second.list)
+            if (it.kind == NodeValue::Kind::Node && it.node) last = it.node;
+      }
+      if (!last) break;
+      n = last;
+    }
+    return n->span;
+  }
+
   void compile_block(const NodePtr& block, bool scoped) {
     if (!block) return;
     if (scoped) scopes_.emplace_back();
-    auto items = children(block, "items");
+    std::vector<NodePtr> items = children(block, "items");
+    // 1:1 with larkin/codegen.py::_lower_defers: a defer wraps the rest of
+    // the block in a nested try/finally (LIFO exit semantics, no runtime
+    // defer stack). Reusing the original node pointers keeps checker
+    // annotations valid for the synthesised try body.
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (items[i]->kind != "DeferStmt") continue;
+      NodePtr fin = first(items[i], "body");
+      std::vector<NodePtr> rest(items.begin() + static_cast<long>(i) + 1,
+                                items.end());
+      NodePtr inner = make_node("Block", fin ? fin->span : block->span,
+                                {{"items", NodeValue::nodes(rest)}});
+      NodePtr tr = make_node("TryExpr", items[i]->span,
+          {{"body", NodeValue::nd(inner)},
+           {"handlers", NodeValue::nodes({})},
+           {"finally_body", NodeValue::nd(fin)}});
+      items.erase(items.begin() + static_cast<long>(i) + 1, items.end());
+      items[i] = tr;
+      break;
+    }
     for (size_t i = 0; i + 1 < items.size(); ++i) {
       const NodePtr& item = items[i];
       if (item->kind == "LetStmt") compile_let(item);
@@ -704,13 +1030,14 @@ class FunctionCompiler {
     loop.continue_jump = start;
     loops_.push_back(loop);
     compile_block(first(n, "body"), false);
+    std::vector<int> breaks = loops_.back().break_jumps;
     loops_.pop_back();
     scopes_.pop_back();
     emit(POP, {}, n->span);
     emit(JUMP, {Json::integer(start)}, n->span);
     patch_to(iter_next, static_cast<int>(code_.size()));
     emit(NIL, {}, n->span);
-    for (int j : loop.break_jumps) patch_to(j, static_cast<int>(code_.size()) - 1);
+    for (int j : breaks) patch_to(j, static_cast<int>(code_.size()) - 1);
   }
 };
 
@@ -725,12 +1052,36 @@ UnitResult compile_unit(const NodePtr& module, const std::string& module_path,
   }
   for (const NodePtr& decl : node_list(module, "decls")) {
     if (decl->kind == "ClassDecl" || decl->kind == "ImplDecl" ||
-        decl->kind == "TraitDecl" || decl->kind == "EnumDecl") {
-      // Python lifts class/trait/impl methods and enum helpers into their
-      // own bytecode functions; the C++ backend does not emit those yet.
-      out.unsupported = "method/enum function lifting for " + decl->kind;
-      out.functions.clear();
-      return out;
+        decl->kind == "TraitDecl") {
+      // 1:1 with larkin/codegen.py::ModuleCompiler.compile: lift each method
+      // into its own bytecode function named module::Class::method (or the
+      // fallback name derived from the impl's type).
+      std::string owner;
+      if (decl->kind == "ClassDecl") owner = node_str(decl, "name");
+      else if (decl->kind == "ImplDecl") {
+        owner = node_str(first(decl, "type"), "name");
+        if (owner.empty()) owner = node_str(decl, "type_name");
+        size_t pos = owner.rfind("::");
+        if (pos != std::string::npos) owner = owner.substr(pos + 2);
+      } else owner = node_str(decl, "name");
+      for (const NodePtr& m : node_list(decl, "methods")) {
+        if (!node_field(m, "body")) continue;
+        std::string name = module_path + "::" + owner + "::"
+                           + node_str(m, "name");
+        FunctionCompiler fc(m, name, module_path, check, out);
+        out.functions.push_back(fc.compile());
+        if (!out.unsupported.empty()) {
+          out.functions.clear();
+          return out;
+        }
+      }
+      continue;
+    }
+    if (decl->kind == "EnumDecl" || decl->kind == "StructDecl" ||
+        decl->kind == "TypeAliasDecl" || decl->kind == "ImportDecl" ||
+        decl->kind == "TeamDecl") {
+      // Python emits no functions for these declarations.
+      continue;
     }
     if (decl->kind == "FnDecl") {
       if (!node_field(decl, "body")) continue;
