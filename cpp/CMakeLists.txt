@@ -24,6 +24,7 @@ add_library(larkin_core STATIC
   src/core.cpp
   src/lexer.cpp
   src/macros.cpp
+  src/imports.cpp
   src/parser.cpp
   src/astdump.cpp
   src/checker.cpp

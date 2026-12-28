@@ -57,6 +57,7 @@ cpp/
 │   ├── core.hpp            Span / Json / Token / DiagnosticBag / Node
 │   ├── lexer.hpp           1:1 port of larkin/lexer.py
 │   ├── macros.hpp          inner attributes + declarative token macros
+│   ├── imports.hpp         import-interface resolution
 │   ├── parser.hpp          Snapshot 1 subset of larkin/parser.py
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
@@ -68,6 +69,7 @@ cpp/
     ├── core.cpp            tables, diagnostics, deterministic JSON writer
     ├── lexer.cpp           Unicode code-point lexer, 1:1 with Python
     ├── macros.cpp          1:1 port of larkin/macros.py (preprocess + expand)
+    ├── imports.cpp         module-table scan, import binding, exported types
     ├── parser.cpp          recursive-descent parser subset
     ├── astdump.cpp         canonical AST field order + dump-ast JSON
     ├── checker.cpp         checker→codegen annotations (subset)
@@ -117,8 +119,9 @@ It is also wired into `ci/run-tests.sh` and `.github/workflows/ci.yml`.
 
 ## What is deliberately missing
 
-The C++ front end now ports the lexer, parser, macro preprocessor, checker
-annotations and bytecode backend for the whole 0.2.5 corpus: qualified calls,
+The C++ front end now ports the lexer, parser, macro preprocessor, import
+interface resolution, checker annotations and bytecode backend for the whole
+0.2.5 corpus: qualified calls,
 field access with inheritance, runtime type tests and safe casts, class/impl/
 team methods and virtual `init`, exceptions with handlers and finally,
 `MatchExpr`, `DoWhileExpr`, `defer` lowering, generics/monomorphisation,
@@ -126,6 +129,13 @@ subcategories, closures and contracts. `ci/cpp-oracle.py` compares all 215
 corpus files with 0 mismatches (215 token streams, 177 ASTs, 80 bytecode
 units); files with diagnostics are reported as SKIP rather than a fake
 success.
+
+`ci/cpp-frontline.py` classifies all 215 corpus files so that no gap can
+hide behind a skip: 80 oracle matches, 86 extra C++ units without a
+standalone Python oracle, 31 diagnostic files, 5 declared later-snapshot
+gaps (destructuring bindings/`together`, destructuring `for`, cross-module
+return-type inference and extern declarations) and 13 negative diagnostic
+cases.
 
 Still missing: bilingual diagnostic rendering (155 codes), the language
 additions needed to write a real kernel (`volatile`, raw pointers, inline

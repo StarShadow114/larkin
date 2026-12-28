@@ -10,6 +10,7 @@ CXX=${CXX:-g++}
   -Wno-unused-parameter -I"$ROOT/include" \
   -DLARKIN_CPP_VERSION='"0.3.1-Snapshot1-Phase8"' \
   "$ROOT/src/core.cpp" "$ROOT/src/lexer.cpp" "$ROOT/src/macros.cpp" \
+  "$ROOT/src/imports.cpp" \
   "$ROOT/src/parser.cpp" \
   "$ROOT/src/astdump.cpp" "$ROOT/src/checker.cpp" "$ROOT/src/codegen.cpp" \
   "$ROOT/src/elf.cpp" "$ROOT/src/incremental.cpp" "$ROOT/src/project.cpp" "$ROOT/src/main.cpp" \

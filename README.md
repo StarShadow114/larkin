@@ -534,6 +534,9 @@ python3 benchmarks/bench.py --runs 3     # compile + VM timings
   corpus matches, 0 mismatches, computed AOT gap still 0); Phase 14 closes
   the last front-end skips (macros, closures, exception handlers) — see
   [§23 of What's new in v0.3.1](docs/en/version/v0.3.1.md#23-phase-14-the-last-front-end-passes).
+  Phase 15 adds import-interface resolution and `ci/cpp-frontline.py`, an
+  auditable coverage assertion over all 215 corpus files — see
+  [§24](docs/en/version/v0.3.1.md#24-phase-15-import-interfaces-and-an-auditable-coverage-boundary).
 
 ## Packaging the delivery
 

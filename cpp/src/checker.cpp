@@ -2,6 +2,7 @@
 // Mirrors the checker→codegen annotation contract documented in
 // docs/ARCHITECTURE.md §3 (binding_kind, call_kind, type, cast_kind).
 #include "larkin/checker.hpp"
+#include "larkin/imports.hpp"
 
 #include <algorithm>
 #include <set>
@@ -195,6 +196,7 @@ class Checker {
       : module_(module), path_(path), result_{} {}
 
   CheckResult run() {
+    load_imports();
     collect_decls();
     for (const NodePtr& decl : node_list(module_, "decls")) {
       if (decl->kind == "FnDecl" && node_field(decl, "body")) {
@@ -246,6 +248,9 @@ class Checker {
   int lambda_counter_ = 0;
   std::map<std::string, std::set<std::string>> impl_methods_;
   std::map<std::string, std::string> method_ret_;   // Type::method -> ret
+  std::map<std::string, std::string> import_bindings_;
+  std::set<std::string> import_modules_;
+  std::set<std::string> qualified_modules_;
   std::map<std::string, std::map<std::string, std::string>> struct_field_types_;
   std::vector<std::string> fn_names_;
   std::set<std::string> extern_fns_;    // Phase 5: `extern "C" fn` names
@@ -380,6 +385,37 @@ class Checker {
 
   void unsupported(const std::string& reason) {
     if (result_.unsupported.empty()) result_.unsupported = reason;
+  }
+
+  // Load interfaces of imported modules and bind their names. 1:1 subset of
+  // the Python checker's module-table / import resolution.
+  void load_imports() {
+    ImportedInterface ext = resolve_imports(module_, module_->span.file);
+    for (const auto& kv : ext.fn_types) fn_types_[kv.first] = kv.second;
+    for (const auto& kv : ext.struct_fields) {
+      if (!struct_fields_.count(kv.first)) struct_fields_[kv.first] = kv.second;
+    }
+    for (const auto& kv : ext.struct_field_types) {
+      if (!struct_field_types_.count(kv.first))
+        struct_field_types_[kv.first] = kv.second;
+    }
+    for (const auto& kv : ext.decl_kinds)
+      if (!decl_kinds_.count(kv.first)) decl_kinds_[kv.first] = kv.second;
+    for (const auto& kv : ext.enum_variants)
+      if (!enum_variants_.count(kv.first)) enum_variants_[kv.first] = kv.second;
+    for (const auto& kv : ext.class_methods)
+      class_methods_[kv.first].insert(kv.second.begin(), kv.second.end());
+    for (const auto& kv : ext.class_base)
+      if (!class_base_.count(kv.first)) class_base_[kv.first] = kv.second;
+    for (const auto& kv : ext.method_ret)
+      if (!method_ret_.count(kv.first)) method_ret_[kv.first] = kv.second;
+    for (const auto& kv : ext.team_methods)
+      if (!team_methods_.count(kv.first)) team_methods_[kv.first] = kv.second;
+    for (const auto& kv : ext.impl_methods)
+      impl_methods_[kv.first].insert(kv.second.begin(), kv.second.end());
+    import_bindings_ = std::move(ext.bindings);
+    import_modules_ = std::move(ext.modules);
+    qualified_modules_ = std::move(ext.qualified_modules);
   }
 
   void collect_decls() {
@@ -644,6 +680,10 @@ class Checker {
         ann.type_name = local;
         auto ta = binding_type_args_.find(name);
         if (ta != binding_type_args_.end()) ann.type_args = ta->second;
+      } else if (import_bindings_.count(name)) {
+        ann.binding_kind = "fn";
+        ann.fn_name = import_bindings_[name];
+        ann.type_name = "Any";
       } else if (is_builtin_name(name)) {
         ann.binding_kind = "builtin";
         ann.fn_name = name;
@@ -684,6 +724,10 @@ class Checker {
           } else unsupported("unknown enum variant " + cname);
         } else if (!segs.empty()) {
           ann.call_kind = "fn";
+          // `math::abs` where `math` is an imported module namespace becomes
+          // the qualified `util::math::abs`.
+          if (import_modules_.count(segs[0]) && import_bindings_.count(segs[0]))
+            segs[0] = import_bindings_[segs[0]];
           std::string joined;
           for (const auto& s2 : segs) {
             if (!joined.empty()) joined += "::";
@@ -752,6 +796,12 @@ class Checker {
         ann.call_kind = "extern_c";
         ann.target_name = cname;
         ann.type_name = fn_types_[cname];
+      } else if (import_bindings_.count(cname) &&
+                 !import_modules_.count(cname)) {
+        // Named import (`import { repeat }`) or an aliased item.
+        ann.call_kind = "fn";
+        ann.target_name = import_bindings_[cname];
+        ann.type_name = "Any";
       } else if (fn_types_.count(cname)) {
         ann.call_kind = "fn";
         ann.target_name = path_ + "::" + cname;
@@ -1041,7 +1091,10 @@ class Checker {
                k == "MatchExpr" || k == "DeferStmt" || k == "GuardStmt" ||
                k == "DoWhileExpr" || k == "LambdaExpr" ||
                k == "TogetherExpr" || k == "WithExpr" ||
-               k == "DestructureStmt" || k == "ErrorKindLit") {
+               k == "DestructureStmt" || k == "ErrorKindLit" ||
+               k == "TuplePat" || k == "StructPat" || k == "BindingPat" ||
+               k == "WildcardPat" || k == "LitPat" || k == "RangePat" ||
+               k == "EnumPat" || k == "ErrorPat") {
       // 0.2.5 expression surface: still annotate the sub-expressions so
       // diagnostics/local resolution stay in sync; code generation for the
       // constructs without a C++ backend is reported honestly as a skip.

@@ -180,6 +180,8 @@ jobs:
           uname -m
           ./cpp/build/larkin-cpp --version
           ./cpp/build/larkin-cpp emit-elf-targets
+      - name: C++ front-line coverage (no silent skips)
+        run: python ci/cpp-frontline.py
       - name: C++ line against the frozen Python 0.2.5 oracle
         run: |
           set +e

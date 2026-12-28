@@ -1969,3 +1969,36 @@ cpp/tests/runtime: 86 unit matches, 0 skips, 0 differences. AOT gap still
 Docs: bilingual v0.3.1 section 23 (-> 24 See also), cpp/README.md "What is
 deliberately missing" rewritten to the accurate boundary, README Phase 13
 entry updated, 68 symmetric bilingual docs, check-docs passes.
+
+## Phase 43 — Import interfaces + auditable coverage (0.3.1-Snapshot1-Phase15)
+
+User: "continue". Extended the C++ front end past single-file programs.
+
+New cpp/include/larkin/imports.hpp + cpp/src/imports.cpp: resolve_imports
+locates imported .lk files (importing dir, nearest project.yml/src,
+stdlib/std via repo root, .larkin-venv packages), loads them through the same
+preprocess/tokenize/parse chain, collects exported FnDecl/ClassDecl/
+StructDecl/EnumDecl/ImplDecl/GlobalDecl info (fields with inheritance, class
+methods and bases, enum variants, method return types, team/impl methods),
+and binds module namespaces, named imports (import {x}, from x import y),
+aliases and import *from spreads. parser.cpp stores the import flavour in the
+"kind" field (astdump renames it to import_kind) — resolved accordingly.
+
+checker.cpp: load_imports() before collect_decls() so inherited fields from
+imported base classes are visible; Var and Call branches use import_bindings_
+(functions/named items), Path callees rewrite the module prefix to the
+qualified namespace. Pattern node kinds added to the annotation surface.
+build.sh and CMakeLists.txt gain imports.cpp.
+
+Results: examples/class-modules/src/main.lk, examples/modules/src/main.lk,
+examples/multifile/src/main.lk and stdlib/std/crawler.lk no longer report
+unsupported on the import path; C++ dump-unit OK count 161 -> 165, oracle
+still 80/80 dump-unit matches, 215/215 tokens, 177 ASTs, 0 mismatches.
+
+New ci/cpp-frontline.py classifies all 215 corpus files and asserts no
+silent skips: 80 oracle matches, 86 extra C++ units, 31 diagnostic files,
+5 declared later-snapshot gaps (collab destructuring/together, syntax-all
+destructuring for, network-all + crawler cross-module type inference,
+VirtualASM cross-module externs), 13 negative diagnostic cases. Wired into
+ci/run-tests.sh and the Actions cpp job. Bilingual v0.3.1 section 24
+(-> 25 See also), cpp/README.md, README.md updated; 68 symmetric docs.
