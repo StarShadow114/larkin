@@ -270,3 +270,24 @@ consistency, instruction count) and, on an x86-64 host, assembles the amd64
 listing with the real system `gcc -c` and validates the resulting ET_REL /
 EM_X86_64 object. On the native AArch64 runner that real-assembler check is
 an honest static-only skip, since its gcc cannot assemble x86-64 text.
+
+## std::osdev — a tiny OS across architectures
+
+`../stdlib/std/osdev.lk` wraps the startup prologue every bare-metal target
+needs (stack, interrupt masking, serial controller, halt loop) behind four
+calls: `boot`, `arch`, `serial`, `halt`. The checker rewrites `osdev::*` to
+three builtins (`_osdev_boot`, `_osdev_arch`, `_osdev_halt`); `cpp/src/elf.cpp`
+lowers them per target and adds the compile-time architecture string to
+rodata. `../examples/osdev-tiny/` is the reference OS — 2 files, 8 lines —
+checked by `ci/osdev-budget.py` across six targets, including real QEMU boots
+of both bare images on GitHub Actions. See `docs/en/osdev.md`.
+
+### osdev architecture subpackages
+
+`../stdlib/std/osdev/{amd64,amd32,arm64,arm32}.lk` declare one shared API
+for UART, pmm/vmm/mmu, the exception table, panic and halt. The parent
+`std::osdev` re-exports it; `bare.target` selects which machine code
+`cpp/src/elf.cpp` emits (`lidt` + IDTR / `msr vbar_el1` + vector table,
+COM1 port I/O / PL011 MMIO). `ci/osdev-isa.py` derives and checks the
+AArch64 encodings. `pmm`/`vmm`/`mmu` hooks are declared but not yet
+lowered.

@@ -152,8 +152,9 @@ class BareOptions:
     """Bare-metal target settings (``bare:`` section).
 
     ``target`` names the AOT bare-metal image target, ``qemu`` is the QEMU
-    command with an ``{elf}`` placeholder, and ``serial`` records the output
-    device.  Kept in lockstep with the C++ line's ``project.cpp`` reader and
+    command with an ``{elf}`` placeholder, ``serial`` records the output
+    device and ``stdlib`` names the bare-metal standard library (``osdev``).
+    Kept in lockstep with the C++ line's ``project.cpp`` reader and
     ``spec/config-schema.yml``.
     """
 
@@ -161,6 +162,7 @@ class BareOptions:
     qemu: str = ""
     serial: str = "com1"
     framebuffer: str = ""
+    stdlib: str = ""
 
 
 @dataclass
@@ -476,7 +478,9 @@ _NESTLE_KEYS = frozenset(
 _DEPENDENCY_KEYS = frozenset({"git", "tag", "path"})
 _PACKAGE_KEYS = frozenset({"version", "registry"})
 _LMM_KEYS = frozenset({"registry", "venv", "timeout"})
-_BARE_KEYS = frozenset({"target", "qemu", "serial", "framebuffer"})
+_BARE_KEYS = frozenset(
+    {"target", "qemu", "serial", "framebuffer", "stdlib"}
+)
 _TASK_KEYS = frozenset({"command", "description"})
 _PACKAGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _TASK_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
@@ -764,6 +768,7 @@ class _ConfigValidator:
             framebuffer=self._string(
                 node, "framebuffer", "bare.framebuffer", ""
             ),
+            stdlib=self._string(node, "stdlib", "bare.stdlib", ""),
         )
 
     def _nestle(self) -> NestleOptions:

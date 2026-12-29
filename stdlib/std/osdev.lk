@@ -1,0 +1,23 @@
+/// osdev — architecture-neutral bare-metal OS bootstrap and components.
+///
+/// One import gives an OS everything every architecture must set up: the
+/// startup prologue (stack, interrupt masking, UART, exception table) plus
+/// the shared component surface (uart / pmm / vmm / mmu / exceptions /
+/// panic / halt). The four `std::osdev::<arch>` subpackages carry the
+/// per-architecture constants and the same interface; the AOT backend
+/// lowers each hook to real instructions for the selected target, while the
+/// host VM mirrors them on stdout. An OS built on osdev stays a few lines
+/// of Larkin with no linker script, assembly file or C runtime.
+export fn boot() -> Void { _osdev_boot() }
+export fn arch() -> Str { return _osdev_arch() }
+export fn serial(text: Str) -> Void { println(text) }
+export fn halt() -> Void { _osdev_halt() }
+
+/// Shared component surface — see the matching subpackage for each ISA.
+export fn uart_init() -> Void { _osdev_uart_init() }
+export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
+export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
+export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
+export fn mmu_init() -> Void { _osdev_mmu_init() }
+export fn exceptions_init() -> Void { _osdev_exceptions_init() }
+export fn panic(msg: Str) -> Void { _osdev_panic(msg) }

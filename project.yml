@@ -23,6 +23,7 @@ bare:
   target: bare-amd64
   qemu: "qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio"
   serial: com1
+  stdlib: osdev
 format:
   indent: 4
   max_width: 100

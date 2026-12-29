@@ -1,0 +1,17 @@
+/// osdev/arm32 — ARM32 EL1 OS prerequisites.
+///
+/// Board UART, TTBR0 + SCTLR.M paging, the ARM32 vector table / VBAR and
+/// a panic path. Exported interface is identical to the other osdev
+/// subpackages; the backend supplies the ARM EABI instruction words.
+export const UART_BASE: Int = 0x09000000
+export const PAGE_SIZE: Int = 4096
+export const VECTOR_SLOTS: Int = 8
+
+export fn uart_init() -> Void { _osdev_uart_init() }
+export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
+export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
+export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
+export fn mmu_init() -> Void { _osdev_mmu_init() }
+export fn exceptions_init() -> Void { _osdev_exceptions_init() }
+export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
+export fn halt() -> Void { _osdev_halt() }

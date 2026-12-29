@@ -234,6 +234,26 @@ jobs:
             tail -30 /tmp/runtime-ops.log | sed 's/^/::error::runtime-ops: /'
           fi
           exit "$rc"
+      - name: osdev subpackages — shared API + derived AArch64/i386 encodings
+        run: |
+          set +e
+          python ci/osdev-isa.py > /tmp/osdev-isa.log 2>&1
+          rc=$?
+          cat /tmp/osdev-isa.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/osdev-isa.log | sed 's/^/::error::osdev-isa: /'
+          fi
+          exit "$rc"
+      - name: osdev budget — <= 3 files, <= 20 lines, multi-arch boot
+        run: |
+          set +e
+          python ci/osdev-budget.py > /tmp/osdev-budget.log 2>&1
+          rc=$?
+          cat /tmp/osdev-budget.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/osdev-budget.log | sed 's/^/::error::osdev: /'
+          fi
+          exit "$rc"
       - name: --asm textual backend — six targets, real assembler on amd64
         run: |
           set +e

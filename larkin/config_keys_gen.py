@@ -19,7 +19,7 @@ CONFIG_KEYS = {
     "format": 'Formatter settings (indent, max_width, trailing_comma)',
     "test": 'Test discovery (dir, pattern)',
     "task": 'Named shell tasks run with larkin task <name>',
-    "bare": 'Bare-metal target settings (target, qemu, serial, framebuffer)',
+    "bare": 'Bare-metal target settings (target, qemu, serial, framebuffer, stdlib)',
     "extra_source_roots": 'Extra directories scanned for modules',
 }
 
@@ -40,7 +40,7 @@ CONFIG_KEYS_ZH = {
     "format": '格式化设置（indent、max_width、trailing_comma）',
     "test": '测试发现（dir、pattern）',
     "task": '由 larkin task <name> 运行的命名任务',
-    "bare": '裸机目标设置（target、qemu、serial、framebuffer）',
+    "bare": '裸机目标设置（target、qemu、serial、framebuffer、stdlib）',
     "extra_source_roots": '额外扫描模块的目录',
 }
 
@@ -51,7 +51,7 @@ SECTION_KEYS = {
     "test": ("dir", "pattern"),
     "nestle": ("output", "encrypt", "strip_debug", "mangle", "junk", "junk_count"),
     "lmm": ("registry", "venv", "timeout"),
-    "bare": ("target", "qemu", "serial", "framebuffer"),
+    "bare": ("target", "qemu", "serial", "framebuffer", "stdlib"),
     "task": ("command", "description"),
     "dependencies": ("path", "git", "tag"),
 }

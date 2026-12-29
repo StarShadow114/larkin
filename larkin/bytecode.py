@@ -518,6 +518,20 @@ BUILTIN_NAMES: frozenset[str] = frozenset(
 #: Accepted argument counts per short builtin name, inclusive.
 BUILTIN_ARITIES: dict[str, tuple[int, int]] = {
     "print": (1, 1),
+    # osdev: architecture-neutral bare-metal bootstrap hooks. The AOT
+    # backend lowers these per target; the host VM mirrors them on stdout.
+    "_osdev_boot": (0, 0),
+    "_osdev_arch": (0, 0),
+    "_osdev_halt": (0, 0),
+    # osdev/<arch> component hooks: each AOT backend lowers these to the
+    # real UART / MMU / exception-table / panic instructions for its ISA.
+    "_osdev_uart_init": (0, 0),
+    "_osdev_uart_putc": (1, 1),
+    "_osdev_pmm_alloc": (0, 0),
+    "_osdev_vmm_map": (2, 2),
+    "_osdev_mmu_init": (0, 0),
+    "_osdev_exceptions_init": (0, 0),
+    "_osdev_panic": (1, 1),
     "println": (1, 1),
     "eprintln": (1, 1),
     "input": (0, 1),

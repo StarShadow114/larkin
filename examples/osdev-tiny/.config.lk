@@ -1,0 +1,13 @@
+config {
+    name = "osdev-tiny"
+    version = "0.3.1-Snapshot1-Phase8"
+    entry = "src/main.lk"
+    output = "build/osdev-tiny.elf"
+
+    bare {
+        target = "bare-amd64"
+        qemu = "qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio"
+        serial = "com1"
+        stdlib = "osdev"
+    }
+}

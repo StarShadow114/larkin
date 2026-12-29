@@ -104,6 +104,26 @@ class Backend {
   virtual void add() = 0;                      // ADD
   virtual void sub() = 0;                      // SUB
   virtual void init_stack(uint64_t) {}         // bare-metal: sp is undefined
+  // ---- osdev: architecture bootstrap / shutdown hooks -------------------
+  // `std::osdev::boot()` and `std::osdev::halt()` lower to these. Defaults
+  // are no-ops on hosted targets; each bare-metal backend emits the real
+  // per-architecture prologue (interrupt disable, controller ready, halt).
+  virtual void osdev_boot() {}
+  virtual void osdev_halt() {}
+  // ---- osdev/<arch> components ------------------------------------------
+  // `false` = this backend has not implemented the hook yet, so the
+  // Translator reports an honest `unsupported` instead of emitting wrong
+  // machine code. Implemented by the two bare-metal backends.
+  virtual bool osdev_uart_init() { return false; }
+  virtual bool osdev_uart_putc() { return false; }
+  virtual bool osdev_pmm_alloc() { return false; }
+  virtual bool osdev_vmm_map() { return false; }
+  virtual bool osdev_mmu_init() { return false; }
+  virtual bool osdev_exceptions_init() { return false; }
+  virtual bool osdev_panic(const std::string&) { return false; }
+  // Address of the statically built exception table in the image, supplied
+  // by emit_elf / emit_kernel once rodata layout is fixed.
+  virtual void set_osdev_table(uint64_t /*addr*/) {}
   // Phase 5 C-ABI object backend hooks. Defaults keep every existing
   // backend's behaviour unchanged.
   virtual void push_num(int64_t v) { push_addr(static_cast<uint64_t>(v)); }
@@ -389,8 +409,58 @@ class BareArm64Backend : public Arm64Backend {
     mov_imm(3, addr);
     e_.u32(0x9100007F);            // mov sp, x3
   }
+  void osdev_boot() override {
+    // DAIF masked before any driver work, then the architecture components
+    // every AArch64 OS must bring up: PL011 UART + VBAR_EL1 vector table.
+    e_.u32(0xD50341DF);            // msr DAIFSet, #0x3
+    osdev_uart_init();
+    osdev_exceptions_init();
+  }
+  void osdev_halt() override {
+    e_.u32(0xD503205F);            // wfe
+    e_.u32(0x14000000);            // b .
+  }
+  void set_osdev_table(uint64_t addr) override { vbar_addr_ = addr; }
+  bool osdev_uart_init() override {
+    // PL011 (QEMU virt): disable, clear interrupts, 115200 baud, 8N1 with
+    // FIFO, then UARTEN|TXE. str w3,[x2,#off] writes real MMIO registers.
+    mov_imm(2, 0x09000000);
+    str_w3_off(0x30, 0);           // UARTCR = 0
+    str_w3_off(0x44, 0x7FF);      // UARTICR: clear all interrupts
+    str_w3_off(0x24, 13);         // UARTIBRD = 13
+    str_w3_off(0x28, 0);          // UARTFBRD = 0
+    str_w3_off(0x2C, 0x70);       // UARTLCR_H: WLEN8 + FEN
+    str_w3_off(0x30, 0x301);      // UARTCR: UARTEN | TXE
+    return true;
+  }
+  bool osdev_uart_putc() override {
+    pop_x0();                      // x0 = runtime char
+    mov_imm(2, 0x09000000);
+    e_.u32(0x39000040);            // strb w0, [x2]
+    return true;
+  }
+  bool osdev_exceptions_init() override {
+    if (!vbar_addr_) return false;
+    mov_imm(4, vbar_addr_);
+    e_.u32(0xD518C004);            // msr vbar_el1, x4
+    return true;
+  }
+  bool osdev_panic(const std::string& text) override {
+    pop_x0();                      // discard Str pointer
+    mov_imm(2, 0x09000000);
+    for (unsigned char ch : std::string("panic: ") + text) emit_char(ch);
+    emit_char('\n');
+    e_.u32(0xD503205F);            // wfe
+    e_.u32(0x14000000);            // b .
+    return true;
+  }
 
  private:
+  uint64_t vbar_addr_ = 0;
+  void str_w3_off(uint32_t off, uint32_t val) {
+    mov_imm(3, val);
+    e_.u32(0xB9000000u | ((off / 4) << 10) | (2u << 5) | 3u);
+  }
   void emit_char(unsigned char ch) {
     mov_imm(3, ch);                // movz x3, #ch (or movk chain)
     e_.u32(0x39000043);            // strb w3, [x2]
@@ -418,8 +488,60 @@ class BareAmd64Backend : public Amd32Backend {
     e_.u8(0xBC);                   // mov esp, imm32
     e_.u32(static_cast<uint32_t>(addr));
   }
+  void osdev_boot() override {
+    // osdev boot = per-architecture startup prologue + the OS components
+    // every target must bring up before drivers run.
+    e_.u8(0xFA);                   // cli — mask interrupts before drivers
+    osdev_uart_init();
+    osdev_exceptions_init();
+  }
+  void osdev_halt() override {
+    e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});   // cli; hlt; jmp .
+  }
+  void set_osdev_table(uint64_t addr) override { idtr_addr_ = addr; }
+  bool osdev_uart_init() override {
+    // 16550 COM1: DLAB on, divisor 1 (115200 baud), 8N1, FIFO enable,
+    // interrupts off. Each out writes a real I/O port.
+    out_port(0x3F8 + 3, 0x80);
+    out_port(0x3F8 + 0, 0x01);
+    out_port(0x3F8 + 1, 0x00);
+    out_port(0x3F8 + 3, 0x03);
+    out_port(0x3F8 + 2, 0xC7);
+    out_port(0x3F8 + 1, 0x00);
+    return true;
+  }
+  bool osdev_uart_putc() override {
+    e_.u8(0x58);                   // pop eax — runtime char from the stack
+    e_.u8(0xBA); e_.u32(0x3F8);   // mov edx, COM1
+    e_.u8(0xEE);                   // out dx, al
+    return true;
+  }
+  bool osdev_exceptions_init() override {
+    if (!idtr_addr_) return false;
+    // lidt [idtr] — real IDT register load; the 6-byte descriptor and the
+    // 256 gates live in the image's rodata, built by emit_elf/emit_kernel.
+    e_.bytes({0x0F, 0x01, 0x18, 0x05});
+    e_.u32(static_cast<uint32_t>(idtr_addr_));
+    return true;
+  }
+  bool osdev_panic(const std::string& text) override {
+    e_.u8(0x58);                   // pop eax — discard Str pointer
+    e_.u8(0xBA); e_.u32(0x3F8);
+    for (unsigned char ch : std::string("panic: ") + text) {
+      e_.u8(0xB0); e_.u8(ch); e_.u8(0xEE);
+    }
+    e_.u8(0xB0); e_.u8('\n'); e_.u8(0xEE);
+    e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});
+    return true;
+  }
 
  private:
+  uint64_t idtr_addr_ = 0;
+  void out_port(uint32_t port, uint8_t val) {
+    e_.u8(0xBA); e_.u32(port);     // mov edx, port
+    e_.u8(0xB0); e_.u8(val);       // mov al, val
+    e_.u8(0xEE);                   // out dx, al
+  }
   void emit_char(unsigned char ch) {
     e_.u8(0xB0); e_.u8(ch);       // mov al, #ch
     e_.u8(0xEE);                  // out dx, al
@@ -1544,6 +1666,7 @@ struct Translator {
   std::vector<ConstEntry>& consts;
   uint64_t newline_addr;
   std::string unsupported;
+  std::string arch_name;              // target name for _osdev_arch
   std::vector<StackSlot> stack;
   bool allow_extern = false;
   bool allow_kernel = false;
@@ -1701,6 +1824,60 @@ struct Translator {
             bool nl = arg1 == "builtin::println";
             be.write(fd, nl, newline_addr, s.len, s.text);
             stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1 == "builtin::_osdev_boot") {
+            // `osdev::boot()`: each bare-metal backend emits its own
+            // prologue; hosted targets keep the no-op default.
+            be.osdev_boot();
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_halt") {
+            be.osdev_halt();
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_arch") {
+            // Compile-time constant: the architecture name lives in rodata
+            // alongside the unit's other folded strings.
+            bool found = false;
+            for (const auto& c : consts)
+              if (c.tag == "str" && c.text == arch_name) {
+                be.push_addr(c.addr);
+                stack.push_back({Slot::Str, c.text.size(), c.text});
+                found = true;
+                break;
+              }
+            if (!found) fail("osdev arch constant missing");
+          } else if (arg1 == "builtin::_osdev_uart_init" ||
+                     arg1 == "builtin::_osdev_mmu_init" ||
+                     arg1 == "builtin::_osdev_exceptions_init") {
+            bool ok = arg1 == "builtin::_osdev_uart_init"
+                          ? be.osdev_uart_init()
+                          : (arg1 == "builtin::_osdev_mmu_init"
+                                 ? be.osdev_mmu_init()
+                                 : be.osdev_exceptions_init());
+            if (!ok) { fail("osdev component " + arg1 + " on this target");
+                       break; }
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_uart_putc") {
+            pop_slot();              // runtime character
+            if (!be.osdev_uart_putc()) {
+              fail("osdev uart_putc on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_pmm_alloc") {
+            if (!be.osdev_pmm_alloc()) {
+              fail("osdev pmm_alloc on this target"); break;
+            }
+            stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1 == "builtin::_osdev_vmm_map") {
+            pop_slot(); pop_slot();  // va, pa
+            if (!be.osdev_vmm_map()) {
+              fail("osdev vmm_map on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_panic") {
+            StackSlot msg = pop_slot();
+            if (!be.osdev_panic(msg.text)) {
+              fail("osdev panic on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
           } else if (arg1 == "builtin::CustomError" && allow_kernel) {
             // ErrorVal is a heap block with tag 55 and payload
             // [kind, code, message], matching OP_ERROR_KIND/CODE/FIELD.
@@ -2163,6 +2340,71 @@ std::vector<uint8_t> build_elf_header(const TargetInfo& t, uint64_t entry,
 
 }  // namespace
 
+// ---- osdev: architecture bootstrap constants -----------------------------
+static bool uses_osdev_arch(const Json& fn) {
+  const auto* arr = json_arr(fn, "code");
+  if (!arr) return false;
+  for (const Json& ins : *arr) {
+    if (ins.kind != Json::Kind::Array || ins.arr.size() < 2) continue;
+    if (ins.arr[0].kind == Json::Kind::Int && ins.arr[0].i == 20 &&
+        ins.arr[1].kind == Json::Kind::Str &&
+        ins.arr[1].s == "builtin::_osdev_arch") return true;
+  }
+  return false;
+}
+
+static bool uses_osdev_exceptions(const Json& fn) {
+  const auto* arr = json_arr(fn, "code");
+  if (!arr) return false;
+  for (const Json& ins : *arr) {
+    if (ins.kind != Json::Kind::Array || ins.arr.size() < 2) continue;
+    if (ins.arr[0].kind == Json::Kind::Int && ins.arr[0].i == 20 &&
+        ins.arr[1].kind == Json::Kind::Str) {
+      const std::string& n = ins.arr[1].s;
+      if (n == "builtin::_osdev_boot" ||
+          n == "builtin::_osdev_exceptions_init") return true;
+    }
+  }
+  return false;
+}
+
+// Build the architecture's exception table in rodata and return its address.
+// i386: a 6-byte IDTR descriptor + 256 IDT gates (gates are placeholders;
+// exception delivery itself is a later phase). AArch64: the 2 KiB-aligned
+// VBAR_EL1 vector table, 16 slots x 128 bytes, each starting with `b .`.
+static uint64_t emit_osdev_table(const std::string& target_name,
+                                 const TargetInfo* target, Emitter& rodata) {
+  uint64_t addr;
+  if (target_name == "bare-arm64") {
+    uint64_t cur = target->vaddr + target->hdrsize + rodata.out.size();
+    size_t pad = (2048 - (cur % 2048)) % 2048;
+    for (size_t i = 0; i < pad; ++i) rodata.u8(0);
+    addr = target->vaddr + target->hdrsize + rodata.out.size();
+    for (int slot = 0; slot < 16; ++slot) {
+      rodata.u32(0x14000000);            // b . (halt on any exception)
+      for (int i = 1; i < 32; ++i) rodata.u32(0);
+    }
+  } else {
+    addr = target->vaddr + target->hdrsize + rodata.out.size();
+    uint64_t idt = addr + 6;
+    rodata.u8(0xFF); rodata.u8(0x07);   // limit: 256 gates - 1
+    rodata.u32(static_cast<uint32_t>(idt));
+    for (int i = 0; i < 256 * 8; ++i) rodata.u8(0);
+  }
+  return addr;
+}
+
+static ConstEntry osdev_arch_const(const std::string& target_name,
+                                  const TargetInfo* target, Emitter& rodata) {
+  ConstEntry c;
+  c.tag = "str";
+  c.text = target_name;
+  c.addr = target->vaddr + target->hdrsize + rodata.out.size();
+  for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
+  rodata.u8(0);
+  return c;
+}
+
 ElfResult emit_elf(const std::vector<Json>& functions,
                    const std::string& entry_function,
                    const std::string& target_name) {
@@ -2209,6 +2451,12 @@ ElfResult emit_elf(const std::vector<Json>& functions,
     for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
     rodata.u8(0);
   }
+  if (uses_osdev_arch(*entry))
+    consts.push_back(osdev_arch_const(target_name, target, rodata));
+  uint64_t osdev_table = 0;
+  if (uses_osdev_exceptions(*entry) &&
+      (target_name == "bare-amd64" || target_name == "bare-arm64"))
+    osdev_table = emit_osdev_table(target_name, target, rodata);
   uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
   rodata.u8('\n'); rodata.u8(0);
 
@@ -2227,7 +2475,9 @@ ElfResult emit_elf(const std::vector<Json>& functions,
 
   if (target_name == "bare-arm64" || target_name == "bare-amd64")
     be->init_stack(target->vaddr + 0x10000);
+  if (osdev_table) be->set_osdev_table(osdev_table);
   Translator tr(*entry, *be, consts, newline_addr);
+  tr.arch_name = target_name;
   tr.run();
   if (!tr.unsupported.empty()) {
     result.unsupported = tr.unsupported;
@@ -2326,6 +2576,12 @@ class AsmBackend : public Backend {
     if (aarch64()) line("ldr x3, =" + hex(addr) + "  # initial sp");
     else if (arm32()) line("ldr sp, =" + hex(addr) + "  # initial sp");
     (void)addr;
+  }
+  void osdev_boot() override {
+    out_ += "    # osdev::boot — architecture bootstrap prologue\n";
+  }
+  void osdev_halt() override {
+    out_ += "    # osdev::halt — architecture halt loop\n";
   }
 
   size_t count() const { return count_; }
@@ -2442,6 +2698,11 @@ AsmResult emit_asm(const std::vector<Json>& functions,
     for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
     rodata.u8(0);
   }
+  if (uses_osdev_arch(*entry)) {
+    ConstEntry c = osdev_arch_const(target_name, target, rodata);
+    labels[c.addr] = ".LC" + std::to_string(consts.size());
+    consts.push_back(std::move(c));
+  }
   uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
 
   std::string body;
@@ -2450,6 +2711,7 @@ AsmResult emit_asm(const std::vector<Json>& functions,
   if (target_name == "bare-arm64" || target_name == "bare-amd64")
     be.init_stack(target->vaddr + 0x10000);
   Translator tr(*entry, be, consts, newline_addr);
+  tr.arch_name = target_name;
   tr.run();
   if (!tr.unsupported.empty()) { result.unsupported = tr.unsupported; return result; }
 
@@ -2710,8 +2972,17 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
         cs.push_back(std::move(c));
       }
     }
+    if (uses_osdev_arch(*f))
+      cs.push_back(osdev_arch_const(target_name, target, rodata));
     consts_by_fn.push_back(std::move(cs));
   }
+  uint64_t osdev_table = 0;
+  if (bare)
+    for (const Json* f : ordered)
+      if (uses_osdev_exceptions(*f)) {
+        osdev_table = emit_osdev_table(target_name, target, rodata);
+        break;
+      }
   uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
   rodata.u8('\n'); rodata.u8(0);
 
@@ -2726,6 +2997,7 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
   if (bare) { b32.reset(new KernelBareAmd64Backend(code)); be = b32.get(); }
   else { a64.reset(new KernelAmd64Backend(code)); be = a64.get(); }
   be->set_heap(target->vaddr + kHeapOffset);
+  if (osdev_table) be->set_osdev_table(osdev_table);
 
   // Startup stub: set up the stack on bare metal, then call the entry and
   // exit (syscall) or halt (cli;hlt;jmp .). `call` is patched after layout.
@@ -2749,6 +3021,7 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
     if (l && l->kind == Json::Kind::Int) locals = static_cast<int>(l->i);
     be->prologue(params, locals);
     Translator tr(f, *be, consts_by_fn[i], newline_addr);
+    tr.arch_name = target_name;
     tr.allow_kernel = true;
     tr.patches = &patches;
     tr.run();

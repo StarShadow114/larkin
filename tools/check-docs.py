@@ -49,6 +49,7 @@ REQUIRED = [
     "c-interop.md",
     "geany.md",
     "aot-coverage.md",
+    "osdev.md",
     "version/v0.2.md",
     "version/v0.2.1.md",
     "version/v0.2.2.md",

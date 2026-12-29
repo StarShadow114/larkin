@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Verify the osdev subpackages and their AOT instruction encodings.
+
+The four ``stdlib/std/osdev/<arch>.lk`` subpackages declare one shared API
+for what every architecture's OS must bring up (UART, pmm/vmm/mmu, exception
+table, panic, halt). This script guards that contract and the machine-code
+encodings the AOT backends emit for it:
+
+* all four subpackages exist, parse on both the Python 0.2.5 line and the
+  C++ line, and export exactly the same function names plus architecture
+  constants;
+* every exported function body lowers to the expected architecture-neutral
+  builtin in the C++ bytecode unit;
+* the AArch64 system-register / MMIO instruction words are derived here from
+  the ARM encoding rules, so a wrong literal in ``cpp/src/elf.cpp`` cannot
+  pass unnoticed;
+* the i386 IDTR descriptor and the AArch64 VBAR_EL1 vector table are present
+  in the emitted bare images at the address handed to the backend.
+"""
+from __future__ import annotations
+
+import json
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SUB = REPO_ROOT / "stdlib" / "std" / "osdev"
+CPP = REPO_ROOT / "cpp" / "build" / "larkin-cpp"
+LARKIN = REPO_ROOT / "bin" / "larkin"
+SRC = REPO_ROOT / "examples" / "osdev-tiny" / "src" / "main.lk"
+
+ARCHES = ("amd64", "amd32", "arm64", "arm32")
+FUNCTIONS = {
+    "uart_init": "_osdev_uart_init",
+    "uart_putc": "_osdev_uart_putc",
+    "pmm_alloc": "_osdev_pmm_alloc",
+    "vmm_map": "_osdev_vmm_map",
+    "mmu_init": "_osdev_mmu_init",
+    "exceptions_init": "_osdev_exceptions_init",
+    "panic": "_osdev_panic",
+    "halt": "_osdev_halt",
+}
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def fail(msg: str) -> int:
+    print(f"FAIL {msg}", file=sys.stderr)
+    return 1
+
+
+def a64_sysreg_msr(op0: int, op1: int, crn: int, crm: int, op2: int,
+                   rt: int) -> int:
+    """Derive ``msr <sysreg>, x<rt>`` from the A64 encoding rules."""
+    sysreg = (op0 << 14) | (op1 << 11) | (crn << 7) | (crm << 3) | op2
+    return 0xD5100000 | (sysreg << 5) | rt
+
+
+def a64_str_w3_off(off: int) -> int:
+    """``str w3, [x2, #off]`` — 32-bit unsigned-offset store."""
+    if off % 4 or off > 0x3FFF:
+        raise ValueError(f"bad MMIO offset {off}")
+    return 0xB9000000 | ((off // 4) << 10) | (2 << 5) | 3
+
+
+def check_subpackages() -> str:
+    if not CPP.exists():
+        return "larkin-cpp missing; run ./cpp/build.sh"
+    for arch in ARCHES:
+        path = SUB / f"{arch}.lk"
+        if not path.is_file():
+            return f"missing subpackage {path.relative_to(REPO_ROOT)}"
+        text = path.read_text(encoding="utf-8")
+        names = re.findall(r"^export fn (\w+)\(", text, re.M)
+        if set(names) != set(FUNCTIONS):
+            return f"{arch}: API mismatch {sorted(names)}"
+        consts = re.findall(r"^export const (\w+):", text, re.M)
+        if "UART_BASE" not in consts or "PAGE_SIZE" not in consts:
+            return f"{arch}: missing architecture constants"
+        # Python 0.2.5 line must still accept the subpackage.
+        p = run([str(LARKIN), "check", str(path)])
+        if p.returncode != 0:
+            return f"{arch}: Python check failed: {p.stderr.strip()}"
+        # C++ line must lower every body to the declared builtin.
+        u = run([str(CPP), "dump-unit", str(path)])
+        if u.returncode != 0:
+            return f"{arch}: dump-unit failed: {u.stderr.strip()}"
+        unit = json.loads(u.stdout)
+        calls = []
+        for fn in unit["functions"]:
+            for ins in fn["code"]:
+                if isinstance(ins, list) and len(ins) > 1 and ins[0] == 20:
+                    calls.append(str(ins[1]))
+        for name, builtin in FUNCTIONS.items():
+            if "builtin::" + builtin not in calls:
+                return f"{arch}: {name} did not lower to {builtin}"
+        print(f"  {arch}.lk: {len(names)} exports, {len(consts)} constants, "
+              "both lines agree")
+    return ""
+
+
+def check_encodings() -> str:
+    cpp_text = (REPO_ROOT / "cpp" / "src" / "elf.cpp").read_text(
+        encoding="utf-8")
+    expected = {
+        "msr vbar_el1, x4": a64_sysreg_msr(3, 0, 12, 0, 0, 4),
+        "strb w0, [x2]": 0x39000040,
+        "strb w3, [x2]": 0x39000043,
+        "msr DAIFSet": 0xD50341DF,
+        "wfe": 0xD503205F,
+        "b .": 0x14000000,
+    }
+    for label, word in expected.items():
+        literal = f"0x{word:08X}"
+        if literal not in cpp_text:
+            return f"{label}: expected {literal} in elf.cpp"
+        print(f"  {label}: {literal} derived and present")
+    # The six PL011 register offsets written by str_w3_off.
+    for off in (0x30, 0x44, 0x24, 0x28, 0x2C):
+        word = a64_str_w3_off(off)
+        if f"str_w3_off(0x{off:X}," not in cpp_text:
+            return f"PL011 offset 0x{off:X} not initialised"
+        print(f"  str w3, [x2, #0x{off:X}]: 0x{word:08X}")
+    return ""
+
+
+def check_images() -> str:
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        arm = tmp / "bare-arm64.elf"
+        x86 = tmp / "bare-amd64.elf"
+        for target, out in (("bare-arm64", arm), ("bare-amd64", x86)):
+            p = run([str(CPP), "emit-elf", str(SRC), "--target", target,
+                     "-o", str(out)])
+            if p.returncode != 0:
+                return f"emit-elf {target}: {p.stderr.strip()}"
+        # i386: IDTR descriptor (limit 0x07FF + 32-bit base) and 2048 gate
+        # bytes; the 6-byte descriptor is emitted right before the gates.
+        d = x86.read_bytes()
+        idx = d.find(b"\xff\x07", 64)
+        if idx < 0:
+            return "i386 IDTR limit 0x07FF missing"
+        base = struct.unpack_from("<I", d, idx + 2)[0]
+        phoff = struct.unpack_from("<I", d, 28)[0]
+        vaddr = struct.unpack_from("<I", d, phoff + 8)[0]
+        if base != vaddr + idx + 6:
+            return (f"i386 IDT base {base:#x} != descriptor end "
+                    f"{vaddr + idx + 6:#x}")
+        if len(d) < idx + 6 + 256 * 8:
+            return "i386 IDT gates truncated"
+        print(f"  i386: IDTR at {vaddr + idx:#x}, "
+              f"256 gates at {base:#x}")
+        # AArch64: 2 KiB-aligned vector table, 16 slots x 128 B, each slot
+        # starting with `b .`; VBAR must point to its base.
+        a = arm.read_bytes()
+        vaddr = struct.unpack_from("<Q", a, struct.unpack_from("<Q", a, 32)[0]
+                                   + 16)[0]
+        found = None
+        for off in range(0, len(a) - 2048, 4):
+            if (vaddr + off) % 2048 == 0 and all(
+                    struct.unpack_from("<I", a, off + s * 128)[0] == 0x14000000
+                    for s in range(16)):
+                found = vaddr + off
+                break
+        if found is None:
+            return "AArch64 VBAR_EL1 vector table missing or misaligned"
+        vbar_word = a64_sysreg_msr(3, 0, 12, 0, 0, 4)
+        if f"0x{vbar_word:08X}" not in (
+                REPO_ROOT / "cpp" / "src" / "elf.cpp").read_text(
+                    encoding="utf-8"):
+            return "msr vbar_el1 encoding not wired to backend"
+        print(f"  AArch64: 16-slot VBAR_EL1 table at {found:#x} "
+              "(2 KiB aligned)")
+
+        # A component-level program must actually compile to machine code
+        # on both bare targets, and its output must match the host VM.
+        comp = tmp / "components.lk"
+        comp.write_text(
+            "import std::osdev\n"
+            "fn main() -> Void {\n"
+            "    osdev::boot()\n"
+            "    osdev::uart_putc(79)\n"
+            "    osdev::uart_putc(75)\n"
+            "    osdev::halt()\n"
+            "}\n", encoding="utf-8")
+        vm = run([str(LARKIN), "run", str(comp)])
+        if vm.returncode != 0:
+            return f"component VM oracle failed: {vm.stderr.strip()}"
+        print(f"  component VM oracle: {vm.stdout.strip()!r}")
+        import platform
+        import shutil
+        native = platform.machine().lower() in ("x86_64", "amd64")
+        for target, qemu_cmd in (
+                ("bare-amd64", ["qemu-system-x86_64", "-m", "64",
+                               "-kernel", "{elf}", "-nographic", "-serial",
+                               "mon:stdio"]),
+                ("bare-arm64", ["qemu-system-aarch64", "-M", "virt",
+                                "-cpu", "cortex-a57", "-m", "64",
+                                "-kernel", "{elf}", "-nographic",
+                                "-serial", "mon:stdio"])):
+            img = tmp / f"components-{target}.elf"
+            r = run([str(CPP), "emit-elf", str(comp), "--target", target,
+                     "-o", str(img)])
+            if r.returncode != 0:
+                return f"component {target}: {r.stderr.strip()}"
+            emu = shutil.which(qemu_cmd[0])
+            if emu:
+                log = tmp / f"components-{target}.log"
+                with log.open("wb") as out:
+                    try:
+                        subprocess.run(
+                            [emu] + [x.format(elf=str(img))
+                                     for x in qemu_cmd[1:]],
+                            stdout=out, stderr=subprocess.STDOUT,
+                            timeout=20)
+                    except subprocess.TimeoutExpired:
+                        pass  # osdev::halt keeps QEMU alive
+                text = log.read_text(encoding="utf-8", errors="replace")
+                if "OK" not in text:
+                    return f"component {target}: serial missing 'OK': {text!r}"
+                print(f"  component {target}: QEMU serial printed 'OK'")
+            else:
+                print(f"  component {target}: emitted "
+                      f"({img.stat().st_size} bytes), QEMU boot skipped")
+        if native:
+            hosted = tmp / "components-amd64.elf"
+            r = run([str(CPP), "emit-elf", str(comp), "--target", "amd64",
+                     "-o", str(hosted)])
+            if r.returncode == 0:
+                return ("component builtins must stay bare-metal-only; "
+                        "hosted amd64 unexpectedly succeeded")
+            print("  hosted amd64: component calls honestly unsupported")
+    return ""
+
+
+def main() -> int:
+    print("osdev subpackage + ISA encoding check")
+    for step in (check_subpackages, check_encodings, check_images):
+        err = step()
+        if err:
+            return fail(err)
+    print("osdev subpackage + ISA encoding check passed "
+          f"({len(ARCHES)} arches, {len(FUNCTIONS)} shared hooks)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

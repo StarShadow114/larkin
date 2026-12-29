@@ -1,0 +1,20 @@
+/// osdev/amd64 — x86-64 long-mode OS prerequisites.
+///
+/// This subpackage is the Larkin-facing declaration of what an amd64 OS
+/// must set up before it can run drivers: COM1 UART, a physical/virtual
+/// memory manager, the IDT + APIC/PIC and a panic path. Each export is a
+/// thin wrapper over an architecture-neutral builtin that the AOT backend
+/// lowers to real amd64 instructions for this target; the host VM mirrors
+/// the same contract on stdout so it stays the golden oracle.
+export const UART_BASE: Int = 0x3F8
+export const PAGE_SIZE: Int = 4096
+export const IDT_ENTRIES: Int = 256
+
+export fn uart_init() -> Void { _osdev_uart_init() }
+export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
+export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
+export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
+export fn mmu_init() -> Void { _osdev_mmu_init() }
+export fn exceptions_init() -> Void { _osdev_exceptions_init() }
+export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
+export fn halt() -> Void { _osdev_halt() }

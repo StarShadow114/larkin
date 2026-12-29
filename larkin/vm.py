@@ -2768,6 +2768,52 @@ class VM:
         value = self._ccall("channel_recv", "channel_recv", args[0], args[1])
         return NIL if self._threads().is_channel_sentinel(value) else value
 
+    def _builtin__osdev_boot(self, args: list[Any]) -> Any:
+        """Host stand-in for the architecture bootstrap prologue."""
+        return NIL
+
+    def _builtin__osdev_arch(self, args: list[Any]) -> Any:
+        """The host VM is not a bare-metal target; AOT returns the target."""
+        return "host"
+
+    def _builtin__osdev_halt(self, args: list[Any]) -> Any:
+        """Host stand-in for ``cli; hlt`` / ``wfe; b .``."""
+        return NIL
+
+    def _builtin__osdev_uart_init(self, args: list[Any]) -> Any:
+        """Host stand-in for UART controller setup."""
+        return NIL
+
+    def _builtin__osdev_uart_putc(self, args: list[Any]) -> Any:
+        """Host stand-in: emit one character on stdout."""
+        ch = args[0]
+        if isinstance(ch, int) and 0 <= ch < 128:
+            sys.stdout.write(chr(ch))
+            sys.stdout.flush()
+        return NIL
+
+    def _builtin__osdev_pmm_alloc(self, args: list[Any]) -> Any:
+        """Host stand-in for a physical frame allocation (page-aligned)."""
+        self._osdev_next_frame = getattr(self, "_osdev_next_frame", 0) + 4096
+        return self._osdev_next_frame
+
+    def _builtin__osdev_vmm_map(self, args: list[Any]) -> Any:
+        """Host stand-in for a page-table mapping."""
+        return NIL
+
+    def _builtin__osdev_mmu_init(self, args: list[Any]) -> Any:
+        """Host stand-in for enabling paging."""
+        return NIL
+
+    def _builtin__osdev_exceptions_init(self, args: list[Any]) -> Any:
+        """Host stand-in for installing the exception vector table."""
+        return NIL
+
+    def _builtin__osdev_panic(self, args: list[Any]) -> Any:
+        """Host stand-in prints the panic line to stdout."""
+        print(f"panic: {args[0]}" if len(args) == 1 else f"panic: {args}")
+        return NIL
+
     def _builtin__async_spawn(self, args: list[Any]) -> Any:
         name, arguments = args
         if type(name) is not str or not isinstance(arguments, list):

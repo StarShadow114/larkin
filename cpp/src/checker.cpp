@@ -117,6 +117,9 @@ const std::set<std::string>& builtins() {
       "_net_udp_send_b64", "_path_abspath", "_path_basename", "_path_dirname",
       "_path_exists", "_path_extname", "_path_join", "_path_normpath",
       "_py_call", "_py_call_value", "_py_eval", "_py_exec", "_py_getattr",
+      "_osdev_arch", "_osdev_boot", "_osdev_exceptions_init", "_osdev_halt",
+      "_osdev_mmu_init", "_osdev_panic", "_osdev_pmm_alloc",
+      "_osdev_uart_init", "_osdev_uart_putc", "_osdev_vmm_map",
       "_py_import", "_py_is_none", "_py_setattr", "_py_to_bool",
       "_py_to_float", "_py_to_int", "_py_to_str", "_py_type", "_random_choice",
       "_random_float", "_random_int", "_random_seed", "_random_shuffle",
@@ -188,6 +191,15 @@ std::string type_expr_name(const NodePtr& n) {
 }
 
 std::string builtin_return(const std::string& name) {
+  if (name == "_osdev_arch" || name == "_osdev_uart_init" ||
+      name == "_osdev_uart_putc" || name == "_osdev_pmm_alloc" ||
+      name == "_osdev_vmm_map" || name == "_osdev_mmu_init" ||
+      name == "_osdev_exceptions_init" || name == "_osdev_panic" ||
+      name == "_osdev_halt" || name == "_osdev_boot") {
+    if (name == "_osdev_arch") return "Str";
+    if (name == "_osdev_pmm_alloc") return "Int";
+    return "Void";
+  }
   if (name == "str" || name == "input" || name == "_fs_read" ||
       name == "_fs_readline" || name == "_py_to_str" || name == "_json_stringify")
     return "Str";
@@ -198,6 +210,33 @@ std::string builtin_return(const std::string& name) {
     return "Float";
   if (name == "print" || name == "println" || name == "eprintln") return "Void";
   return "Any";
+}
+
+// 1:1 with stdlib/std/osdev.lk's exported surface. Each hook maps to the
+// builtin the AOT backend lowers per target; `serial` is the host-neutral
+// println alias used for the boot console.
+static const char* osdev_builtin(const std::string& name) {
+  if (name == "boot") return "_osdev_boot";
+  if (name == "arch") return "_osdev_arch";
+  if (name == "halt") return "_osdev_halt";
+  if (name == "serial") return "println";
+  // osdev/<arch> component surface: one interface for all four targets.
+  if (name == "uart_init") return "_osdev_uart_init";
+  if (name == "uart_putc") return "_osdev_uart_putc";
+  if (name == "pmm_alloc") return "_osdev_pmm_alloc";
+  if (name == "vmm_map") return "_osdev_vmm_map";
+  if (name == "mmu_init") return "_osdev_mmu_init";
+  if (name == "exceptions_init") return "_osdev_exceptions_init";
+  if (name == "panic") return "_osdev_panic";
+  return nullptr;
+}
+
+// `import std::osdev` binds `osdev`; `import std::osdev::arm64` binds the
+// subpackage name. Both are lowered straight to builtins on the AOT line so
+// a freestanding OS needs no second compiled unit and no linker.
+static bool is_osdev_namespace(const std::string& head) {
+  return head == "osdev" || head == "amd64" || head == "amd32" ||
+         head == "arm64" || head == "arm32";
 }
 
 class Checker {
@@ -735,6 +774,15 @@ class Checker {
             ann.variant_tag = tag;
             ann.type_name = ename;
           } else unsupported("unknown enum variant " + cname);
+        } else if (segs.size() >= 2 && is_osdev_namespace(segs[0]) &&
+                   osdev_builtin(segs[1]) != nullptr) {
+          // `import std::osdev`: the module is a thin Larkin wrapper around
+          // architecture-neutral bootstrap hooks. On the AOT line these
+          // calls are lowered straight to builtins so no second compiled
+          // unit (and no linker) is needed for a freestanding OS.
+          ann.call_kind = "builtin";
+          ann.target_name = osdev_builtin(segs[1]);
+          ann.type_name = builtin_return(ann.target_name);
         } else if (!segs.empty()) {
           ann.call_kind = "fn";
           // `math::abs` where `math` is an imported module namespace becomes

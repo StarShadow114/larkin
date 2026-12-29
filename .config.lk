@@ -29,6 +29,7 @@ config {
         target = "bare-amd64"
         qemu = "qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio"
         serial = "com1"
+        stdlib = "osdev"
     }
 
     format {

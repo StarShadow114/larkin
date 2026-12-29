@@ -137,12 +137,17 @@ def static_instruction_check(data: bytes, target: str,
     if target == "bare-arm64":
         allowed_exact = {0xD4000001, 0x910043FF, 0xF81F0FE0, 0xF81F0FE1,
                          0xF84107E0, 0xF84107E1, 0x8B010000, 0xCB010000,
-                         0x39000043, 0xD503205F, 0x14000000,
-                         0x9100007F}
+                         0x39000043, 0xD503205F, 0x14000000, 0x9100007F,
+                         # osdev/<arch> components: PL011 MMIO, VBAR_EL1,
+                         # runtime putc and DAIF masking.
+                         0x39000040, 0xD518C004, 0xD50341DF}
         for w in words:
             if w in allowed_exact:
                 continue
             if (w & 0xFF800000) in (0xD2800000, 0xF2800000):  # movz / movk
+                continue
+            # str w3, [x2, #imm12*4] — PL011 register writes
+            if (w & 0xFFC003FF) == 0xB9000043:
                 continue
             return f"unexpected bare AArch64 instruction {w:#010x}"
         if 0xD4000001 in words:

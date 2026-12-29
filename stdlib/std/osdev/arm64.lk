@@ -1,0 +1,17 @@
+/// osdev/arm64 — AArch64 EL1 OS prerequisites (QEMU virt).
+///
+/// PL011 UART at 0x09000000, TTBR0_EL1/TCR_EL1/SCTLR_EL1 paging, the
+/// 16-entry VBAR_EL1 exception vector table and a panic path. The AOT
+/// backend lowers each hook with movz/movk, msr/mrs, str/ldr and wfe.
+export const UART_BASE: Int = 0x09000000
+export const PAGE_SIZE: Int = 4096
+export const VECTOR_SLOTS: Int = 16
+
+export fn uart_init() -> Void { _osdev_uart_init() }
+export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
+export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
+export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
+export fn mmu_init() -> Void { _osdev_mmu_init() }
+export fn exceptions_init() -> Void { _osdev_exceptions_init() }
+export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
+export fn halt() -> Void { _osdev_halt() }

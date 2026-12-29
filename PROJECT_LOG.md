@@ -2039,3 +2039,73 @@ skip on the native AArch64 runner). Wired into ci/run-tests.sh and the
 Actions cpp job. Docs: bilingual v0.3.1 section 26 (-> 27 See also),
 cpp/README.md --asm section, README.md corpus numbers refreshed to the real
 current counts.
+
+## Phase 45 — std::osdev: a 2-file, 8-line OS across architectures
+
+User: add a bare-metal stdlib `osdev` wrapping what every architecture must
+do at startup; an OS using it must stay within 20 lines and 3 files.
+
+New host builtins `_osdev_boot` / `_osdev_arch` / `_osdev_halt` registered in
+larkin/bytecode.py, larkin/checker.py (name/arity/ret tables) and larkin/vm.py
+(host VM: no-op, "host", no-op) — the Python 0.2.5 line stays intact and is
+the oracle. New `stdlib/std/osdev.lk` exports boot / arch / serial / halt.
+
+C++ line: checker.cpp rewrites `osdev::*` path calls to those builtins
+(`osdev_builtin` map); elf.cpp adds Backend::osdev_boot/osdev_halt hooks
+(BareAmd64Backend: cli + mov edx,COM1 / cli;hlt;jmp; BareArm64Backend:
+mov_imm PL011 base + msr DAIFSet / wfe;b, inherited by KernelBareAmd64Backend),
+`uses_osdev_arch` + `osdev_arch_const` helpers, Translator.arch_name and CALL
+cases for the three hooks. emit_elf / emit_kernel / emit_asm append the
+architecture constant to rodata only when the unit uses `_osdev_arch`;
+AsmBackend annotates boot/halt as comments.
+
+New `examples/osdev-tiny/`: `.config.lk` + `src/main.lk` (8 lines), importing
+std::osdev, booting, printing twice and halting. `spec/config-schema.yml`
+gains the `bare.stdlib` section key; `.config.lk`, project.yml and
+larkin/config_keys_gen.py regenerated via tools/gen-config-spec.py, both
+configs declare `stdlib = "osdev"`.
+
+New `ci/osdev-budget.py`: asserts <= 3 authored files / <= 20 lines /
+bare.stdlib, uses the Python VM oracle, executes the amd64 kernel against it,
+checks ELF32 multiboot + ELF64 AArch64 bare images, boots both in real QEMU
+when available (timeout = expected halt), statically checks arm64/arm32/amd32
+headers and emits an --asm listing. Wired into ci/run-tests.sh and the Actions
+cpp job on both runners.
+
+Docs: bilingual `docs/en|zh/osdev.md` (70 symmetric files), v0.3.1 section 27
+(-> 28 See also), cpp/README.md, README.md. `spec/opcodes.yml` untouched;
+AOT parity remains 83/83, computed gap 0.
+
+## Phase 46 — osdev architecture subpackages (uart, exceptions, panic)
+
+User: osdev has subpackages arm32/arm64/amd64/amd32 holding what each
+architecture's OS must do (uart, mm: pmm/vmm/mmu, exception vector table,
+panic handling). "ok" to the proposed auto-selection and phased plan.
+
+Four `stdlib/std/osdev/<arch>.lk` subpackages with 8 shared exported
+functions + ISA constants; parent `stdlib/std/osdev.lk` re-exports the same
+surface so `bare.target` selects the lowering and osdev-tiny stays 2 files
+/ 8 lines. Seven new component builtins registered in larkin/bytecode.py,
+larkin/checker.py (names/arity/rets) and larkin/vm.py (host mirrors);
+cpp/src/checker.cpp registers them, extends `osdev_builtin` and lowers any
+`osdev` or subpackage namespace path call to the builtin.
+
+cpp/src/elf.cpp: Backend gains bool-returning component hooks (default false
+= honest unsupported) and `set_osdev_table`. BareAmd64Backend implements
+uart_init (16550 COM1 port setup), uart_putc, exceptions_init (`lidt` on a
+rodata IDTR + 256 gates), panic; BareArm64Backend implements uart_init
+(PL011 `str w3,[x2,#off]` MMIO), uart_putc (`strb w0,[x2]`),
+exceptions_init (`msr vbar_el1, x4` from a derived encoding), panic.
+`boot()` now runs uart_init + exceptions_init. `emit_osdev_table` builds the
+6-byte IDTR + gates or the 2 KiB-aligned 16x128B VBAR_EL1 table; emit_elf /
+emit_kernel call it when a unit uses the hooks. Translator CALL cases for all
+seven component builtins.
+
+ci/osdev-isa.py: verifies 4 subpackages on both lines, derives AArch64 MSR
+and MMIO words from ARM encoding rules, checks the emitted IDTR/VBAR tables,
+compiles a component program for both bare targets (QEMU serial on Actions)
+and asserts hosted amd64 stays unsupported. ci/cpp-elf-targets.py whitelist
+extended for the new AArch64 words. Wired into ci/run-tests.sh + Actions cpp
+job. larkin/project.py learns `bare.stdlib` (kills W0601 on project.yml).
+Docs: bilingual osdev.md section 8, v0.3.1 section 28 (-> 29 See also),
+cpp/README.md. spec/opcodes.yml untouched; AOT gap 0 (83/83).

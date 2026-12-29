@@ -180,6 +180,13 @@ same translator, verified by `ci/cpp-asm.py` including a real `gcc -c` on
 x86-64. GitHub Actions runs the full matrix on x86-64 and native AArch64
 runners, boots both bare-metal kernels in real QEMU, and gates on all jobs
 succeeding.
+`std::osdev` now wraps the startup prologue that every bare-metal
+architecture needs (stack, interrupt masking, serial console, halt loop), so
+`examples/osdev-tiny/` is a complete OS in **2 files and 8 lines** that boots
+on both i386 multiboot and AArch64 QEMU `virt`. `ci/osdev-budget.py` enforces
+the <= 3 files / <= 20 lines budget, checks six targets and boots both bare
+images in real QEMU on GitHub Actions; see `docs/en/osdev.md`.
+
 Phase 8 clears the first layer of the computed gap. The kernel image now
 has a real **R/W heap**: `p_memsz` extends the single `PT_LOAD` past
 `p_filesz` so the ELF loader zero-fills a 64 KB bump-allocation region, and

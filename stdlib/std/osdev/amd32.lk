@@ -1,0 +1,18 @@
+/// osdev/amd32 — i386 protected-mode OS prerequisites.
+///
+/// COM1 UART, 32-bit paging (CR3/CR0.PG), a 256-gate IDT with the PIC and
+/// a panic path. Same interface as every other osdev subpackage: the AOT
+/// backend picks the instructions from the selected target, so one OS
+/// source can be built for i386 or amd64 without changing a line.
+export const UART_BASE: Int = 0x3F8
+export const PAGE_SIZE: Int = 4096
+export const IDT_ENTRIES: Int = 256
+
+export fn uart_init() -> Void { _osdev_uart_init() }
+export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
+export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
+export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
+export fn mmu_init() -> Void { _osdev_mmu_init() }
+export fn exceptions_init() -> Void { _osdev_exceptions_init() }
+export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
+export fn halt() -> Void { _osdev_halt() }
