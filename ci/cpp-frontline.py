@@ -9,9 +9,9 @@ falls out of the comparison. In particular:
 * a file with a Python oracle unit must never be skipped or mismatched;
 * a positive-syntax example that produced a unit before must keep producing
   one (no silent regression into ``unsupported``);
-* any remaining ``unsupported`` is allowed only for the explicitly listed
-  later-snapshot constructs, on files that also carry Python-side
-  diagnostics (negative test cases or multi-file projects).
+* any remaining ``unsupported`` is allowed only on files that also carry
+  Python-side diagnostics (negative test cases); the explicit
+  later-snapshot allowlist is now empty.
 
 Exit code is 0 only when the classification is fully accounted for.
 """
@@ -37,13 +37,10 @@ spec.loader.exec_module(oracle)
 # Files whose remaining ``unsupported`` is a declared later-snapshot pass,
 # not a hidden oracle mismatch. Every entry must also be a file where the
 # Python oracle cannot produce a standalone unit.
-KNOWN_UNSUPPORTED = {
-    "examples/collab/src/main.lk": "destructuring bindings + together expressions",
-    "examples/network-all/src/main.lk": "cross-module return-type inference",
-    "examples/syntax-all/src/main.lk": "destructuring for",
-    "stdlib/std/crawler.lk": "cross-module return-type inference",
-    "libraries/VirtualASM/src/mod.lk": "cross-module extern declarations",
-}
+# Intentionally empty: every positive example now produces a C++ unit.
+# Any future `unsupported` on a non-diagnostic file is therefore a hard CI
+# failure rather than something that can be quietly registered away.
+KNOWN_UNSUPPORTED = {}
 # Diagnostic cases are negative tests: an ``unsupported`` there means the C++
 # checker stopped before reporting its own diagnostic, which is expected.
 NEGATIVE_PREFIXES = ("tests/diag/cases/", "examples/headers/", "examples/tests/")

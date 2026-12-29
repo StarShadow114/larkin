@@ -45,7 +45,20 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
                       const std::string& entry_function = "main",
                       const std::string& target = "amd64");
 
+// --asm (GCC -S style): render the AOT code path as target assembly text.
+// The same Translator drives a textual backend, so the listing is derived
+// from the compiled unit rather than post-processed from ELF bytes.
+struct AsmResult {
+  std::string text;
+  std::string unsupported;
+  size_t instructions = 0;
+};
+AsmResult emit_asm(const std::vector<Json>& functions,
+                   const std::string& entry_function = "main",
+                   const std::string& target = "amd64");
+
 bool write_file_bytes(const std::string& path, const std::vector<uint8_t>& bytes);
+bool write_file_text(const std::string& path, const std::string& text);
 
 }  // namespace larkin
 #endif  // LARKIN_ELF_HPP

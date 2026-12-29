@@ -131,6 +131,16 @@ const std::set<std::string>& builtins() {
       "_time_now", "_time_sleep", "_time_unix_ms", "_tls_get", "_tls_set",
       "_url_decode", "_url_encode", "_yml_array_get", "_yml_array_len",
       "_yml_get", "_yml_keys", "_yml_parse", "_yml_stringify", "_yml_type",
+      "_vas_assemble", "_vas_call_larkin", "_vas_configure",
+      "_vas_disassemble", "_vas_export", "_vas_get_pc", "_vas_get_sp",
+      "_vas_halt", "_vas_halted", "_vas_if_enabled",
+      "_vas_inject_interrupt", "_vas_is_privileged", "_vas_load",
+      "_vas_mem_read", "_vas_mem_write", "_vas_memory_size", "_vas_pc",
+      "_vas_privileged", "_vas_program_ops", "_vas_program_size",
+      "_vas_reg_read", "_vas_reg_write", "_vas_register_count",
+      "_vas_resume", "_vas_run", "_vas_set_interrupt_handler",
+      "_vas_set_pc", "_vas_set_privileged", "_vas_set_sp", "_vas_step",
+      "_vas_step_limit", "_vas_steps",
       "_zip_add_file", "_zip_entries", "_zip_extract", "_zip_has", "_zip_read",
       "_zip_read_b64", "_zip_write", "_zip_write_b64", "assert", "eprintln",
       "float", "input", "int", "len", "mem_alloc", "mem_free", "mem_len",
@@ -251,6 +261,7 @@ class Checker {
   std::map<std::string, std::string> import_bindings_;
   std::set<std::string> import_modules_;
   std::set<std::string> qualified_modules_;
+  std::set<std::string> newtype_aliases_;
   std::map<std::string, std::map<std::string, std::string>> struct_field_types_;
   std::vector<std::string> fn_names_;
   std::set<std::string> extern_fns_;    // Phase 5: `extern "C" fn` names
@@ -448,9 +459,11 @@ class Checker {
         decl_kinds_[node_str(decl, "name")] = "struct";
       } else if (decl->kind == "ImportDecl" ||
                  decl->kind == "TypeAliasDecl") {
-        // Cross-module interfaces / aliases are later phases; keep annotation
-        // local. The declaration kinds themselves are fully understood.
-        (void)decl;
+        // `newtype Meters = Int` introduces a nominal wrapper; casting it
+        // back to its base uses the "newtype" cast code (1:1 with
+        // larkin/checker.py::_check_cast).
+        if (decl->kind == "TypeAliasDecl" && node_bool(decl, "newtype"))
+          newtype_aliases_.insert(node_str(decl, "name"));
       } else if (decl->kind == "EnumDecl" || decl->kind == "TraitDecl" ||
                  decl->kind == "ImplDecl" || decl->kind == "ClassDecl") {
         // 0.2.5 declaration surface: register the declared names so calls
@@ -734,15 +747,33 @@ class Checker {
             joined += s2;
           }
           ann.target_name = joined;
-          ann.type_name = "Any";
+          // Imported function interfaces carry their declared return type,
+          // which is what makes `thread::atomic(0).handle` and
+          // `network::get(url).body` resolve to the imported class.
+          auto ft = fn_types_.find(joined);
+          ann.type_name = ft != fn_types_.end() ? ft->second : "Any";
         } else unsupported("qualified call");
       } else if (callee && callee->kind == "FieldAccess") {
         // obj.method(args): impl methods are statically dispatched by the
         // Python checker; class methods use virtual CALL_METHOD.
-        std::string objtype = annotate(first_node(callee, "obj"));
-        cname = node_str(callee, "name");
-        auto im = impl_methods_.find(objtype);
         NodePtr obj = first_node(callee, "obj");
+        cname = node_str(callee, "name");
+        // `::` / `.` path equivalence: `network.get(url)` is the same as
+        // `network::get(url)` when `network` is an imported module namespace.
+        if (obj && obj->kind == "Var" && import_modules_.count(node_str(obj, "name"))) {
+          std::string mod = import_bindings_[node_str(obj, "name")];
+          ann.call_kind = "fn";
+          ann.target_name = mod + "::" + cname;
+          auto ft = fn_types_.find(ann.target_name);
+          ann.type_name = ft != fn_types_.end() ? ft->second : "Any";
+          for (const auto& arg : node_list(n, "args")) annotate(arg);
+          // Skip the method-dispatch tail of this branch.
+          Annotation& done = result_.annotations[n.get()];
+          done = ann;
+          return ann.type_name;
+        }
+        std::string objtype = annotate(obj);
+        auto im = impl_methods_.find(objtype);
         bool is_super = obj && obj->kind == "SuperExpr";
         if ((im != impl_methods_.end() && im->second.count(cname)) ||
             is_super) {
@@ -771,6 +802,13 @@ class Checker {
       if (ann.call_kind == "enum_variant" || ann.call_kind == "method" ||
           ann.call_kind == "impl_static") {
         // Already resolved above; keep the annotation.
+      } else if (newtype_aliases_.count(cname)) {
+        // `newtype Meters = Int`: the constructor is transparent at runtime;
+        // only its single argument is evaluated (1:1 with
+        // larkin/checker.py::_check_call and codegen's "newtype" call kind).
+        ann.call_kind = "newtype";
+        ann.target_name = path_ + "::" + cname;
+        ann.type_name = cname;
       } else if (team_methods_.count(cname)) {
         // Team methods are a function namespace: calls pass an implicit
         // NIL receiver and address module::Team::method.
@@ -893,8 +931,15 @@ class Checker {
                   to != "Any" && to != "Void")) {
         ann.cast_kind = "subtype";
       } else {
-        ann.cast_kind = cast_pair(from, to);
-        if (ann.cast_kind.empty()) { unsupported("cast " + from + " to " + to); }
+        NodePtr src = first_node(n, "value");
+        NodePtr callee = src ? first_node(src, "callee") : nullptr;
+        if (src && src->kind == "Call" && callee && callee->kind == "Var" &&
+            newtype_aliases_.count(node_str(callee, "name"))) {
+          ann.cast_kind = "newtype";
+        } else {
+          ann.cast_kind = cast_pair(from, to);
+          if (ann.cast_kind.empty()) { unsupported("cast " + from + " to " + to); }
+        }
       }
     } else if (k == "Assign") {
       annotate(first_node(n, "target"));
@@ -947,13 +992,16 @@ class Checker {
       annotate(first_node(n, "else_"));
       ann.type_name = "Any";
     } else if (k == "WhileExpr" || k == "ForExpr") {
+      NodePtr for_pattern;
       if (k == "ForExpr") {
         std::string name = node_str(n, "name");
         std::string iterable = annotate(first_node(n, "iterable"));
         if (!scopes_.empty())
           scopes_.back()[name] = iterable == "Str" ? "Char" : "Int";
+        for_pattern = first_node(n, "pattern");
       } else annotate(first_node(n, "cond"));
       scopes_.emplace_back();
+      if (for_pattern) collect_bindings(for_pattern);
       annotate(first_node(n, "body"));
       scopes_.pop_back();
       ann.type_name = "Void";
@@ -1087,14 +1135,35 @@ class Checker {
       }
       if (NodePtr fin = first_node(n, "finally_body")) annotate(fin);
       ann.type_name = "Any";
+    } else if (k == "DestructureStmt") {
+      // `let (a, b) = pair`: initializer is evaluated once into a temp slot,
+      // then each binding in the pattern receives its element/field. The
+      // checker only needs to publish the bound names in the current scope.
+      std::string t = "Any";
+      if (NodePtr init = first_node(n, "init")) t = annotate(init);
+      if (NodePtr ty = first_node(n, "type")) t = type_expr_name(ty);
+      if (NodePtr pat = first_node(n, "pattern")) collect_bindings(pat);
+      ann.type_name = t;
+    } else if (k == "AsyncExpr") {
+      NodePtr operand = first_node(n, "operand");
+      annotate(operand);
+      std::string name;
+      if (operand && operand->kind == "Call") {
+        NodePtr callee = first_node(operand, "callee");
+        if (callee && callee->kind == "Var") name = node_str(callee, "name");
+      }
+      if (!name.empty() && fn_types_.count(name)) name = path_ + "::" + name;
+      ann.target_name = name;
+      ann.type_name = "Any";
     } else if (k == "BelieveExpr" || k == "LoopExpr" || k == "RaiseExpr" ||
                k == "MatchExpr" || k == "DeferStmt" || k == "GuardStmt" ||
                k == "DoWhileExpr" || k == "LambdaExpr" ||
                k == "TogetherExpr" || k == "WithExpr" ||
-               k == "DestructureStmt" || k == "ErrorKindLit" ||
+               k == "ErrorKindLit" ||
                k == "TuplePat" || k == "StructPat" || k == "BindingPat" ||
                k == "WildcardPat" || k == "LitPat" || k == "RangePat" ||
-               k == "EnumPat" || k == "ErrorPat") {
+               k == "EnumPat" || k == "ErrorPat" || k == "AsyncExpr" ||
+               k == "AwaitExpr" || k == "YieldExpr") {
       // 0.2.5 expression surface: still annotate the sub-expressions so
       // diagnostics/local resolution stay in sync; code generation for the
       // constructs without a C++ backend is reported honestly as a skip.

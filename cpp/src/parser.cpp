@@ -1,6 +1,7 @@
 // C++ parser — Snapshot 1 subset of larkin/parser.py.
 // Constructs not yet ported set `unsupported` and are reported honestly.
 #include "larkin/parser.hpp"
+#include "larkin/lexer.hpp"
 
 #include <algorithm>
 #include <set>
@@ -47,6 +48,7 @@ class Parser {
   bool no_range_ = false;  // inside `[ ... ]`, `..` belongs to a slice
   bool allow_struct_literal_ = true;  // false while parsing a condition
   bool suppress_assign_ = false;      // believe's lhs uses _parse_range
+  bool no_as_cast_ = false;           // with-binding `as name` is not a cast
   std::vector<NodePtr> pending_type_args_;
 
   const Token& current() const { return t_[std::min(index_, t_.size() - 1)]; }
@@ -183,6 +185,17 @@ class Parser {
 
   // -- expressions -------------------------------------------------------
   NodePtr parse_expr() { return parse_binary(0); }
+
+  // Parse a standalone expression token stream (used by interpolated strings).
+  // Diagnostics and unsupported flags of the sub-parser are merged back.
+  NodePtr parse_expr_fragment(const std::vector<Token>& toks) {
+    Parser sub(toks, file_, module_path_);
+    NodePtr e = sub.parse_expr();
+    for (const auto& d : sub.bag_.items) bag_.items.push_back(d);
+    if (unsupported_.empty() && !sub.unsupported_.empty())
+      unsupported_ = sub.unsupported_;
+    return e;
+  }
 
   NodePtr parse_binary(int level) {
     if (level >= static_cast<int>(kBinaryLevels.size())) return parse_unary();
@@ -348,7 +361,10 @@ class Parser {
           }
           skip_newlines();
           expect(">");
-          if (!targs.empty()) pending_type_args_ = targs;
+          if (!targs.empty()) {
+            pending_type_args_ = targs;
+            add_extra(expr, "type_args", NodeValue::nodes(targs));
+          }
           continue;
         }
         if (current().kind == "IDENT" || is_ascii_digit_str(current().text)) {
@@ -432,7 +448,7 @@ class Parser {
         expr = node("Unwrap", merge(start, prev_span()), {{"operand", n(expr)}});
         continue;
       }
-      if (at("as")) {
+      if (at("as") && !no_as_cast_) {
         advance();
         bool safe = false;
         if (at("?")) { safe = true; advance(); }
@@ -593,6 +609,43 @@ class Parser {
     if (tok.kind != "EOF" && tok.kind != "NEWLINE" && tok.kind != "}" &&
         tok.kind != ")" && tok.kind != "]" && tok.kind != ",") advance();
     return node("WildcardPat", sp, {});
+  }
+
+  // 1:1 with larkin/parser.py::_parse_binding_target: unlike match
+  // patterns, `_` binds a name and identifiers are always BindingPat.
+  NodePtr parse_binding_target() {
+    Token tok = current();
+    if (tok.kind == "IDENT" && tok.text != "_" &&
+        !at_looks_like_struct_pattern())
+      return node("BindingPat", tok.span, {{"name", s(advance().text)}});
+    if (tok.kind == "(") {
+      Token open = advance();
+      std::vector<NodePtr> items;
+      skip_newlines();
+      while (!at(")") && !at("EOF")) {
+        size_t before = index_;
+        items.push_back(parse_binding_target());
+        skip_newlines();
+        if (index_ == before) break;
+        if (at(",")) { advance(); skip_newlines(); continue; }
+        break;
+      }
+      Token close = current(); expect(")");
+      return node("TuplePat", merge(open.span, close.span),
+                  {{"items", nlist(items)}});
+    }
+    NodePtr p = parse_pattern();
+    if (p && p->kind == "WildcardPat" && tok.kind == "IDENT")
+      return node("BindingPat", p->span, {{"name", s(tok.text)}});
+    return p;
+  }
+
+  bool at_looks_like_struct_pattern() const {
+    if (current().kind != "IDENT") return false;
+    size_t i = index_ + 1;
+    while (i + 1 < t_.size() && t_[i].kind == "::" &&
+           t_[i + 1].kind == "IDENT") i += 2;
+    return i < t_.size() && t_[i].kind == "{";
   }
 
   NodePtr parse_match_arm() {
@@ -849,6 +902,8 @@ class Parser {
   NodePtr parse_with() {
     Token start = advance();
     std::vector<NodePtr> managers;
+    bool saved_no_as_cast = no_as_cast_;
+    no_as_cast_ = true;
     while (true) {
       skip_newlines();
       Span mstart = current().span;
@@ -862,6 +917,7 @@ class Parser {
       if (at(",")) { advance(); continue; }
       break;
     }
+    no_as_cast_ = saved_no_as_cast;
     skip_newlines();
     NodePtr body = parse_block();
     NodePtr result = body;
@@ -955,7 +1011,58 @@ class Parser {
       }
       return var;
     }
-    if (tok.kind == "$" ) { unsupported("string interpolation"); advance(); return node("StrLit", sp, {{"value", s("")}}); }
+    if (tok.kind == "$") {
+      // $"text {expr} text" desugars to "text " + str(expr) + " text",
+      // 1:1 with larkin/parser.py::_parse_interpolated_str.
+      advance();
+      if (!at("STR")) { error("E1001", current().span); return node("NilLit", sp, {}); }
+      Token str = advance();
+      Span span = merge(sp, str.span);
+      const std::string text = str.value.s;
+      struct Chunk { bool expr; std::string text; };
+      std::vector<Chunk> chunks;
+      size_t pos = 0;
+      while (pos < text.size()) {
+        size_t opening = text.find('{', pos);
+        if (opening == std::string::npos) {
+          chunks.push_back({false, text.substr(pos)}); break;
+        }
+        if (opening > pos) chunks.push_back({false, text.substr(pos, opening - pos)});
+        int depth = 1;
+        size_t end = opening + 1;
+        while (end < text.size() && depth) {
+          if (text[end] == '{') ++depth;
+          else if (text[end] == '}') --depth;
+          ++end;
+        }
+        if (depth) { error("E1007", span); break; }
+        chunks.push_back({true, text.substr(opening + 1, end - opening - 2)});
+        pos = end;
+      }
+      NodePtr result;
+      for (const Chunk& c : chunks) {
+        NodePtr part;
+        if (!c.expr) {
+          if (c.text.empty()) continue;
+          part = node("StrLit", span, {{"value", s(c.text)}});
+        } else {
+          DiagnosticBag subbag;
+          std::vector<Token> toks = tokenize(c.text, file_, subbag);
+          for (const auto& d : subbag.items) bag_.items.push_back(d);
+          NodePtr inner = parse_expr_fragment(toks);
+          if (!inner) inner = node("NilLit", span, {});
+          part = node("Call", span,
+                      {{"callee", n(node("Var", span, {{"name", s("str")}}))},
+                       {"args", nlist({inner})},
+                       {"type_args", NodeValue::none()}});
+        }
+        if (!result) result = part;
+        else result = node("Binary", span,
+                           {{"op", s("+")}, {"left", n(result)},
+                            {"right", n(part)}});
+      }
+      return result ? result : node("StrLit", span, {{"value", s("")}});
+    }
     if (tok.kind == "(") {
       advance();
       std::vector<NodePtr> items;
@@ -967,6 +1074,14 @@ class Parser {
       return items[0];
     }
     if (tok.kind == "[") {
+      // `[Type]()` typed empty array literal. Speculative, 1:1 with
+      // larkin/parser.py::_try_parse_array_new: on failure index is restored
+      // (here we simply do not consume) and no diagnostics are emitted.
+      if ((peek(1).kind == "IDENT" || is_type_keyword(peek(1).kind)) &&
+          peek(2).kind == "]" && peek(3).kind == "(" && peek(4).kind == ")") {
+        advance(); advance(); advance(); advance(); advance();
+        return node("ArrayLit", merge(sp, prev_span()), {{"items", empty()}});
+      }
       advance();
       std::vector<NodePtr> items;
       if (!at("]")) {
@@ -1085,13 +1200,16 @@ class Parser {
   }
 
   NodePtr parse_statement() {
+    // Type arguments are scoped to the expression that produced them; a
+    // left-over pending list must not leak into the next statement's call.
+    pending_type_args_.clear();
     Token start = current();
     if (start.kind == "let" || start.kind == "mut") {
       advance();
       bool mutable_ = start.kind == "mut";
       if (at("mut")) { mutable_ = true; advance(); }
       if (at("(")) {
-        NodePtr pattern = parse_pattern();
+        NodePtr pattern = parse_binding_target();
         NodePtr type;
         if (at(":")) { advance(); type = parse_type(); }
         NodePtr init;
@@ -1120,7 +1238,12 @@ class Parser {
       expect("]");
       NodePtr body;
       if (at("{")) body = parse_block();
-      else body = parse_statement();
+      else {
+        Token nxt = current();
+        NodePtr stmt = parse_statement();
+        body = node("Block", merge(nxt.span, prev_span()),
+                    {{"items", nlist({stmt})}});
+      }
       return node("IfExpr", merge(start.span, prev_span()),
                   {{"cond", n(cond)}, {"then", n(body)}});
     }
@@ -1189,14 +1312,22 @@ class Parser {
     advance();
     bool mutable_ = false;
     if (at("mut")) { mutable_ = true; advance(); }
-    if (at("(")) { unsupported("destructuring for"); return nullptr; }
-    if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
-    std::string name = advance().text;
+    NodePtr pattern;
+    std::string name;
+    if (at("(")) {
+      // `for (index, value) in iterable { ... }` binds a tuple/struct
+      // pattern; 1:1 with larkin/parser.py::_parse_binding_target.
+      pattern = parse_binding_target();
+    } else {
+      if (current().kind != "IDENT") { error("E1006", current().span); return nullptr; }
+      name = advance().text;
+    }
     if (!expect("in")) return nullptr;
     NodePtr iterable = parse_cond_expr();
     NodePtr body = parse_block();
     std::vector<Field> fields = {{"name", s(name)}, {"iterable", n(iterable)},
                                  {"body", n(body)}};
+    if (pattern) fields.push_back({"pattern", n(pattern)});
     fields.push_back({"mutable", b(mutable_)});
     return node("ForExpr", merge(start.span, prev_span()), std::move(fields));
   }
@@ -1621,8 +1752,7 @@ class Parser {
     else if (at("mut")) { mutable_ = true; advance(); }
     else if (at("lazy")) { lazy = true; advance(); }
     if (at("fn")) {
-      Token st = current();
-      NodePtr fn = parse_fn(doc, exported, attrs, st);
+      NodePtr fn = parse_fn(doc, exported, attrs, start);
       if (fn) add_extra(fn, "lazy", NodeValue::boolean(true));
       return fn;
     }

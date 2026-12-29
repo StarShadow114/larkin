@@ -2,6 +2,7 @@
 #include "larkin/imports.hpp"
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "larkin/checker.hpp"
 #include "larkin/lexer.hpp"
@@ -86,8 +87,10 @@ NodePtr load_module(const std::string& file, const std::vector<std::string>& seg
   MacroTable macros;
   std::string cleaned = preprocess(source, file, macros);
   std::vector<Token> tokens = expand_tokens(tokenize(cleaned, file, bag), macros);
+  // Only the declaration surface is needed: the imported module is never
+  // compiled here, so diagnostics/unsupported constructs in its bodies are
+  // irrelevant to interface collection.
   ParseResult parsed = parse_source(tokens, file, join(segs, "::"));
-  if (!parsed.unsupported.empty() || !parsed.diagnostics.empty()) return nullptr;
   return parsed.module;
 }
 
@@ -178,6 +181,13 @@ ImportedInterface resolve_imports(const NodePtr& module,
                                   const std::string& current_file) {
   ImportedInterface out;
   if (!module) return out;
+  // The oracle passes relative file names; resolution needs an absolute
+  // starting point to walk up to the repository / stdlib root.
+  std::string abs_file = current_file;
+  if (!abs_file.empty() && abs_file[0] != '/') {
+    char cwd[4096];
+    if (getcwd(cwd, sizeof(cwd))) abs_file = std::string(cwd) + "/" + abs_file;
+  }
   for (const NodePtr& d : node_list(module, "decls")) {
     if (d->kind != "ImportDecl") continue;
     auto segs = node_str_list(d, "path");
@@ -190,7 +200,7 @@ ImportedInterface resolve_imports(const NodePtr& module,
     // Load the imported module once; keep its exported names for binding.
     std::string found;
     NodePtr imported;
-    for (const auto& candidate : locate(segs, current_file)) {
+    for (const auto& candidate : locate(segs, abs_file)) {
       if (!exists_file(candidate)) continue;
       NodePtr m = load_module(candidate, segs);
       if (m) { found = candidate; imported = m; break; }

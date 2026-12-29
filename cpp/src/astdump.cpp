@@ -188,7 +188,11 @@ Json ast_to_json(const NodePtr& node) {
     if (key == "span") continue;
     j.add(key, encode(f.second));
   }
-  for (const auto& e : node->extras) j.add(e.first, encode(e.second));
+  // 1:1 with larkin/astdump.py::_EXTRA_ATTRIBUTES: only the documented
+  // dynamic parser annotations are part of the golden AST view.
+  for (const auto& e : node->extras)
+    if (e.first == "directives" || e.first == "type_args")
+      j.add(e.first, encode(e.second));
   return j;
 }
 

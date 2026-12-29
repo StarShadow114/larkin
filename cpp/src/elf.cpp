@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -2247,6 +2249,231 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   return result;
 }
 
+
+// ---- --asm: textual backend driven by the same Translator -----------------
+// GCC -S equivalent: instead of emitting machine-code bytes, every backend
+// hook appends the corresponding assembler instruction. Only the hooks used
+// by emit_elf's (non-kernel) Translator path are meaningful here; kernel-mode
+// hooks keep their honest "not implemented" defaults.
+namespace {
+class AsmBackend : public Backend {
+ public:
+  AsmBackend(Emitter& e, std::string& out, const std::string& target,
+             const std::map<uint64_t, std::string>& labels, uint64_t nl_addr)
+      : Backend(e), out_(out), target_(target), labels_(labels),
+        nl_addr_(nl_addr) {}
+
+  void push_addr(uint64_t a) override {
+    std::string sym = symbol(a);
+    if (x86_64()) {
+      line("movabs $" + sym + ", %rax");
+      line("push %rax");
+    } else if (x86_32()) {
+      line("mov $" + sym + ", %eax");
+      line("push %eax");
+    } else if (aarch64()) {
+      line("ldr x0, =" + sym);
+      line("str x0, [sp, #-8]!");
+    } else {
+      line("ldr r0, =" + sym);
+      line("push {r0}");
+    }
+  }
+  void push_nil() override {
+    if (x86_64()) { line("xor %rax, %rax"); line("push %rax"); }
+    else if (x86_32()) { line("xor %eax, %eax"); line("push %eax"); }
+    else if (aarch64()) { line("mov x0, #0"); line("str x0, [sp, #-8]!"); }
+    else { line("mov r0, #0"); line("push {r0}"); }
+  }
+  void pop() override {
+    if (x86_64()) line("add $8, %rsp");
+    else if (x86_32()) line("add $4, %esp");
+    else if (aarch64()) line("add sp, sp, #8");
+    else line("add sp, sp, #4");
+  }
+  void dup() override {
+    if (x86_64()) { line("pop %rax"); line("push %rax"); line("push %rax"); }
+    else if (x86_32()) { line("pop %eax"); line("push %eax"); line("push %eax"); }
+    else if (aarch64()) { line("ldr x0, [sp]"); line("str x0, [sp, #-8]!"); }
+    else { line("ldr r0, [sp]"); line("push {r0}"); }
+  }
+  void swap() override {
+    if (x86_64()) { line("pop %rax"); line("pop %rbx"); line("push %rax"); line("push %rbx"); }
+    else if (x86_32()) { line("pop %eax"); line("pop %ebx"); line("push %eax"); line("push %ebx"); }
+    else if (aarch64()) {
+      line("ldr x0, [sp]"); line("ldr x1, [sp, #8]");
+      line("str x1, [sp]"); line("str x0, [sp, #8]");
+    } else {
+      line("pop {r0}"); line("pop {r1}"); line("push {r0}"); line("push {r1}");
+    }
+  }
+  void write(uint32_t fd, bool nl, uint64_t nl_addr, size_t len,
+             const std::string&) override {
+    emit_syscall_write(fd, len, "");
+    if (nl) emit_syscall_write(fd, 1, " # newline");
+    (void)nl_addr;
+  }
+  void push_num(int64_t v) override { push_addr(static_cast<uint64_t>(v)); }
+  void exit(int) override {
+    if (x86_64()) { line("mov $60, %eax"); line("xor %rdi, %rdi"); line("syscall"); }
+    else if (x86_32()) { line("xor %ebx, %ebx"); line("mov $1, %eax"); line("int $0x80"); }
+    else if (aarch64()) { line("mov x8, #93"); line("mov x0, #0"); line("svc #0"); }
+    else { line("mov r7, #1"); line("mov r0, #0"); line("svc #0"); }
+  }
+  void add() override { binary("add"); }
+  void sub() override { binary("sub"); }
+  void init_stack(uint64_t addr) override {
+    if (aarch64()) line("ldr x3, =" + hex(addr) + "  # initial sp");
+    else if (arm32()) line("ldr sp, =" + hex(addr) + "  # initial sp");
+    (void)addr;
+  }
+
+  size_t count() const { return count_; }
+  void comment(const std::string& c) { out_ += "    # " + c + "\n"; }
+
+ private:
+  bool x86_64() const { return target_ == "amd64"; }
+  bool aarch64() const { return target_ == "arm64" || target_ == "bare-arm64"; }
+  bool arm32() const { return target_ == "arm32"; }
+  bool x86_32() const { return target_ == "amd32" || target_ == "bare-amd64"; }
+  static std::string hex(uint64_t v) {
+    char buf[32]; std::snprintf(buf, sizeof(buf), "0x%llx",
+                                static_cast<unsigned long long>(v));
+    return buf;
+  }
+  std::string symbol(uint64_t a) const {
+    auto it = labels_.find(a);
+    if (it != labels_.end()) return it->second;
+    if (a == nl_addr_) return ".Lnewline";
+    return hex(a);
+  }
+  void line(const std::string& s) { out_ += "    " + s + "\n"; ++count_; }
+  void emit_syscall_write(uint32_t fd, size_t len, const std::string& note) {
+    if (x86_64()) {
+      line("pop %rsi");
+      line("mov $" + std::to_string(len) + ", %edx");
+      line("mov $" + std::to_string(fd) + ", %edi");
+      line("mov $1, %eax");
+      line("syscall" + note);
+      line("push %rax");
+    } else if (x86_32()) {
+      line("pop %ecx");
+      line("mov $" + std::to_string(fd) + ", %ebx");
+      line("mov $" + std::to_string(len) + ", %edx");
+      line("mov $4, %eax");
+      line("int $0x80" + note);
+      line("push %eax");
+    } else if (aarch64()) {
+      (void)fd;
+      line("mov x1, x0");
+      line("mov x2, #" + std::to_string(len));
+      line("mov x8, #64");
+      line("svc #0" + note);
+    } else {
+      (void)fd;
+      line("mov r1, r0");
+      line("mov r2, #" + std::to_string(len));
+      line("mov r7, #4");
+      line("svc #0" + note);
+    }
+  }
+  void binary(const std::string& op) {
+    if (x86_64()) {
+      line("pop %rbx"); line("pop %rax");
+      line(op + " %rbx, %rax"); line("push %rax");
+    } else if (x86_32()) {
+      line("pop %ebx"); line("pop %eax");
+      line(op + " %ebx, %eax"); line("push %eax");
+    } else if (aarch64()) {
+      line("ldr x0, [sp], #8"); line("ldr x1, [sp], #8");
+      line(op == "add" ? "add x0, x1, x0" : "sub x0, x1, x0");
+      line("str x0, [sp, #-8]!");
+    } else {
+      line("pop {r0}"); line("pop {r1}");
+      line(op == "add" ? "add r0, r1, r0" : "sub r0, r1, r0");
+      line("push {r0}");
+    }
+  }
+  std::string& out_;
+  std::string target_;
+  const std::map<uint64_t, std::string>& labels_;
+  uint64_t nl_addr_;
+  size_t count_ = 0;
+};
+}  // namespace
+
+AsmResult emit_asm(const std::vector<Json>& functions,
+                   const std::string& entry_function,
+                   const std::string& target_name) {
+  AsmResult result;
+  const TargetInfo* target = find_target(target_name);
+  if (!target) { result.unsupported = "unknown target " + target_name; return result; }
+  const Json* entry = nullptr;
+  for (const Json& f : functions) {
+    std::string suffix = "::" + entry_function;
+    std::string name = json_str(f, "name");
+    if (name.size() >= suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      entry = &f; break;
+    }
+  }
+  if (!entry) { result.unsupported = "no entry function " + entry_function; return result; }
+
+  std::vector<ConstEntry> consts;
+  if (const auto* cs = json_arr(*entry, "consts")) {
+    for (const Json& cv : *cs) {
+      ConstEntry c;
+      c.tag = json_str(cv, "t");
+      c.text = fold_const(cv);
+      size_t nul = c.text.find('\0');
+      if (nul != std::string::npos) c.text.resize(nul);
+      consts.push_back(std::move(c));
+    }
+  }
+  Emitter rodata;
+  if (target_name == "bare-amd64") {
+    rodata.u32(0x1BADB002); rodata.u32(0x00000003); rodata.u32(0xE4524FFB);
+  }
+  std::map<uint64_t, std::string> labels;
+  for (size_t i = 0; i < consts.size(); ++i) {
+    ConstEntry& c = consts[i];
+    c.addr = target->vaddr + target->hdrsize + rodata.out.size();
+    labels[c.addr] = ".LC" + std::to_string(i);
+    for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
+    rodata.u8(0);
+  }
+  uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
+
+  std::string body;
+  Emitter dummy;
+  AsmBackend be(dummy, body, target_name, labels, newline_addr);
+  if (target_name == "bare-arm64" || target_name == "bare-amd64")
+    be.init_stack(target->vaddr + 0x10000);
+  Translator tr(*entry, be, consts, newline_addr);
+  tr.run();
+  if (!tr.unsupported.empty()) { result.unsupported = tr.unsupported; return result; }
+
+  std::string out;
+  out += "# Larkin AOT assembly (--asm), target " + target_name + "\n";
+  out += "# generated from compiled unit; " + std::to_string(be.count()) +
+         " assembler instructions\n";
+  out += "    .text\n    .globl larkin_main\nlarkin_main:\n";
+  out += body;
+  out += "    .section .rodata\n";
+  for (size_t i = 0; i < consts.size(); ++i) {
+    std::string q;
+    for (unsigned char ch : consts[i].text) {
+      char buf[8]; std::snprintf(buf, sizeof(buf), "\\x%02x", ch);
+      q += buf;
+    }
+    out += ".LC" + std::to_string(i) + ": .asciz \"" + q + "\"\n";
+  }
+  out += ".Lnewline: .asciz \"\\n\"\n";
+  result.text = std::move(out);
+  result.instructions = be.count();
+  return result;
+}
+
 // ---- Phase 5: ELF64 ET_REL writer ----------------------------------------
 namespace {
 struct ObjSection {
@@ -2600,6 +2827,14 @@ bool write_file_bytes(const std::string& path,
   size_t n = std::fwrite(bytes.data(), 1, bytes.size(), f);
   std::fclose(f);
   return n == bytes.size();
+}
+
+bool write_file_text(const std::string& path, const std::string& text) {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  size_t n = std::fwrite(text.data(), 1, text.size(), f);
+  std::fclose(f);
+  return n == text.size();
 }
 
 }  // namespace larkin

@@ -170,12 +170,16 @@ reports **83/83 declared opcodes in AOT, computed gap 0**, with
 proving the last 14 opcodes against the VM on both kernel backends.
 
 `ci/cpp-oracle.py` and `ci/cpp-elf-targets.py` check all of it against the
-frozen Python toolchain over a 215-file corpus (211 token streams, 131 ASTs,
-57 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
-across six targets; 0 mismatches; constructs for later snapshots are
-reported as skips). GitHub Actions runs the full matrix on x86-64 and native
-AArch64 runners, boots both bare-metal kernels in real QEMU, and gates on all
-jobs succeeding.
+frozen Python toolchain over a 215-file corpus (215 token streams, 178 ASTs,
+80 bytecode units and 18 native amd64 ELF runs match; 108 images emitted
+across six targets; 0 mismatches; diagnostic snapshots are reported as
+skips). `ci/cpp-frontline.py` audits the remaining boundary — every positive
+example now produces a C++ unit, with no undeclared gaps. `compile --asm`
+(or `emit-asm`) emits GCC `-S`-style assembly for all six targets from the
+same translator, verified by `ci/cpp-asm.py` including a real `gcc -c` on
+x86-64. GitHub Actions runs the full matrix on x86-64 and native AArch64
+runners, boots both bare-metal kernels in real QEMU, and gates on all jobs
+succeeding.
 Phase 8 clears the first layer of the computed gap. The kernel image now
 has a real **R/W heap**: `p_memsz` extends the single `PT_LOAD` past
 `p_filesz` so the ELF loader zero-fills a 64 KB bump-allocation region, and

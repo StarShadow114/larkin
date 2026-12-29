@@ -4,6 +4,7 @@
 #include "larkin/opcodes_gen.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <set>
 
@@ -322,6 +323,8 @@ class FunctionCompiler {
                       Json::integer(static_cast<int>(args.size()) + 1)}, n->span);
           emit(POP, {}, n->span);
         }
+      } else if (kind == "newtype") {
+        for (const auto& arg : args) compile_expr(arg);
       } else if (kind == "team") {
         emit(NIL, {}, n->span);  // implicit receiver
         for (const auto& arg : args) compile_expr(arg);
@@ -424,6 +427,34 @@ class FunctionCompiler {
       auto items = children(n, "items");
       for (const auto& item : items) compile_expr(item);
       emit(MAKE_TUPLE, {Json::integer(items.size())}, n->span);
+      return;
+    }
+    if (k == "AsyncExpr") {
+      // 1:1 with larkin/codegen.py::_gen_AsyncExpr: spawn takes the
+      // function name and an argument array.
+      NodePtr operand = first(n, "operand");
+      std::string name = a ? a->target_name : "";
+      if (name.empty() || !operand || operand->kind != "Call") {
+        unsupported("unresolved async task"); return;
+      }
+      push_const("str", Json::string(name));
+      auto args = children(operand, "args");
+      for (const auto& arg : args) compile_expr(arg);
+      emit(MAKE_ARRAY, {Json::integer(static_cast<int>(args.size()))}, n->span);
+      emit(CALL, {Json::string("builtin::_async_spawn"),
+                  Json::integer(2)}, n->span);
+      return;
+    }
+    if (k == "AwaitExpr") {
+      compile_expr(first(n, "operand"));
+      emit(CALL, {Json::string("builtin::_async_await"),
+                  Json::integer(1)}, n->span);
+      return;
+    }
+    if (k == "TogetherExpr") {
+      auto shares = children(n, "shares");
+      for (const auto& share : shares) compile_expr(share);
+      emit(MAKE_TUPLE, {Json::integer(shares.size())}, n->span);
       return;
     }
     if (k == "Index") {
@@ -837,6 +868,7 @@ class FunctionCompiler {
       for (int j : end_jumps) patch_to(j, end);
       return;
     }
+    if (k == "GuardStmt") { compile_guard(n); return; }
     unsupported("codegen for " + k);
   }
 
@@ -944,6 +976,64 @@ class FunctionCompiler {
     return Json::integer(0);
   }
 
+  // 1:1 with larkin/codegen.py::_bind_destructure_pattern.
+  void bind_destructure_pattern(const NodePtr& p, int slot, const Span& span) {
+    if (!p) return;
+    if (p->kind == "BindingPat") {
+      std::string name = node_str(p, "name");
+      if (name == "_" || name.empty()) return;
+      emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+      int target = declare(name);
+      emit(STORE_LOCAL, {Json::integer(target)}, p->span);
+      return;
+    }
+    if (p->kind == "WildcardPat" || p->kind == "NilPat") return;
+    if (p->kind == "TuplePat") {
+      auto items = children(p, "items");
+      for (size_t i = 0; i < items.size(); ++i) {
+        emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+        emit(TUPLE_GET, {Json::integer(static_cast<int>(i))}, p->span);
+        int temp = new_temp();
+        emit(STORE_LOCAL, {Json::integer(temp)}, p->span);
+        bind_destructure_pattern(items[i], temp, p->span);
+      }
+      return;
+    }
+    if (p->kind == "StructPat") {
+      auto fields = children(p, "fields");
+      for (size_t i = 0; i < fields.size(); ++i) {
+        emit(LOAD_LOCAL, {Json::integer(slot)}, p->span);
+        emit(FIELD_GET, {Json::integer(static_cast<int>(i))}, p->span);
+        int temp = new_temp();
+        emit(STORE_LOCAL, {Json::integer(temp)}, p->span);
+        bind_destructure_pattern(first(fields[i], "pattern"), temp, p->span);
+      }
+      return;
+    }
+    unsupported("destructuring pattern " + p->kind);
+  }
+
+  void compile_destructure(const NodePtr& n) {
+    if (NodePtr init = first(n, "init")) compile_expr(init);
+    else emit(NIL, {}, n->span);
+    int root = new_temp();
+    emit(STORE_LOCAL, {Json::integer(root)}, n->span);
+    bind_destructure_pattern(first(n, "pattern"), root, n->span);
+  }
+
+  // 1:1 with larkin/codegen.py::compile_guard.
+  void compile_guard(const NodePtr& n) {
+    compile_expr(first(n, "cond"));
+    int else_jump = emit_jump(JUMP_IF_FALSE);
+    int end_jump = emit_jump(JUMP);
+    patch(else_jump);
+    NodePtr else_ = first(n, "else_");
+    if (else_ && else_->kind == "Block") compile_block(else_, true);
+    else compile_expr(else_);
+    emit(POP, {}, else_ ? else_->span : n->span);
+    patch(end_jump);
+  }
+
   void compile_let(const NodePtr& n) {
     if (NodePtr init = first(n, "init")) compile_expr(init);
     else emit(NIL, {}, n->span);
@@ -999,6 +1089,8 @@ class FunctionCompiler {
     for (size_t i = 0; i + 1 < items.size(); ++i) {
       const NodePtr& item = items[i];
       if (item->kind == "LetStmt") compile_let(item);
+      else if (item->kind == "DestructureStmt") compile_destructure(item);
+      else if (item->kind == "GuardStmt") compile_guard(item);
       else {
         compile_expr(item);
         emit(POP, {}, item->span);
@@ -1010,6 +1102,12 @@ class FunctionCompiler {
       const NodePtr& last = items.back();
       if (last->kind == "LetStmt") {
         compile_let(last);
+        emit(NIL, {}, last->span);
+      } else if (last->kind == "DestructureStmt") {
+        compile_destructure(last);
+        emit(NIL, {}, last->span);
+      } else if (last->kind == "GuardStmt") {
+        compile_guard(last);
         emit(NIL, {}, last->span);
       } else {
         compile_expr(last);
@@ -1107,8 +1205,14 @@ class FunctionCompiler {
     emit(SWAP, {}, n->span);
     emit(POP, {}, n->span);
     scopes_.emplace_back();
-    int slot = declare(node_str(n, "name"));
-    emit(STORE_LOCAL, {Json::integer(slot)}, n->span);
+    if (NodePtr pat = first(n, "pattern")) {
+      int root = new_temp();
+      emit(STORE_LOCAL, {Json::integer(root)}, n->span);
+      bind_destructure_pattern(pat, root, n->span);
+    } else {
+      int slot = declare(node_str(n, "name"));
+      emit(STORE_LOCAL, {Json::integer(slot)}, n->span);
+    }
     LoopInfo loop;
     loop.continue_jump = start;
     loops_.push_back(loop);

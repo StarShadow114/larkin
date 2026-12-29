@@ -24,6 +24,8 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 ./cpp/build/larkin-cpp --version
 ./cpp/build/larkin-cpp run [FILE|DIR]      # compile + execute (project-aware)
 ./cpp/build/larkin-cpp compile [FILE|DIR] -o app.elf --target amd64
+./cpp/build/larkin-cpp compile FILE --asm -o app.s    # GCC -S style listing
+./cpp/build/larkin-cpp emit-asm FILE -o app.s --target arm64
 ./cpp/build/larkin-cpp build [-o OUT] [--verbose] [--bare]  # .config.lk + cache + QEMU
 ./cpp/build/larkin-cpp task --list         # or: task hello
 ./cpp/build/larkin-cpp emit-kernel FILE -o kernel.elf --target amd64|bare-amd64
@@ -251,3 +253,20 @@ aligned with the runner. A configured runner that fails to start or exits
 non-zero is a hard failure, never a silent downgrade to the static
 instruction-word check. That static fallback exists only for local runs
 without QEMU.
+
+
+## --asm (assembly listing)
+
+`compile --asm` and `emit-asm` produce a readable assembler listing for each
+of the six ELF targets, in the spirit of GCC's `-S`. The listing is **not**
+disassembled from the ELF: a textual `Backend` is driven by the same
+`Translator` that emits machine code, so instructions, constant labels
+(`.LC0`…) and the syscall sequence come straight from the compiled unit.
+Output is `<source>.s` by default and the command prints a JSON summary with
+the target, function count and instruction count.
+
+`ci/cpp-asm.py` checks all six listings (mnemonic whitelist, label
+consistency, instruction count) and, on an x86-64 host, assembles the amd64
+listing with the real system `gcc -c` and validates the resulting ET_REL /
+EM_X86_64 object. On the native AArch64 runner that real-assembler check is
+an honest static-only skip, since its gcc cannot assemble x86-64 text.

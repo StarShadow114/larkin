@@ -2002,3 +2002,40 @@ destructuring for, network-all + crawler cross-module type inference,
 VirtualASM cross-module externs), 13 negative diagnostic cases. Wired into
 ci/run-tests.sh and the Actions cpp job. Bilingual v0.3.1 section 24
 (-> 25 See also), cpp/README.md, README.md updated; 68 symmetric docs.
+
+
+## Phase 44 — Front-end parity 100% and --asm
+
+User: "继续" (after asking for the remaining 19% and a GCC -S style --asm).
+
+Closed the five declared front-line gaps so `ci/cpp-frontline.py` now reports
+80 oracle matches + 94 positive C++ units, 31 diagnostics and 10 negative
+diagnostic skips, with zero known-unsupported / undeclared gaps. Oracle:
+215/215 tokens, 178 ASTs, 80 units, 18 amd64 ELF runs, 0 mismatches.
+AOT parity remains 83/83, computed gap 0, spec/opcodes.yml untouched.
+
+Front-end fixes across parser.cpp, astdump.cpp, checker.cpp, codegen.cpp:
+binding-target parsing (`_parse_binding_target` semantics, so `_` binds),
+destructuring `for`, `TogetherExpr`/`ShareExpr`, interpolated strings via a
+sub-tokenizer + `str(expr)`/`Binary("+")` desugaring, `[Type]()` speculative
+typed empty arrays, `no_as_cast_` for `with ... as name`, `newtype`
+constructor + "newtype" cast code, `GuardStmt`, `AsyncExpr`/`AwaitExpr`,
+`[condition] statement` -> Block body, `Block`-typed then-branches, lazy fn
+span from the declaration start, turbofish type_args on Var/Path without
+leaking pending args across statements, and astdump restricted to the two
+documented dynamic annotations. `codegen.cpp` gains compile_destructure /
+bind_destructure_pattern / compile_guard / compile_async paths.
+
+New `--asm` (`compile --asm`, `emit-asm`): `cpp/src/elf.cpp` gains `AsmBackend`,
+a textual Backend driven by the same Translator as the machine-code path, and
+`emit_asm()` writes GCC -S style listings for all six targets with .LCn
+labels, .Lnewline and an instruction count. `write_file_text` added to
+elf.hpp/elf.cpp. cli/main.cpp wires `--asm` and `emit-asm` into cmd_compile.
+
+New `ci/cpp-asm.py`: verifies mnemonic whitelist, label consistency and
+instruction count for six listings, and assembles the amd64 listing with the
+real `gcc -c` into ET_REL / EM_X86_64 on x86-64 hosts (honest static-only
+skip on the native AArch64 runner). Wired into ci/run-tests.sh and the
+Actions cpp job. Docs: bilingual v0.3.1 section 26 (-> 27 See also),
+cpp/README.md --asm section, README.md corpus numbers refreshed to the real
+current counts.

@@ -310,12 +310,39 @@ void print_build_json(const std::string& out_file, const std::string& target,
 
 // compile FILE|DIR [-o OUT] [--target T]: emit a real ELF, never execute it.
 int cmd_compile(const std::string& path, const std::string& out_path,
-                const std::string& target) {
+                const std::string& target, bool asm_mode) {
   std::string src = path;
   if (larkin::is_dir_path(path)) {
     larkin::ProjectConfig p = larkin::load_project(path);
     if (!p.found) { std::fprintf(stderr, "error: %s\n", p.error.c_str()); return 1; }
     src = (p.root == "." ? p.entry : p.root + "/" + p.entry);
+  }
+  if (asm_mode) {
+    std::string error;
+    std::vector<Json> fs = compile_functions(src, error);
+    if (!error.empty() || fs.empty()) {
+      std::fprintf(stderr, "unsupported: %s\n",
+                   error.empty() ? "no compiled functions" : error.c_str());
+      return 2;
+    }
+    larkin::AsmResult a = larkin::emit_asm(fs, "main", target);
+    if (!a.unsupported.empty()) {
+      std::fprintf(stderr, "unsupported: %s\n", a.unsupported.c_str());
+      return 2;
+    }
+    std::string out_file = out_path.empty()
+        ? (src.substr(0, src.find_last_of('.')) + ".s") : out_path;
+    if (!larkin::write_file_text(out_file, a.text)) {
+      std::fprintf(stderr, "error: cannot write %s\n", out_file.c_str());
+      return 1;
+    }
+    Json j = Json::object();
+    j.add("output", Json::string(out_file));
+    j.add("target", Json::string(target));
+    j.add("functions", Json::integer(static_cast<int64_t>(fs.size())));
+    j.add("instructions", Json::integer(static_cast<int64_t>(a.instructions)));
+    std::printf("%s\n", j.dump(2).c_str());
+    return 0;
   }
   BuildOutcome r = compile_source(src, target);
   if (!r.ok) {
@@ -639,7 +666,7 @@ void usage() {
       "larkin-cpp %s — C++ compiler line (Phase 8)\n"
       "usage: larkin-cpp --version\n"
       "       larkin-cpp run [FILE|DIR] [-o OUT]\n"
-      "       larkin-cpp compile [FILE|DIR] [-o OUT] [--target T]\n"
+      "       larkin-cpp compile [FILE|DIR] [-o OUT] [--target T] [--asm]\n"
       "       larkin-cpp build [DIR] [-o OUT] [--target T] [--verbose] [--bare]\n"
       "       larkin-cpp task [NAME|--list] [ARGS...]\n"
       "       larkin-cpp dump-tokens [--json] FILE\n"
@@ -648,6 +675,7 @@ void usage() {
       "       larkin-cpp dump-unit FILE\n"
       "       larkin-cpp emit-elf FILE [-o OUT] [--target amd64|arm64|arm32|amd32|bare-arm64|bare-amd64]\n"
       "       larkin-cpp emit-elf-targets\n"
+      "       larkin-cpp emit-asm FILE [-o OUT] [--target T]\n"
       "       larkin-cpp emit-obj FILE [-o OUT]\n"
       "       larkin-cpp emit-kernel FILE [-o OUT] [--target amd64|bare-amd64]\n"
       "       larkin-cpp emit-kernel-unit UNIT.json [-o OUT] [--target amd64|bare-amd64]\n",
@@ -707,8 +735,9 @@ int main(int argc, char** argv) {
   if (args[0] == "run" || args[0] == "compile" || args[0] == "build") {
     std::string path = args.size() > 1 ? args[1] : ".";
     std::string out, target = "amd64";
-    bool verbose = false, bare = false, target_explicit = false;
+    bool verbose = false, bare = false, target_explicit = false, asm_mode = false;
     for (size_t i = 1; i < args.size(); ++i) {
+      if (args[i] == "--asm") asm_mode = true;
       if (args[i] == "-o" && i + 1 < args.size()) out = args[i + 1];
       if (args[i] == "--target" && i + 1 < args.size()) {
         target = args[i + 1]; target_explicit = true;
@@ -719,7 +748,7 @@ int main(int argc, char** argv) {
     // A bare path is a directory / project root, never a positional flag.
     if (path == "--bare" || path == "--verbose" || path == "-v") path = ".";
     if (args[0] == "run") return cmd_run(path, out, target);
-    if (args[0] == "compile") return cmd_compile(path, out, target);
+    if (args[0] == "compile") return cmd_compile(path, out, target, asm_mode);
     return cmd_build(path, out, target, verbose, bare, target_explicit);
   }
   if (args[0] == "emit-kernel" || args[0] == "emit-kernel-unit") {
@@ -732,6 +761,15 @@ int main(int argc, char** argv) {
     if (args[0] == "emit-kernel-unit")
       return cmd_emit_kernel_unit(args[1], out, target);
     return cmd_emit_kernel(args[1], out, target);
+  }
+  if (args[0] == "emit-asm") {
+    if (args.size() < 2) { usage(); return 2; }
+    std::string out, target = "amd64";
+    for (size_t i = 2; i + 1 < args.size(); ++i) {
+      if (args[i] == "-o") out = args[i + 1];
+      if (args[i] == "--target") target = args[i + 1];
+    }
+    return cmd_compile(args[1], out, target, true);
   }
   if (args[0] == "emit-obj") {
     if (args.size() < 2) { usage(); return 2; }
