@@ -176,7 +176,13 @@ jobs:
           echo "flags=$flags" >> "$GITHUB_OUTPUT"
           echo "boot flags: $flags"
       - name: Build the C++ compiler line
-        run: sh ./cpp/build.sh
+        run: |
+          if ! sh ./cpp/build.sh 2> /tmp/larkin-cxx-build.err; then
+            while IFS= read -r line; do
+              echo "::error::$line"
+            done < /tmp/larkin-cxx-build.err
+            exit 1
+          fi
       - name: Report host architecture and compiler version
         run: |
           uname -m
