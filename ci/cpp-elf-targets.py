@@ -216,12 +216,20 @@ def amd32_disassembly_check(path: str) -> str:
         tmp.write(data[start:])
         tmp_path = tmp.name
     try:
-        res = subprocess.run(
-            ["objdump", "-D", "-b", "binary", "-m", "i386", tmp_path],
-            capture_output=True, text=True)
+        try:
+            res = subprocess.run(
+                ["objdump", "-D", "-b", "binary", "-m", "i386", tmp_path],
+                capture_output=True, text=True)
+        except FileNotFoundError:
+            res = None
+        # Native AArch64 runners ship binutils without i386 support. Do not
+        # claim an execution: fall back to the byte-level instruction check
+        # and let the caller count this as an honest static verification.
+        if res is None or res.returncode != 0:
+            print("  amd32: objdump lacks i386 support; static check only")
+            _, _, _, _, _, phoff, phentsize, _ = parse_header(data)
+            return static_instruction_check(data, "amd32", phoff, phentsize)
         text = res.stdout
-        if res.returncode != 0:
-            return "objdump failed"
         if "int    $0x80" not in text and "int $0x80" not in text:
             return "disassembly has no int 0x80"
         if "(bad)" in text:

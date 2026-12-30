@@ -2232,3 +2232,10 @@ instruction check and QEMU boot on Actions. The obsolete "IDT gates are
 placeholders" comment in elf.cpp updated. Docs: bilingual osdev.md
 section 10, v0.3.1 section 31 (-> 32 See also), README.md, cpp/README.md.
 spec/opcodes.yml untouched; AOT gap 0 (83/83).
+
+Follow-up on the e3ed72f CI run: the native AArch64 runner's binutils lack
+i386 support, so `objdump -m i386` failed on the amd32 R0006 (panic) corpus
+where the QEMU run is legitimately absent. `ci/cpp-elf-targets.py` now
+treats an unavailable/unsupported objdump as an honest static verification
+(byte-level `int 0x80` check) instead of a hard failure, printing the
+downgrade. No result is fabricated as "executed".
