@@ -1,0 +1,11 @@
+import std::osdev
+/// AArch64 memory-management smoke: pmm -> vmm -> MMU on, one source.
+/// Nested calls keep this on the single-function emit-elf path; the host VM
+/// mirrors the same contract on stdout.
+fn main() -> Void {
+    osdev::boot()
+    osdev::vmm_map(0, osdev::pmm_alloc())
+    osdev::mmu_init()
+    osdev::serial("mm on")
+    osdev::halt()
+}

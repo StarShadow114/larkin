@@ -158,3 +158,23 @@ IRQ8-15 to 0x28) before masking all lines. `cpp/tests/osdev/fb.lk` is the
 differential corpus — one source, both architectures, VM-mirrored output,
 verified instruction words and QEMU serial check on Actions. The reference
 OS in `examples/osdev-tiny/` stays 2 files / 8 lines regardless.
+
+## 10. AArch64 memory management
+
+`bare-arm64` now lowers the three mm hooks to real EL1 system-register
+code, so an OS can allocate a frame, write a page-table entry and enable
+the MMU without leaving Larkin:
+
+| Hook | Lowering |
+|---|---|
+| `pmm_alloc` | bump counter in scratch RAM, returns `0x40100000 + n*4096` |
+| `vmm_map` | runtime `va>>21` index, real `str x0,[x2]` descriptor write |
+| `mmu_init` | `msr ttbr0_el1` / `tcr_el1` / `mair_el1`, `mrs`+`orr`+`msr sctlr_el1`, `isb` |
+
+The scratch addresses (page directory, bump counter, frame base) are
+fixed 4 KiB-aligned QEMU `virt` RAM, so this works on the single-function
+`emit-elf` path with no heap or kernel-mode backend. `cpp/tests/osdev/
+mm64.lk` is the differential corpus; `ci/osdev-isa.py` derives every
+system-register word from the A64 encoding rules, checks the emitted
+image and boots it in QEMU on Actions. i386 mm remains on the
+`emit-kernel` path (`KernelBareAmd64Backend`) where the real heap lives.

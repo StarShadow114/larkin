@@ -301,6 +301,14 @@ with `rep stosd`, and `fb_put` computes the cell address at runtime. The
 remapping. `cpp/tests/osdev/fb.lk` is the one-source/two-architecture
 differential corpus, checked by `ci/osdev-isa.py` on both backends.
 
+`BareArm64Backend` also lowers `pmm_alloc`, `vmm_map` and `mmu_init` to
+real EL1 code on the single-function `emit-elf` path: a scratch-RAM bump
+allocator, a runtime `va>>21` page-table descriptor store and
+`msr ttbr0_el1/tcr_el1/mair_el1` + `mrs/orr/msr sctlr_el1` + `isb`.
+`cpp/tests/osdev/mm64.lk` is its differential corpus; the derived A64
+words are checked by `ci/osdev-isa.py`. i386 mm remains on `emit-kernel`
+(`KernelBareAmd64Backend`).
+
 ## Diagnostics, `new`, `panic`, prebuilt releases
 
 `cpp/include/larkin/diag.hpp` + `cpp/src/diag.cpp` port the Rust-style

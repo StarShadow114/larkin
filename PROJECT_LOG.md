@@ -2200,3 +2200,35 @@ Actions. ci/cpp-elf-targets.py bare-arm64 whitelist extended for the fb
 operand words. Docs: bilingual osdev.md section 9, v0.3.1 section 30
 (-> 31 See also), cpp/README.md, README.md. spec/opcodes.yml untouched;
 AOT gap 0 (83/83).
+
+
+## Phase 48 — AArch64 mm and the CI toolchain fix
+
+The dff4700 CI run failed on both runners at "Build the C++ compiler line"
+while local g++ 11.4 was green. Added a diagnostic build step that turns
+compiler stderr into ::error:: annotations; the root cause was a newer
+runner libstdc++ no longer transitively including <vector>, so
+cpp/src/project.cpp used std::vector without the header. Fixed with an
+explicit include. (The `if: always()` QEMU visual-proof step failed only
+because the binary was never built.)
+
+Continuing osdev: BareArm64Backend gains osdev_pmm_alloc / osdev_vmm_map /
+osdev_mmu_init. Fixed scratch RAM constants kA64PgDir = 0x400F0000,
+kA64PmmNext = 0x400F1000, kA64FrameBase = 0x40100000 (QEMU virt RAM is
+zero-filled and 4 KiB-aligned). pmm_alloc bumps a counter and returns
+frame base + n*4096 (ldr/add/str, mul via MADD, movz/movk constants);
+vmm_map does a runtime va>>21 (UBFM lsr), ubfx to 9 bits, x8 via three
+ADDs, orr of descriptor flags and a real str x0,[x2] into the directory;
+mmu_init writes TTBR0_EL1, TCR_EL1, MAIR_EL1, then mrs sctlr_el1 / orr #1
+/ msr sctlr_el1 / isb. All words are derived from A64 encoding rules by
+ci/osdev-isa.py (new a64_msr/a64_mrs/a64_add_reg/a64_orr_reg/a64_ubfm
+helpers, plus MADD and ORR/ADD literals) and added to
+ci/cpp-elf-targets.py's bare-arm64 whitelist.
+
+cpp/tests/osdev/mm64.lk: nested-call corpus that avoids STORE_LOCAL so it
+fits the single-function emit-elf path; ci/osdev-isa.py verifies the VM
+"mm on" oracle, the derived system-register words in the image, static
+instruction check and QEMU boot on Actions. The obsolete "IDT gates are
+placeholders" comment in elf.cpp updated. Docs: bilingual osdev.md
+section 10, v0.3.1 section 31 (-> 32 See also), README.md, cpp/README.md.
+spec/opcodes.yml untouched; AOT gap 0 (83/83).

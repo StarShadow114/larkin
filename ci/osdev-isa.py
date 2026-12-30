@@ -73,6 +73,34 @@ def a64_str_w3_off(off: int) -> int:
     return 0xB9000000 | ((off // 4) << 10) | (2 << 5) | 3
 
 
+def a64_msr(op0: int, op1: int, crn: int, crm: int, op2: int,
+            rt: int) -> int:
+    """Alias of a64_sysreg_msr for the explicit ``msr`` mnemonic."""
+    return a64_sysreg_msr(op0, op1, crn, crm, op2, rt)
+
+
+def a64_mrs(op0: int, op1: int, crn: int, crm: int, op2: int,
+            rt: int) -> int:
+    """``mrs x<rt>, <sysreg>`` from the A64 encoding rules."""
+    sysreg = (op0 << 14) | (op1 << 11) | (crn << 7) | (crm << 3) | op2
+    return 0xD5300000 | (sysreg << 5) | rt
+
+
+def a64_add_reg(rn: int, rm: int, rd: int) -> int:
+    """``add x<rd>, x<rn>, x<rm>`` (shifted register, LSL #0)."""
+    return 0x8B000000 | (rm << 16) | (rn << 5) | rd
+
+
+def a64_orr_reg(rn: int, rm: int, rd: int) -> int:
+    """``orr x<rd>, x<rn>, x<rm>`` (shifted register, LSL #0)."""
+    return 0xAA000000 | (rm << 16) | (rn << 5) | rd
+
+
+def a64_ubfm(rn: int, rd: int, immr: int, imms: int) -> int:
+    """``ubfm x<rd>, x<rn>, #immr, #imms`` (lsr/ubfx aliases)."""
+    return 0xD3400000 | (immr << 16) | (imms << 10) | (rn << 5) | rd
+
+
 def a64_strb(rt: int, rn: int) -> int:
     """``strb w<rt>, [x<rn>]`` — byte store with zero unsigned offset."""
     return 0x39000000 | (rn << 5) | rt
@@ -135,6 +163,22 @@ def check_encodings() -> str:
         "strb w3, [x2]": a64_strb(3, 2),
         "str x0, [x1]": a64_str64(0, 1),
         "ldr x0, [x0]": a64_ldr64(0, 0),
+        "ldr x1, [x0]": a64_ldr64(1, 0),
+        "str x2, [x0]": a64_str64(2, 0),
+        "str x0, [x2]": a64_str64(0, 2),
+        "add x1, x1, x3": a64_add_reg(1, 3, 1),
+        "add x1, x1, x1": a64_add_reg(1, 1, 1),
+        "add x2, x2, x1": a64_add_reg(2, 1, 2),
+        "orr x0, x0, x3": a64_orr_reg(0, 3, 0),
+        "orr x0, x0, x1": a64_orr_reg(0, 1, 0),
+        "lsr x1, x1, #21": a64_ubfm(1, 1, 21, 63),
+        "ubfx x1, x1, #0, #9": a64_ubfm(1, 1, 0, 8),
+        "msr ttbr0_el1, x0": a64_msr(3, 0, 2, 0, 0, 0),
+        "msr tcr_el1, x0": a64_msr(3, 0, 2, 0, 2, 0),
+        "msr mair_el1, x0": a64_msr(3, 0, 10, 2, 0, 0),
+        "mrs x0, sctlr_el1": a64_mrs(3, 0, 1, 0, 0, 0),
+        "msr sctlr_el1, x0": a64_msr(3, 0, 1, 0, 0, 0),
+        "isb": 0xD5033FDF,
         "msr DAIFSet": 0xD50341DF,
         "wfe": 0xD503205F,
         "b .": 0x14000000,
@@ -373,6 +417,64 @@ def check_images() -> str:
         else:
             print("  mm: QEMU boot skipped (emulator absent); "
                   "control-register code checked statically")
+
+        # ---- mm on AArch64: TTBR0/TCR/MAIR/SCTLR in a bare image ----
+        mm64 = tmp / "mm64.lk"
+        mm64.write_text(
+            (REPO_ROOT / "cpp" / "tests" / "osdev" / "mm64.lk").read_text(
+                encoding="utf-8"), encoding="utf-8")
+        vm = run([str(LARKIN), "run", str(mm64)])
+        if vm.returncode != 0 or "mm on" not in vm.stdout:
+            return f"mm64 VM oracle: {vm.stdout!r} {vm.stderr.strip()!r}"
+        print("  mm64 VM oracle: 'mm on'")
+        img64 = tmp / "mm-bare-arm64.elf"
+        r = run([str(CPP), "emit-elf", str(mm64), "--target",
+                 "bare-arm64", "-o", str(img64)])
+        if r.returncode != 0:
+            return f"mm64 emit-elf: {r.stderr.strip() or r.stdout.strip()}"
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "targ", REPO_ROOT / "ci" / "cpp-elf-targets.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        d = img64.read_bytes()
+        phoff = struct.unpack_from("<Q", d, 32)[0]
+        phentsize = struct.unpack_from("<H", d, 54)[0]
+        err = m.static_instruction_check(d, "bare-arm64", phoff, phentsize)
+        if err:
+            return f"mm64 image: {err}"
+        ws = m.code_words(d, 64, phoff, phentsize)
+        required = (a64_msr(3, 0, 2, 0, 0, 0),   # msr ttbr0_el1
+                    a64_msr(3, 0, 2, 0, 2, 0),   # msr tcr_el1
+                    a64_msr(3, 0, 10, 2, 0, 0),  # msr mair_el1
+                    a64_mrs(3, 0, 1, 0, 0, 0),   # mrs sctlr_el1
+                    a64_msr(3, 0, 1, 0, 0, 0),   # msr sctlr_el1
+                    0xD5033FDF,                   # isb
+                    a64_str64(0, 2))              # page-table write
+        for w in required:
+            if w not in ws:
+                return f"mm64 image missing derived word {w:#010x}"
+        print(f"  mm64: bare-arm64 image {len(d)} bytes, "
+              "TTBR0/TCR/MAIR/SCTLR/ISB words derived and present")
+        emu = shutil.which("qemu-system-aarch64")
+        if emu:
+            log = tmp / "mm64-boot.log"
+            with log.open("wb") as out:
+                try:
+                    subprocess.run(
+                        [emu, "-M", "virt", "-cpu", "cortex-a57", "-m", "64",
+                         "-kernel", str(img64), "-nographic", "-serial",
+                         "mon:stdio"], stdout=out,
+                        stderr=subprocess.STDOUT, timeout=20)
+                except subprocess.TimeoutExpired:
+                    pass
+            text = log.read_text(encoding="utf-8", errors="replace")
+            if "mm on" not in text:
+                return f"mm64 QEMU boot did not print 'mm on': {text!r}"
+            print("  mm64: QEMU boot with MMU enabled printed 'mm on'")
+        else:
+            print("  mm64: QEMU boot skipped (emulator absent); "
+                  "system-register code checked statically")
     return ""
 
 

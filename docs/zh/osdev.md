@@ -143,3 +143,21 @@ API，每个函数体都降级成声明的 builtin；AArch64 的系统寄存器�
 0x20、IRQ8-15 到 0x28）再屏蔽全部中断线。`cpp/tests/osdev/fb.lk` 是差分
 语料 —— 一份源码、两个架构、VM 镜像输出、指令字校验与 Actions 上的 QEMU
 串口核对。`examples/osdev-tiny/` 的参考 OS 始终维持 2 文件 / 8 行。
+
+## 10. AArch64 内存管理
+
+`bare-arm64` 现在把三个 mm hook 降级为真实 EL1 系统寄存器代码，OS 不用
+离开 Larkin 就能分配页帧、写页表项、开启 MMU：
+
+| Hook | 降级结果 |
+|---|---|
+| `pmm_alloc` | 暂存 RAM 里的 bump 计数器，返回 `0x40100000 + n*4096` |
+| `vmm_map` | 运行时 `va>>21` 求索引，真写 `str x0,[x2]` 描述符 |
+| `mmu_init` | `msr ttbr0_el1` / `tcr_el1` / `mair_el1`，`mrs`+`orr`+`msr sctlr_el1`，`isb` |
+
+暂存地址（页目录、计数器、页帧基址）是固定的 4 KiB 对齐 QEMU `virt`
+RAM，所以在单函数 `emit-elf` 路径上就能工作，无需堆或内核模式后端。
+`cpp/tests/osdev/mm64.lk` 是差分语料；`ci/osdev-isa.py` 按 A64 编码规则
+推导每个系统寄存器指令字、检查映像并在 Actions 上用 QEMU 真启动。
+i386 的 mm 仍走 `emit-kernel` 路径（`KernelBareAmd64Backend`），那里才有
+真实堆。

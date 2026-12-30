@@ -180,6 +180,13 @@ same translator, verified by `ci/cpp-asm.py` including a real `gcc -c` on
 x86-64. GitHub Actions runs the full matrix on x86-64 and native AArch64
 runners, boots both bare-metal kernels in real QEMU, and gates on all jobs
 succeeding.
+Phase 21 lands AArch64 memory management: `pmm_alloc`, `vmm_map` and
+`mmu_init` on `bare-arm64` emit real `TTBR0_EL1` / `TCR_EL1` / `MAIR_EL1`
+/ `SCTLR_EL1` code with an `isb`, plus a runtime page-table write, on the
+plain `emit-elf` path. `ci/osdev-isa.py` derives every new instruction word
+from the A64 encoding rules. A newer runner libstdc++ also forced an
+explicit `<vector>` include in `cpp/src/project.cpp`.
+
 Phase 20 expands `std::osdev` to 12 shared hooks: runtime MMIO read/write,
 framebuffer setup and character output join the four architecture
 subpackages, with real i386 / AArch64 machine code on both bare backends,

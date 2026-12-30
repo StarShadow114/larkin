@@ -143,7 +143,13 @@ def static_instruction_check(data: bytes, target: str,
                          0x39000040, 0xD518C004, 0xD50341DF,
                          # runtime MMIO / framebuffer operand handling
                          0xF84107E2, 0xF84107E3, 0xF9000020,
-                         0xF9400000, 0x39000041}
+                         0xF9400000, 0x39000041,
+                         # AArch64 mm: pmm/vmm/mmu runtime instructions
+                         0xF9400001, 0x91000422, 0x9B037C21, 0x8B030021,
+                         0x8B010021, 0x8B010042, 0xAA030000, 0xAA010000,
+                         0xD355FC21, 0xD3402021, 0xF9000002, 0xF9000040,
+                         0xD5182000, 0xD5182040, 0xD518A200, 0xD5381000,
+                         0xD5181000, 0xD5033FDF}
         for w in words:
             if w in allowed_exact:
                 continue

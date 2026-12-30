@@ -86,6 +86,13 @@ struct Emitter {
 constexpr uint64_t kHeapOffset = 0x80000;
 constexpr uint64_t kHeapSize = 0x10000;
 constexpr uint64_t kHeapData = 0x1000;
+// AArch64 bare-metal mm scratch area (QEMU virt RAM starts at 0x40000000).
+// The ELF image lives near 0x40080000; these fixed, 4 KiB-aligned addresses
+// are plain zero-filled RAM, so the AOT code can build page tables there
+// without an allocator or a linker script.
+constexpr uint64_t kA64PgDir = 0x400F0000;     // level-1/2 table entries
+constexpr uint64_t kA64PmmNext = 0x400F1000;   // frame bump counter
+constexpr uint64_t kA64FrameBase = 0x40100000; // first allocatable frame
 
 // ---- Per-target machine-code backend ------------------------------------
 class Backend {
@@ -499,6 +506,51 @@ class BareArm64Backend : public Arm64Backend {
     e_.u32(0xF84107E3);            // x3 = row
     mov_imm(2, 0x09000000);        // PL011 UARTDR
     e_.u32(0x39000041);            // strb w1, [x2]
+    return true;
+  }
+  // ---- AArch64 memory management: pmm / vmm / mmu ---------------------
+  bool osdev_pmm_alloc() override {
+    // frame = kA64FrameBase + (counter++ * 4096), counter in scratch RAM.
+    mov_imm(0, kA64PmmNext);
+    e_.u32(0xF9400001);            // ldr x1, [x0]
+    e_.u32(0x91000422);            // add x2, x1, #1
+    e_.u32(0xF9000002);            // str x2, [x0]
+    mov_imm(3, 4096);
+    e_.u32(0x9B037C21);            // mul x1, x1, x3
+    mov_imm(3, kA64FrameBase);
+    e_.u32(0x8B030021);            // add x1, x1, x3
+    e_.u32(0xF81F0FE1);            // str x1, [sp, #-16]!
+    return true;
+  }
+  bool osdev_vmm_map() override {
+    // Runtime va -> a 2 MiB-granule table entry holding the pa descriptor.
+    pop_x0();                      // x0 = pa
+    e_.u32(0xF84107E1);            // ldr x1, [sp], #16 — va
+    e_.u32(0xD355FC21);            // lsr x1, x1, #21
+    e_.u32(0xD3402021);            // ubfx x1, x1, #0, #9 (index & 511)
+    e_.u32(0x8B010021);            // add x1, x1, x1  } x8
+    e_.u32(0x8B010021);            // add x1, x1, x1  } (byte offset)
+    e_.u32(0x8B010021);            // add x1, x1, x1  }
+    mov_imm(2, kA64PgDir);
+    e_.u32(0x8B010042);            // add x2, x2, x1
+    mov_imm(3, 0x401);             // valid | block/table attributes
+    e_.u32(0xAA030000);            // orr x0, x0, x3
+    e_.u32(0xF9000040);            // str x0, [x2] — real page-table write
+    return true;
+  }
+  bool osdev_mmu_init() override {
+    // TTBR0_EL1, TCR_EL1, MAIR_EL1, then SCTLR_EL1.M with an ISB barrier.
+    mov_imm(0, kA64PgDir);
+    e_.u32(0xD5182000);            // msr ttbr0_el1, x0
+    mov_imm(0, 0x0000000000000035ULL);  // TCR: T0SZ=... , 4 KiB granule
+    e_.u32(0xD5182040);            // msr tcr_el1, x0
+    mov_imm(0, 0x00000000000000FFULL);  // MAIR: device + normal memory
+    e_.u32(0xD518A200);            // msr mair_el1, x0
+    e_.u32(0xD5381000);            // mrs x0, sctlr_el1
+    mov_imm(1, 1);
+    e_.u32(0xAA010000);            // orr x0, x0, x1 (SCTLR.M)
+    e_.u32(0xD5181000);            // msr sctlr_el1, x0 — MMU on
+    e_.u32(0xD5033FDF);            // isb
     return true;
   }
 
@@ -2540,8 +2592,8 @@ static bool uses_osdev_exceptions(const Json& fn) {
 }
 
 // Build the architecture's exception table in rodata and return its address.
-// i386: a 6-byte IDTR descriptor + 256 IDT gates (gates are placeholders;
-// exception delivery itself is a later phase). AArch64: the 2 KiB-aligned
+// i386: a 6-byte IDTR descriptor + 256 real 0x8E gates to a halt stub.
+// AArch64: the 2 KiB-aligned
 // VBAR_EL1 vector table, 16 slots x 128 bytes, each starting with `b .`.
 static uint64_t emit_osdev_table(const std::string& target_name,
                                  const TargetInfo* target, Emitter& rodata) {
