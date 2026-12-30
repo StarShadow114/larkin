@@ -27,7 +27,7 @@ fn main() -> Void {
 }
 ```
 
-第二个文件 `.config.lk` 声明裸机目标、QEMU 命令和 `stdlib = "osdev"`：
+第二个文件 `osdev.config.lk` 声明裸机目标、QEMU 命令和 `stdlib = "osdev"`：
 
 ```lk
 config {

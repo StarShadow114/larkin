@@ -1539,6 +1539,7 @@ E1206:
       lmm install --venv .larkin-venv
 
 labels:
+  unused_binding_note: "给绑定名加下划线前缀可消除此警告"
   defined_here: "此处定义"
   declared_here: "此处声明"
   previous_definition: "先前的定义"

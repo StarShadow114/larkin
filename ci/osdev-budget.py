@@ -99,7 +99,7 @@ def main() -> int:
         return fail(f"{len(files)} files exceed the {MAX_FILES}-file budget")
     if len(lines) > MAX_LINES:
         return fail(f"{len(lines)} lines exceed the {MAX_LINES}-line budget")
-    config = (OS_DIR / ".config.lk").read_text(encoding="utf-8")
+    config = (OS_DIR / "osdev.config.lk").read_text(encoding="utf-8")
     if 'stdlib = "osdev"' not in config:
         return fail("bare.stdlib = osdev missing from .config.lk")
     print("  bare.stdlib = osdev (schema-declared key)")

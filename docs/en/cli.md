@@ -370,8 +370,8 @@ messages, the `list` current-line marker and the `=>` instruction in
 ## 17. `larkin config`
 
 Inspect, validate or convert the effective project config. It accepts
-`project.yml` and the config DSL (`.config.lk`, `.lkc`, `.lkconfig`,
-`.config.lks`); since Phase 7 `.config.lk` is the authoritative project-root
+`project.yml` and the config DSL (`*.config.lk`, `.lkc`, `.lkconfig`,
+`.config.lks`); since Phase 7 `*.config.lk` is the authoritative project-root
 spelling and `project.yml` is its generated compatibility view:
 
 ```sh

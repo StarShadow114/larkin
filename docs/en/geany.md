@@ -18,7 +18,7 @@ The script writes into `~/.config/geany/`:
 
 | File | Purpose |
 |---|---|
-| `filetype_extensions.conf` | binds `*.lk`, `*.lks`, `.config.lk` to `Larkin`, `*.lki` to `LarkinHeader` |
+| `filetype_extensions.conf` | binds `*.lk`, `*.lks`, `*.config.lk` to `Larkin`, `*.lki` to `LarkinHeader` |
 | `filedefs/filetypes.Larkin.conf` | syntax highlighting and build commands |
 | `filedefs/filetypes.LarkinHeader.conf` | highlighting for companion headers |
 | `plugins/lsp/lsp.conf` | LSP Client server definitions |
@@ -56,7 +56,7 @@ absolute path.
 
 `enable_by_default=true` in `[all]` avoids the per-project opt-in;
 `use_without_project` and `use_outside_project_dir` keep the server alive for
-standalone files. `project_root_marker_patterns` recognises `.config.lk`,
+standalone files. `project_root_marker_patterns` recognises `*.config.lk`,
 `project.yml`, `pyproject.toml` and `.git` as roots. Diagnostics arrive
 through the same project-aware server used by the VSCode extension.
 

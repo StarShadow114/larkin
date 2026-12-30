@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish (must already exist)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: larkin-cpp (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the C++ compiler line (native, no external deps)
+        run: ./cpp/build.sh
+      - name: Version smoke test
+        run: |
+          ./cpp/build/larkin-cpp --version
+          ./cpp/build/larkin-cpp emit-elf-targets
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="$(./cpp/build/larkin-cpp --version | awk '{print $2}')"
+          arch="${{ matrix.arch }}"
+          name="larkin-cpp-${ver}-linux-${arch}"
+          mkdir -p "$name"
+          cp cpp/build/larkin-cpp "$name/larkin-cpp"
+          cp -r messages "$name/messages"
+          cp cpp/README.md "$name/README.md"
+          cp LICENSE "$name/LICENSE"
+          tar -czf "${name}.tar.gz" "$name"
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+          echo "asset=${name}.tar.gz" >> "$GITHUB_ENV"
+          cat "${name}.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larkin-cpp-${{ matrix.arch }}
+          path: |
+            ${{ env.asset }}
+            ${{ env.asset }}.sha256
+
+  publish:
+    name: Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List assets
+        run: ls -lh dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: dist/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

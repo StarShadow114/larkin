@@ -26,7 +26,7 @@ libraries. Build is warning-clean with `g++ -Wall -Wextra`.
 ./cpp/build/larkin-cpp compile [FILE|DIR] -o app.elf --target amd64
 ./cpp/build/larkin-cpp compile FILE --asm -o app.s    # GCC -S style listing
 ./cpp/build/larkin-cpp emit-asm FILE -o app.s --target arm64
-./cpp/build/larkin-cpp build [-o OUT] [--verbose] [--bare]  # .config.lk + cache + QEMU
+./cpp/build/larkin-cpp build [-o OUT] [--verbose] [--bare]  # *.config.lk + cache + QEMU
 ./cpp/build/larkin-cpp task --list         # or: task hello
 ./cpp/build/larkin-cpp emit-kernel FILE -o kernel.elf --target amd64|bare-amd64
 ./cpp/build/larkin-cpp emit-kernel-unit UNIT.json -o kernel.elf
@@ -64,7 +64,7 @@ cpp/
 │   ├── checker.hpp         Phase 2 semantic-annotation subset
 │   ├── codegen.hpp         Phase 2 bytecode backend
 │   ├── elf.hpp             Phase 3/4 multi-target + bare-metal ELF backend
-│   ├── project.hpp         1:1 port of project discovery / .config.lk tasks
+│   ├── project.hpp         1:1 port of project discovery / *.config.lk tasks
 │   ├── incremental.hpp     1:1 port of BuildCache / SHA-256 source hashing
 │   └── opcodes_gen.hpp     GENERATED from spec/opcodes.yml (Phase 7)
 └── src/
@@ -77,7 +77,7 @@ cpp/
     ├── checker.cpp         checker→codegen annotations (subset)
     ├── codegen.cpp         Function-JSON bytecode emitter (uses generated ISA enum)
     ├── elf.cpp             ELF32/64 headers + 6-target + ET_REL emitters
-    ├── project.cpp         .config.lk reader + project discovery
+    ├── project.cpp         *.config.lk reader + project discovery
     ├── incremental.cpp     BuildCache port: manifest, objects, hit/miss
     └── main.cpp            CLI entry point (run/compile/build/task + dump/emit)
 ```
@@ -158,7 +158,7 @@ second list is maintained. `ci/aot-parity.py` fails if the Python VM tables,
 the generated enum, a required L0 `case`, or any derived file drifts, then
 runs `ci/cpp-kernel.py` as a byte-for-byte VM-vs-ELF differential suite.
 
-`spec/config-schema.yml` and the root `.config.lk` play the same role for
+`spec/config-schema.yml` and the root `larkin.config.lk` play the same role for
 project configuration: `tools/gen-config-spec.py` generates
 `larkin/config_keys_gen.py` and the `project.yml` compatibility view;
 `ci/config-parity.py` guards them. Graphics and `core`/`bare` stdlib tiers
@@ -209,7 +209,7 @@ ASSERT path is really exercised. New corpora: `long.lk`, `range.lk`,
 `cpp/src/incremental.cpp` ports `larkin/incremental.py::BuildCache` and
 `modules.py::source_hash` (SHA-256, manifest, `<cache_dir>/cpp` isolated
 domain, `objects/<key>.json`, hit/miss under `--verbose`). `spec/config-schema.yml`
-and `.config.lk` gain a `bare` section (`target`, `qemu`, `serial`,
+and `*.config.lk` gain a `bare` section (`target`, `qemu`, `serial`,
 `framebuffer`) and a `boot` task; `project.cpp` and `larkin/project.py` both
 read it. `build --bare` emits the declared bare-metal ELF and boots it with
 the declared QEMU command (serial captured to a log), honest skip otherwise.
@@ -289,5 +289,24 @@ for UART, pmm/vmm/mmu, the exception table, panic and halt. The parent
 `std::osdev` re-exports it; `bare.target` selects which machine code
 `cpp/src/elf.cpp` emits (`lidt` + IDTR / `msr vbar_el1` + vector table,
 COM1 port I/O / PL011 MMIO). `ci/osdev-isa.py` derives and checks the
-AArch64 encodings. `pmm`/`vmm`/`mmu` hooks are declared but not yet
-lowered.
+AArch64 encodings. `pmm_alloc`, `vmm_map` and `mmu_init` now lower on
+bare-amd64 to real frame allocation, a PDE write and `mov cr3/cr4/cr0`
+(CR4.PSE, CR0.PG, prefetch flush), verified by an 8-line mm kernel against
+the VM oracle and QEMU on Actions.
+
+## Diagnostics, `new`, `panic`, prebuilt releases
+
+`cpp/include/larkin/diag.hpp` + `cpp/src/diag.cpp` port the Rust-style
+`Renderer` / `I18n` over the same bilingual message tables, with
+`--lang`, `--color auto|always|never`, `--expected-error CODE`,
+`NO_COLOR`, source excerpts, notes and footers. The machine-readable JSON
+channel on stdout is preserved for the oracle harness; human diagnostics go
+to stderr. `larkin-cpp new NAME [-d DIR]` scaffolds a project whose
+authoritative config uses the `*.config.lk` suffix. `panic(msg)` lowers to
+a rendered R0006 report in rodata, writing to fd 2 / serial before a
+nonzero exit or halt.
+
+Prebuilt binaries are built by `.github/workflows/release.yml` on native
+amd64 and arm64 runners and installed by `tools/install-release.sh` with
+sha256 verification. The static site lives in `site/` and is deployed by
+`.github/workflows/pages.yml`.

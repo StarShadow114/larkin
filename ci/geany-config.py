@@ -67,7 +67,7 @@ def main() -> int:
     ext = raw(GEANY / "filetype_extensions.conf")
     check(ext.has_section("Extensions"), "filetype_extensions.conf: [Extensions] missing")
     patterns = ext.get("Extensions", "Larkin", fallback="")
-    for suffix in ("*.lk", "*.lks", ".config.lk"):
+    for suffix in ("*.lk", "*.lks", "*.config.lk"):
         check(suffix in patterns, f"Larkin extension binding missing {suffix}")
     check(ext.get("Extensions", "LarkinHeader", fallback="").find("*.lki") >= 0,
           "LarkinHeader extension binding missing *.lki")

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Larkin — 一门语言，两个编译器，一个基准</title>
+<meta name="description" content="Larkin：静态类型系统语言，Python 基准 VM + C++ AOT 编译器，六目标 ELF、裸机内核、双语彩色诊断、osdev 标准库。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="grid-bg" aria-hidden="true"></div>
+<div class="scan" aria-hidden="true"></div>
+
+<header class="nav">
+  <a class="brand" href="#top"><span class="brand-mark">◼</span> LARKIN</a>
+  <nav>
+    <a href="#why">为什么</a>
+    <a href="#targets">目标</a>
+    <a href="#diagnostics">诊断</a>
+    <a href="#osdev">osdev</a>
+    <a href="#download">下载</a>
+  </nav>
+  <a class="ghost-btn" href="https://github.com/StarShadow114/larkin" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-inner">
+      <p class="eyebrow reveal">STATICALLY TYPED · SYSTEMS-ORIENTED · BILINGUAL</p>
+      <h1 class="title">
+        <span class="word w1">LARKIN</span>
+        <span class="word w2">LARKIN</span>
+        <span class="word w3">LARKIN</span>
+      </h1>
+      <p class="tagline"><span id="typewriter"></span><span class="caret">▌</span></p>
+      <p class="lede reveal">Python 写的黄金基准，C++ 写的原生编译器。<br>
+      一份语言规格，两条实现线，一个都不会丢。</p>
+      <div class="hero-cta reveal">
+        <a class="solid-btn" href="#download">获取编译器 <span>↓</span></a>
+        <a class="ghost-btn big" href="#why">先看它做了什么</a>
+      </div>
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track">
+          <span>fn main() → Void</span><i>◆</i><span>import std::osdev</span><i>◆</i>
+          <span>match · impl · trait · lazy · defer · together</span><i>◆</i>
+          <span>amd64 / arm64 / arm32 / amd32</span><i>◆</i>
+          <span>ELF · multiboot · PL011 · COM1</span><i>◆</i>
+          <span>fn main() → Void</span><i>◆</i><span>import std::osdev</span><i>◆</i>
+          <span>match · impl · trait · lazy · defer · together</span><i>◆</i>
+          <span>amd64 / arm64 / arm32 / amd32</span><i>◆</i>
+          <span>ELF · multiboot · PL011 · COM1</span><i>◆</i>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="why" class="section">
+    <div class="section-head reveal">
+      <span class="num">01</span>
+      <h2>不是重写，是叠加</h2>
+      <p class="sub">Python 生态全保留：编译器、VM、LSP、格式化器、包管理器、双语诊断、62+ 份对称文档，一个都没动。</p>
+    </div>
+    <div class="split">
+      <article class="panel reveal">
+        <div class="panel-tag">ROUTE A · ORACLE</div>
+        <h3>Python 0.2.5</h3>
+        <p>字节码 VM 是语言的事实定义。每份语料、每个操作码、每条报错都先在这里成立，再谈别的。</p>
+        <ul class="ticks">
+          <li>逐字节基准与差分测试</li>
+          <li>Rust 风格彩色双语诊断</li>
+          <li>LSP / LazyVim / VSCode / Geany</li>
+        </ul>
+      </article>
+      <article class="panel invert reveal">
+        <div class="panel-tag">NATIVE · AOT</div>
+        <h3>C++ 0.3.1</h3>
+        <p>1:1 翻译的独立编译器：手写 ELF 头、机器码、汇编输出，无链接器、无 libc、无汇编器。</p>
+        <ul class="ticks">
+          <li>83 / 83 操作码进入 AOT，差集 0</li>
+          <li>六目标 ELF + 两个裸机内核</li>
+          <li><code>--asm</code> 像 GCC -S 一样出汇编</li>
+        </ul>
+      </article>
+    </div>
+    <div class="stats">
+      <div class="stat reveal"><b class="counter" data-to="83">0</b><span>AOT 操作码 / 83</span></div>
+      <div class="stat reveal"><b class="counter" data-to="0">83</b><span>计算差集</span></div>
+      <div class="stat reveal"><b class="counter" data-to="6">0</b><span>ELF 目标架构</span></div>
+      <div class="stat reveal"><b class="counter" data-to="2">0</b><span>QEMU 启动的裸机内核</span></div>
+      <div class="stat reveal"><b class="counter" data-to="20">0</b><span>osdev OS 行数上限</span></div>
+    </div>
+  </section>
+
+  <section class="section terminal-section">
+    <div class="section-head reveal">
+      <span class="num">02</span>
+      <h2>写一次，出真机器码</h2>
+      <p class="sub">同一份源码，编译期就知道消息、地址、系统调用号。</p>
+    </div>
+    <div class="terminal reveal">
+      <div class="term-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><em>larkin-cpp — terminal</em></div>
+      <pre id="term-body"><span class="dim">$ larkin-cpp new hello &amp;&amp; cd hello</span>
+<span class="ok">created Larkin project hello</span>
+<span class="dim">$ larkin-cpp compile src/main.lk --target arm64 --asm</span>
+<span class="ok">emit-asm: AArch64 listing → build/hello.s</span>
+<span class="dim">$ larkin-cpp build --bare -o build/kernel.elf</span>
+<span class="ok">multiboot + COM1 · 2 文件 / 8 行 · QEMU 串口匹配</span></pre>
+    </div>
+  </section>
+
+  <section id="targets" class="section">
+    <div class="section-head reveal">
+      <span class="num">03</span>
+      <h2>六个目标，两种世界</h2>
+      <p class="sub">Linux syscall 与裸机串口，都是逐字节手写出来的 ELF 映像。</p>
+    </div>
+    <div class="chip-cloud">
+      <div class="chip reveal" style="--d:0">amd64 <small>ELF64 · syscall</small></div>
+      <div class="chip reveal" style="--d:1">arm64 <small>ELF64 · svc #0</small></div>
+      <div class="chip reveal" style="--d:2">arm32 <small>ELF32 · ARM EABI</small></div>
+      <div class="chip reveal" style="--d:3">amd32 <small>ELF32 · int 0x80</small></div>
+      <div class="chip chip-invert reveal" style="--d:4">bare-amd64 <small>multiboot · COM1</small></div>
+      <div class="chip chip-invert reveal" style="--d:5">bare-arm64 <small>QEMU virt · PL011</small></div>
+    </div>
+    <div class="rail"><div class="rail-line"></div></div>
+    <div class="section-foot reveal">
+      <span>--target arm64</span><span>--asm</span><span>emit-obj</span>
+      <span>emit-kernel</span><span>std::C</span><span>std::osdev</span>
+    </div>
+  </section>
+
+  <section id="diagnostics" class="section diag-section">
+    <div class="section-head reveal">
+      <span class="num">04</span>
+      <h2>报错也该被认真对待</h2>
+      <p class="sub">error / warning / note / expected error / runtime error，中英双语，彩色源码摘录、解释、修复建议与跳转提示。</p>
+    </div>
+    <div class="diag-window reveal">
+      <div class="diag-tabs">
+        <button class="tab active" data-tab="err">error</button>
+        <button class="tab" data-tab="warn">warning</button>
+        <button class="tab" data-tab="panic">runtime error</button>
+        <button class="tab" data-tab="zh">中文</button>
+      </div>
+      <pre class="diag-code" id="diag-code"></pre>
+    </div>
+  </section>
+
+  <section id="osdev" class="section">
+    <div class="section-head reveal">
+      <span class="num">05</span>
+      <h2>20 行，写一个操作系统</h2>
+      <p class="sub"><code>std::osdev</code> 按架构分包：amd64 / amd32 / arm64 / arm32，各自封装 UART、pmm/vmm/mmu、异常向量表与 panic。</p>
+    </div>
+    <div class="osdev-grid">
+      <div class="code-card reveal"><div class="card-cap">src/main.lk — 8 行</div><pre>import std::osdev
+fn main() -&gt; Void {
+    osdev::boot()
+    osdev::serial("larkin os / osdev")
+    osdev::serial(osdev::arch())
+    osdev::halt()
+}</pre></div>
+      <div class="arch-list">
+        <div class="arch-row reveal" style="--d:0"><b>amd64 / amd32</b><span>16550 COM1 · IDTR + 256 门 · CR3/CR4/CR0.PG</span></div>
+        <div class="arch-row reveal" style="--d:1"><b>arm64 / arm32</b><span>PL011 MMIO · VBAR_EL1 16×128B 向量表 · DAIF</span></div>
+        <div class="arch-row reveal" style="--d:2"><b>共享接口</b><span>uart_init · uart_putc · pmm_alloc · vmm_map · mmu_init · exceptions_init · panic · halt</span></div>
+        <div class="arch-row reveal" style="--d:3"><b>预算</b><span>≤ 3 文件 / ≤ 20 行，复杂度全沉进标准库</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download" class="section download-section">
+    <div class="section-head reveal">
+      <span class="num">06</span>
+      <h2>拿走就能用</h2>
+      <p class="sub">预编译包由 GitHub Actions 在 amd64 / arm64 原生 runner 上构建，带 sha256 校验。</p>
+    </div>
+    <div class="download-card reveal">
+      <div class="dl-label">一键安装 · Linux amd64 / arm64</div>
+      <pre class="cmd">curl -fsSL https://raw.githubusercontent.com/StarShadow114/larkin/develop/tools/install-release.sh | sh</pre>
+      <div class="dl-links">
+        <a class="solid-btn" href="https://github.com/StarShadow114/larkin/releases" target="_blank" rel="noopener">查看 Release ↗</a>
+        <a class="ghost-btn" href="https://github.com/StarShadow114/larkin/tree/develop/docs" target="_blank" rel="noopener">双语文档 ↗</a>
+        <a class="ghost-btn" href="https://github.com/StarShadow114/larkin/actions" target="_blank" rel="noopener">CI 状态 ↗</a>
+      </div>
+      <p class="dl-note">想从源码构建？<code>./cpp/build.sh</code> 即可，仓库里同时保留完整的 Python 0.2.5 工具链。</p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-big">LARKIN</div>
+  <div class="footer-row">
+    <span>一门语言 · 两个编译器 · 一个基准 · 生态全留</span>
+    <span>0.3.1-Snapshot1-Phase8</span>
+    <span>© Larkin Language Team</span>
+  </div>
+</footer>
+
+<script src="main.js"></script>
+</body>
+</html>

@@ -31,7 +31,7 @@ fn main() -> Void {
 }
 ```
 
-The second file, `.config.lk`, declares the bare target, the QEMU command and
+The second file, `osdev.config.lk`, declares the bare target, the QEMU command and
 `stdlib = "osdev"`:
 
 ```lk

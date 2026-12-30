@@ -180,6 +180,21 @@ same translator, verified by `ci/cpp-asm.py` including a real `gcc -c` on
 x86-64. GitHub Actions runs the full matrix on x86-64 and native AArch64
 runners, boots both bare-metal kernels in real QEMU, and gates on all jobs
 succeeding.
+Phase 19 is an experience-parity release. `larkin-cpp` now renders the same
+Rust-style bilingual coloured diagnostics as the Python line (error /
+warning / note / expected error / runtime error, `--lang`, `--color`,
+`NO_COLOR`, source excerpts with carets, explanations, help and footers),
+gains `new NAME`, and implements `panic(Wrongmessage: Any) -> Void` as a real
+language builtin whose R0006 report is baked into the AOT image. `.config.lk`
+is a **suffix**, not a filename: `larkin.config.lk` is the authoritative
+root config and discovery accepts any `*.config.lk`. `std::osdev` mm
+components (`pmm_alloc`, `vmm_map`, `mmu_init`) now emit real CR3/CR4/CR0
+machine code on bare-amd64. A black-and-white animated site in `site/` is
+published by `.github/workflows/pages.yml`, and `.github/workflows/release.yml`
+plus `tools/install-release.sh` deliver prebuilt amd64 / arm64 binaries with
+sha256 verification. `ci/site-check.py` and `ci/cpp-diagnostics.py` guard
+all of it; `spec/opcodes.yml` untouched, AOT gap 0 (83/83).
+
 `std::osdev` now wraps the startup prologue that every bare-metal
 architecture needs (stack, interrupt masking, serial console, halt loop), so
 `examples/osdev-tiny/` is a complete OS in **2 files and 8 lines** that boots
@@ -212,14 +227,14 @@ the VM's arbitrary precision; the remaining 15 need a small AOT runtime.
 Phase 9 ports `larkin/incremental.py::BuildCache` 1:1 to
 `cpp/src/incremental.cpp` (SHA-256 source hashing, manifest, per-unit cached
 objects, hit/miss under `--verbose`, isolated `<cache_dir>/cpp` domain), adds
-the `bare` section to `spec/config-schema.yml` / `.config.lk` / both project
+the `bare` section to `spec/config-schema.yml` / `*.config.lk` / both project
 readers, and teaches `build --bare` to boot the declared QEMU command. Five
 managed-pointer opcodes (`&x`, `*p`, `*p = v`) now work identically in the VM
 and both AOT kernel backends; `spec/opcodes.yml` remains untouched and the
 generated coverage report moved to 51/83 automatically.
 
 The C++ line also mirrors the Python CLI's project surface: `cpp/src/project.cpp`
-ports `.config.lk` discovery and task/entry resolution, and `larkin-cpp` now
+ports `*.config.lk` discovery and task/entry resolution, and `larkin-cpp` now
 has `run` (file, directory or project discovery), `compile`, `build` and
 `task` on a shared `compile_source` pipeline; `ci/cpp-cli.py` checks each
 against the frozen VM on both Actions runners. Full `larkin/build.py`
@@ -240,7 +255,7 @@ C++ emitter now consumes) and the bilingual `aot-coverage.md` report, whose
 "AOT supported" column is *computed* from the `case` labels in
 `cpp/src/elf.cpp`. `ci/aot-parity.py` fails if the Python VM tables, the C++
 enum, a required L0 `case` or any derived file drifts, then runs the
-differential suite (VM vs native ELF, byte-for-byte). `.config.lk` is rebuilt
+differential suite (VM vs native ELF, byte-for-byte). `*.config.lk` is rebuilt
 as the project's authoritative config, with `spec/config-schema.yml` driving
 `larkin/config_keys_gen.py` and a generated `project.yml` compatibility view;
 `ci/config-parity.py` guards it. One declaration, everything else derived.

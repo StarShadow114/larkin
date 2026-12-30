@@ -63,6 +63,10 @@ echo "== Geany filetypes, LSP config and snippets =="
 "$PYTHON" ci/geany-config.py
 echo
 
+echo "== static site (black & white, animation, Pages + Release) =="
+"$PYTHON" ci/site-check.py
+echo
+
 echo "== C++ compiler line (0.3.1-Snapshot1-Phase8) against the Python oracle =="
 if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   ./cpp/build.sh
@@ -78,6 +82,7 @@ if command -v g++ > /dev/null 2>&1 || command -v clang++ > /dev/null 2>&1; then
   "$PYTHON" ci/cpp-asm.py
   "$PYTHON" ci/osdev-budget.py
   "$PYTHON" ci/osdev-isa.py
+  "$PYTHON" ci/cpp-diagnostics.py
 else
   echo "no C++ compiler available; C++ oracle checks skipped"
 fi

@@ -236,6 +236,54 @@ def check_images() -> str:
                 return ("component builtins must stay bare-metal-only; "
                         "hosted amd64 unexpectedly succeeded")
             print("  hosted amd64: component calls honestly unsupported")
+
+        # ---- mm: pmm_alloc / vmm_map / mmu_init on a real bare kernel ----
+        mm = tmp / "mm.lk"
+        mm.write_text(
+            "import std::osdev\n"
+            "fn main() -> Void {\n"
+            "    osdev::boot()\n"
+            "    let frame = osdev::pmm_alloc()\n"
+            "    osdev::vmm_map(0, 0)\n"
+            "    osdev::mmu_init()\n"
+            "    osdev::serial(\"mm on\")\n"
+            "    osdev::halt()\n"
+            "}\n", encoding="utf-8")
+        vm = run([str(LARKIN), "run", str(mm)])
+        if vm.returncode != 0 or vm.stdout.strip() != "mm on":
+            return f"mm VM oracle: {vm.stdout!r} {vm.stderr.strip()!r}"
+        img = tmp / "mm-bare-amd64.elf"
+        r = run([str(CPP), "emit-kernel", str(mm), "--target",
+                 "bare-amd64", "-o", str(img)])
+        if r.returncode != 0:
+            return f"mm emit-kernel: {r.stderr.strip()}"
+        data = img.read_bytes()
+        for word in (b"\x0f\x22\xd8",   # mov cr3, eax
+                     b"\x0f\x22\xe0",   # mov cr4, eax
+                     b"\x0f\x22\xc0",   # mov cr0, eax
+                     b"\xeb\x00"):       # prefetch flush
+            if word not in data:
+                return f"mm kernel missing control-register word {word.hex()}"
+        print(f"  mm: VM 'mm on', bare-amd64 kernel {len(data)} bytes, "
+              "CR3/CR4/CR0.PG words present")
+        emu = shutil.which("qemu-system-x86_64")
+        if emu:
+            log = tmp / "mm-boot.log"
+            with log.open("wb") as out:
+                try:
+                    subprocess.run(
+                        [emu, "-m", "64", "-kernel", str(img), "-nographic",
+                         "-serial", "mon:stdio"],
+                        stdout=out, stderr=subprocess.STDOUT, timeout=20)
+                except subprocess.TimeoutExpired:
+                    pass
+            text = log.read_text(encoding="utf-8", errors="replace")
+            if "mm on" not in text:
+                return f"mm QEMU boot did not print 'mm on': {text!r}"
+            print("  mm: QEMU boot with paging enabled printed 'mm on'")
+        else:
+            print("  mm: QEMU boot skipped (emulator absent); "
+                  "control-register code checked statically")
     return ""
 
 

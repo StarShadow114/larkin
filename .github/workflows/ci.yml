@@ -37,7 +37,7 @@ jobs:
         run: python ci/check-messages.py
       - name: Documentation sanity (bilingual symmetry, links, codes)
         run: python tools/check-docs.py
-      - name: Phase 7 config parity (.config.lk + generated keys/YAML)
+      - name: Phase 7 config parity (*.config.lk + generated keys/YAML)
         run: python ci/config-parity.py
       - name: Unit tests (lexer, parser, checker, VM, config, formatter)
         run: python -m unittest discover -s tests/unit -t . -v
@@ -82,6 +82,8 @@ jobs:
         run: node editors/vscode/scripts/smoke.js
       - name: Geany filetypes, LSP config and snippets
         run: python ci/geany-config.py
+      - name: Static site — black & white, animations, Pages + Release wiring
+        run: python ci/site-check.py
 
   # ------------------------------------------- C++ line, real architectures
   # ubuntu-latest is x86_64; ubuntu-24.04-arm is a native AArch64 runner.
@@ -234,6 +236,16 @@ jobs:
             tail -30 /tmp/runtime-ops.log | sed 's/^/::error::runtime-ops: /'
           fi
           exit "$rc"
+      - name: C++ Rust-style diagnostics (error/warning/note/expected/runtime)
+        run: |
+          set +e
+          python ci/cpp-diagnostics.py > /tmp/cpp-diag.log 2>&1
+          rc=$?
+          cat /tmp/cpp-diag.log
+          if [ "$rc" -ne 0 ]; then
+            tail -30 /tmp/cpp-diag.log | sed 's/^/::error::cpp-diag: /'
+          fi
+          exit "$rc"
       - name: osdev subpackages — shared API + derived AArch64/i386 encodings
         run: |
           set +e
@@ -274,7 +286,7 @@ jobs:
             tail -30 /tmp/cpp-cli.log | sed 's/^/::error::cpp-cli: /'
           fi
           exit "$rc"
-      - name: C++ incremental cache + bare config (.config.lk)
+      - name: C++ incremental cache + bare config (*.config.lk)
         run: |
           set +e
           python ci/cpp-incremental.py > /tmp/cpp-incremental.log 2>&1

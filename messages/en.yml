@@ -1703,6 +1703,7 @@ E1206:
       lmm install --venv .larkin-venv
 
 labels:
+  unused_binding_note: "prefix the binding with an underscore to silence this warning"
   defined_here: "defined here"
   declared_here: "declared here"
   previous_definition: "previous definition"

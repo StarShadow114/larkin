@@ -276,6 +276,7 @@ class Checker {
         }
       }
     }
+    emit_warnings();
     return std::move(result_);
   }
 
@@ -1236,6 +1237,44 @@ class Checker {
     }
     result_.annotations[n.get()] = std::move(ann);
     return result_.annotations[n.get()].type_name;
+  }
+
+  // W0001 unused binding — mirrors larkin/checker.py::_emit_unused_locals.
+  // Collects `let` declarations and every Var/Path reference, then emits a
+  // full Diagnostic (span + name argument) so the Rust-style renderer can
+  // show a source excerpt, explanation, help and a note.
+  void collect_uses(const NodePtr& n, std::set<std::string>& uses) {
+    if (!n) return;
+    if (n->kind == "Var" || n->kind == "Path") uses.insert(node_str(n, "name"));
+    for (const auto& f : n->fields) {
+      if (f.second.kind == NodeValue::Kind::Node) collect_uses(f.second.node, uses);
+      else if (f.second.kind == NodeValue::Kind::List)
+        for (const auto& item : f.second.list)
+          if (item.kind == NodeValue::Kind::Node) collect_uses(item.node, uses);
+    }
+  }
+  void collect_lets(const NodePtr& n, std::vector<std::pair<std::string, Span>>& out) {
+    if (!n) return;
+    if (n->kind == "LetStmt") {
+      std::string name = node_str(n, "name");
+      if (!name.empty() && name[0] != '_') out.push_back({name, n->span});
+    }
+    for (const auto& f : n->fields) {
+      if (f.second.kind == NodeValue::Kind::Node) collect_lets(f.second.node, out);
+      else if (f.second.kind == NodeValue::Kind::List)
+        for (const auto& item : f.second.list)
+          if (item.kind == NodeValue::Kind::Node) collect_lets(item.node, out);
+    }
+  }
+  void emit_warnings() {
+    std::set<std::string> uses;
+    std::vector<std::pair<std::string, Span>> lets;
+    collect_uses(module_, uses);
+    collect_lets(module_, lets);
+    for (const auto& b : lets)
+      if (!uses.count(b.first))
+        result_.diagnostics.push_back(larkin::Diagnostic{
+            "W0001", b.second, {{"name", Json::string(b.first)}}});
   }
 
   static std::string cast_pair(const std::string& from, const std::string& to) {

@@ -39,14 +39,14 @@ def main() -> int:
         encoding="utf-8"))
     known = {k["name"] for k in schema["keys"]}
     sections = set(schema["sections"])
-    data, issues = config_dsl.parse_lkc((ROOT / ".config.lk").read_text(
+    data, issues = config_dsl.parse_lkc((ROOT / "larkin.config.lk").read_text(
         encoding="utf-8"))
     if issues:
-        print(f"FAIL .config.lk: {issues[0].message}", file=sys.stderr)
+        print(f"FAIL *.config.lk: {issues[0].message}", file=sys.stderr)
         return 1
     unknown = sorted(set(data) - known)
     if unknown:
-        print("FAIL .config.lk uses undeclared keys: " + ", ".join(unknown),
+        print("FAIL *.config.lk uses undeclared keys: " + ", ".join(unknown),
               file=sys.stderr)
         return 1
     for name, body in data.items():
@@ -54,7 +54,7 @@ def main() -> int:
             extra = sorted(set(body) - set(schema["sections"][name]))
             # `task` entries are named tasks, not section keys.
             if name != "task" and extra:
-                print(f"FAIL .config.lk section `{name}` has undeclared "
+                print(f"FAIL *.config.lk section `{name}` has undeclared "
                       "keys: " + ", ".join(extra), file=sys.stderr)
                 return 1
 
@@ -65,21 +65,21 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
-    # Loading the project must pick `.config.lk` as the authoritative path.
+    # Loading the project must pick a `*.config.lk` file as the authoritative path.
     from larkin import project
     from larkin.diag import DiagnosticBag
     cfg = project.load_project(ROOT, DiagnosticBag())
-    if cfg.config_path is None or cfg.config_path.name != ".config.lk":
-        print(f"FAIL project loader chose {cfg.config_path}, expected .config.lk",
+    if cfg.config_path is None or not cfg.config_path.name.endswith(".config.lk"):
+        print(f"FAIL project loader chose {cfg.config_path}, expected a *.config.lk suffix",
               file=sys.stderr)
         return 1
     if cfg.name != "larkin" or cfg.compiler.optimization != 2:
-        print("FAIL .config.lk did not load with the expected values",
+        print("FAIL *.config.lk did not load with the expected values",
               file=sys.stderr)
         return 1
 
     print(f"config parity: {len(known)} schema keys, {len(sections)} sections, "
-          f"{len(data)} keys in .config.lk, project.yml generated")
+          f"{len(data)} keys in the *.config.lk config, project.yml generated")
     print("config parity check passed")
     return 0
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the C++ line's 1:1 BuildCache port and the .config.lk bare section.
 
-Creates an isolated temporary project (its own `.config.lk`, entry and cache)
+Creates an isolated temporary project (its own `app.config.lk`, entry and cache)
 so the repository's own Python and C++ caches are never touched. Verifies:
 
 * SHA-256 raw-source hashing matches Python's hashlib;
@@ -80,7 +80,7 @@ def main() -> int:
         (root / "src").mkdir()
         src = root / "src/main.lk"
         src.write_text(SOURCE, encoding="utf-8")
-        cfg = root / ".config.lk"
+        cfg = root / "app.config.lk"
         cfg.write_text(CONFIG % "true", encoding="utf-8")
         out = root / "out.elf"
 

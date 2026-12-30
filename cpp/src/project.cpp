@@ -2,7 +2,9 @@
 // task/entry surface from larkin/project.py and larkin/config_dsl.py.
 #include "larkin/project.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <dirent.h>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -172,10 +174,23 @@ ProjectConfig load_project(const std::string& start) {
   if (!is_dir(dir)) dir = dirname_of(dir);
   // Walk upwards, mirroring project.find_project's parent-chain search.
   for (int i = 0; i < 64; ++i) {
-    std::string cfg = join(dir, ".config.lk");
+    // `.config.lk` is a suffix, not a filename: pick the first matching
+    // file in name order, exactly like larkin/config_dsl.py.
+    std::vector<std::string> cfgs;
+    if (DIR* dp = opendir(dir.c_str())) {
+      while (struct dirent* de = readdir(dp)) {
+        std::string n = de->d_name;
+        if (n.size() >= 10 &&
+            n.compare(n.size() - 10, 10, ".config.lk") == 0)
+          cfgs.push_back(join(dir, n));
+      }
+      closedir(dp);
+    }
+    std::sort(cfgs.begin(), cfgs.end());
+    std::string cfg = cfgs.empty() ? "" : cfgs.front();
     std::string yml = join(dir, "project.yml");
     std::string main = join(dir, "src/main.lk");
-    if (exists(cfg)) { read_config(cfg, out); out.root = dir; break; }
+    if (!cfg.empty() && exists(cfg)) { read_config(cfg, out); out.root = dir; break; }
     if (exists(yml)) { read_yaml(yml, out); out.root = dir; break; }
     if (exists(main)) {
       out.root = dir;

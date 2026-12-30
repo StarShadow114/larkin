@@ -17,7 +17,7 @@ GEANY_CONFIG_DIR=/path/to/geany-config sh editors/geany/install.sh
 
 | 文件 | 作用 |
 |---|---|
-| `filetype_extensions.conf` | 把 `*.lk`、`*.lks`、`.config.lk` 绑到 `Larkin`，`*.lki` 绑到 `LarkinHeader` |
+| `filetype_extensions.conf` | 把 `*.lk`、`*.lks`、`*.config.lk` 绑到 `Larkin`，`*.lki` 绑到 `LarkinHeader` |
 | `filedefs/filetypes.Larkin.conf` | 语法高亮与构建命令 |
 | `filedefs/filetypes.LarkinHeader.conf` | 配套头文件的高亮 |
 | `plugins/lsp/lsp.conf` | LSP Client 的服务器定义 |
@@ -51,7 +51,7 @@ Geany 内部文件类型名一致。`cmd` 指向 `tools/larkin-lsp`，即 `larki
 
 `[all]` 里的 `enable_by_default=true` 免去逐项目启用；
 `use_without_project` 与 `use_outside_project_dir` 让独立文件也能起服务。
-`project_root_marker_patterns` 把 `.config.lk`、`project.yml`、
+`project_root_marker_patterns` 把 `*.config.lk`、`project.yml`、
 `pyproject.toml`、`.git` 识别为项目根。诊断走的是 VSCode 扩展同一套
 项目感知服务器。
 

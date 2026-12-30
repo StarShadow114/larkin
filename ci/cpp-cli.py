@@ -6,7 +6,7 @@ Phase 8 follow-up: the C++ compiler line now mirrors the Python toolchain's
 checks, for the canonical hello project:
 
 * `compile FILE` produces a real ELF whose stdout matches `./bin/larkin run`;
-* `build` reads `.config.lk` (entry / output / name) and emits an ELF that
+* `build` reads `*.config.lk` (entry / output / name) and emits an ELF that
   matches the VM;
 * `run FILE` and `run` (project discovery) both match the VM;
 * `task --list` and `task hello` behave like `larkin task`.
@@ -90,7 +90,7 @@ def main() -> int:
                 or meta.get("config") == ".config.lk"):
             pass
         else:
-            return fail_and_exit(f"build did not use .config.lk: {meta}")
+            return fail_and_exit(f"build did not use a *.config.lk config: {meta}")
         if meta.get("entry") != "examples/hello/src/main.lk":
             return fail_and_exit(f"build entry wrong: {meta}")
         if native:
@@ -98,7 +98,7 @@ def main() -> int:
             x = run([str(built)], timeout=30)
             if x.stdout != expected:
                 return fail_and_exit(f"build ELF {x.stdout!r} != VM {expected!r}")
-        print(f"build    : .config.lk entry={meta['entry']} project={meta['project']}")
+        print(f"build    : *.config.lk entry={meta['entry']} project={meta['project']}")
 
         # ---- run: explicit file and project discovery --------------------
         for label, cmd in (("run FILE", [str(cpp), "run", str(ENTRY)]),

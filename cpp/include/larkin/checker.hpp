@@ -45,7 +45,7 @@ struct GlobalMeta {
 struct CheckResult {
   AnnotationMap annotations;
   std::map<std::string, GlobalMeta> globals;
-  std::vector<std::string> diagnostics;  // codes only in this subset
+  std::vector<Diagnostic> diagnostics;  // full diagnostics with span/args
   // Phase 13: short "Enum::Variant" -> declared tag (for MatchExpr codegen).
   std::map<std::string, int> enum_variant_tags;
   std::string unsupported;

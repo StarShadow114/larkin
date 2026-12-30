@@ -24,7 +24,8 @@ struct ElfResult {
 // and machine code are emitted byte by byte.
 ElfResult emit_elf(const std::vector<Json>& functions,
                    const std::string& entry_function = "main",
-                   const std::string& target = "amd64");
+                   const std::string& target = "amd64",
+                   const std::string& panic_report = "");
 
 // Phase 5 — emit an ELF64 ET_REL relocatable object for x86-64 (SysV ABI).
 // Unlike emit_elf this is meant to be linked with the system C toolchain:
@@ -43,7 +44,8 @@ ElfResult emit_obj(const std::vector<Json>& functions,
 // (multiboot, COM1). Other targets report `unsupported` rather than faking it.
 ElfResult emit_kernel(const std::vector<Json>& functions,
                       const std::string& entry_function = "main",
-                      const std::string& target = "amd64");
+                      const std::string& target = "amd64",
+                      const std::string& panic_report = "");
 
 // --asm (GCC -S style): render the AOT code path as target assembly text.
 // The same Translator drives a textual backend, so the listing is derived

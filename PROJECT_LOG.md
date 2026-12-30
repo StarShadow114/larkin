@@ -1592,7 +1592,7 @@ line of the Phase 6 implementation changed.
 
 The user's directive: "AOT subset must match the language; language and AOT
 stay in sync — change one file and the second follows automatically", plus
-"`.config.lk` must be rebuilt". Before this phase the instruction set had
+"`*.config.lk` must be rebuilt". Before this phase the instruction set had
 three hand-maintained understandings (`larkin/bytecode.py` tables,
 `codegen.cpp`'s `enum Op`, and `elf.cpp`'s `Translator` cases), so the AOT
 was permanently a subset.
@@ -1614,14 +1614,14 @@ generated `project.yml` compatibility view.
 **Gates.** `ci/aot-parity.py`: spec ↔ VM ↔ C++ enum ↔ required L0 cases,
 derived-file freshness, then `ci/cpp-kernel.py` as a differential suite (VM
 vs native/kernel ELF stdout byte-for-byte). `ci/config-parity.py`: schema,
-`.config.lk`, generated keys/YAML, and that `project.load_project` actually
-selects `.config.lk`. Both are wired into `ci/run-tests.sh` and Actions
+`*.config.lk`, generated keys/YAML, and that `project.load_project` actually
+selects `*.config.lk`. Both are wired into `ci/run-tests.sh` and Actions
 (the Python job and the C++ job respectively).
 
-**Config DSL rebuilt.** Root `.config.lk` is authoritative; `find_project`
+**Config DSL rebuilt.** Root `*.config.lk` is authoritative; `find_project`
 prefers it over `project.yml`; `.config.lks` / `*.lkc` / `*.lkconfig` remain
 supported spellings. DSL gained nested `task { name { ... } }` blocks and
-nested mappings inside sections. `lmm add` now edits `.config.lk` through
+nested mappings inside sections. `lmm add` now edits `*.config.lk` through
 `config_dsl.edit_lkc_packages` (`_config_packages` / `_edit_config_packages`
 in `lmm.py`) instead of assuming YAML text.
 
@@ -1715,7 +1715,7 @@ commands; the 1:1 translation was incomplete at the CLI layer.
 
 **Project port.** `cpp/include/larkin/project.hpp` + `cpp/src/project.cpp`
 port the discovery and task/entry surface of `larkin/project.py` and
-`larkin/config_dsl.py`: parent-chain search for `.config.lk` → `project.yml`
+`larkin/config_dsl.py`: parent-chain search for `*.config.lk` → `project.yml`
 → `src/main.lk`; a declarative reader for `config { ... }`, `section { ... }`,
 `task { name { command = ... } }` and `name = "cmd"`; resolution of `name`,
 `version`, `entry`, `output`. `build.sh` and `CMakeLists.txt` compile it in.
@@ -1724,19 +1724,19 @@ port the discovery and task/entry surface of `larkin/project.py` and
 (frontend → checker → codegen → `emit_kernel` for amd64/bare-amd64 or
 `emit_elf` for the other four targets) and `print_build_json`. New commands:
 `compile [FILE|DIR] [-o OUT] [--target T]` (emit ELF, never execute),
-`build [DIR] [-o OUT]` (read `.config.lk`, compile entry to output),
+`build [DIR] [-o OUT]` (read `*.config.lk`, compile entry to output),
 `task [NAME|--list]` (list or run the command in the project root). `run`
 now accepts a file, a directory, or no argument (project discovery).
 Usage text and header comment updated.
 
 **Gate.** `ci/cpp-cli.py` checks compile metadata/ELF execution, build's
-`.config.lk` discovery, all three `run` spellings, `task --list` / `task
+`*.config.lk` discovery, all three `run` spellings, `task --list` / `task
 hello` / unknown-task failure, and `compile --target arm64`'s ELF header —
 all byte-for-byte against `./bin/larkin run` where applicable. Wired into
 `ci/run-tests.sh` and both C++ Actions runners; non-amd64 hosts honestly skip
 the x86-64 execution steps.
 
-**Config.** `.config.lk` version corrected Phase7→Phase8 and `project.yml`
+**Config.** `*.config.lk` version corrected Phase7→Phase8 and `project.yml`
 regenerated via `tools/gen-config-spec.py`; `ci/config-parity.py` still green.
 
 **Docs:** bilingual `version/v0.3.1.md` §16 (CLI parity + honest boundary:
@@ -1746,7 +1746,7 @@ link, packaging, formatter, LSP and lmm remain Python-side), README,
 
 ### Phase 36 — 1:1 incremental cache, bare config, managed pointers (51/83)
 
-User: "继续翻译，顺便继续做裸机部分与 .config.lk". Three interlocking slices,
+User: "继续翻译，顺便继续做裸机部分与 *.config.lk". Three interlocking slices,
 `spec/opcodes.yml` **still untouched**.
 
 **Translation (1:1).** `cpp/include/larkin/incremental.hpp` +
@@ -1762,8 +1762,8 @@ cached units; `--verbose` prints `cache hit` / `cache miss (reason)`. C++ uses
 `ci/cpp-incremental.py` proves miss → hit → source-change miss → corrupt
 manifest W0612 → disabled cache → ELF == VM, in an isolated temp project.
 
-**Bare-metal + .config.lk.** `spec/config-schema.yml` gains key `bare` and
-section `bare: [target, qemu, serial, framebuffer]`; `.config.lk` declares
+**Bare-metal + *.config.lk.** `spec/config-schema.yml` gains key `bare` and
+section `bare: [target, qemu, serial, framebuffer]`; `*.config.lk` declares
 `target = "bare-amd64"`, a QEMU command with `{elf}`, `serial = "com1"`, and a
 `boot` task. `cpp/src/project.cpp` reads `incremental`/`compiler`/`bare`
 sections (fixed a parser bug where `{elf}` in a value was mistaken for a
@@ -2059,9 +2059,9 @@ cases for the three hooks. emit_elf / emit_kernel / emit_asm append the
 architecture constant to rodata only when the unit uses `_osdev_arch`;
 AsmBackend annotates boot/halt as comments.
 
-New `examples/osdev-tiny/`: `.config.lk` + `src/main.lk` (8 lines), importing
+New `examples/osdev-tiny/`: `*.config.lk` + `src/main.lk` (8 lines), importing
 std::osdev, booting, printing twice and halting. `spec/config-schema.yml`
-gains the `bare.stdlib` section key; `.config.lk`, project.yml and
+gains the `bare.stdlib` section key; `*.config.lk`, project.yml and
 larkin/config_keys_gen.py regenerated via tools/gen-config-spec.py, both
 configs declare `stdlib = "osdev"`.
 
@@ -2109,3 +2109,58 @@ extended for the new AArch64 words. Wired into ci/run-tests.sh + Actions cpp
 job. larkin/project.py learns `bare.stdlib` (kills W0601 on project.yml).
 Docs: bilingual osdev.md section 8, v0.3.1 section 28 (-> 29 See also),
 cpp/README.md. spec/opcodes.yml untouched; AOT gap 0 (83/83).
+
+
+## Phase 46 — Experience parity, config suffix, mm, site and releases
+
+User report after trying it at noon: the C++ line had no coloured Rust-style
+bilingual diagnostics (warning/note/error/expected/runtime), no `new`, and
+the `panic` builtin seen in LSP completions did not exist. Clarification:
+`.config.lk` is a **suffix**, not a fixed filename. Also requested: keep
+osdev moving, add a black-and-white animation-heavy static site on GitHub
+Pages, and stop forcing users to compile the C++ compiler themselves.
+
+cpp/include/larkin/diag.hpp + cpp/src/diag.cpp: 1:1 port of Renderer/I18n
+over messages/en.yml + messages/zh.yml with an in-tree YAML-subset reader,
+ANSI palette, NO_COLOR/TERM=dumb, source snippets with carets,
+= explanation:/help:/note:, jump hints, footers, render_runtime_error and
+stack traces. MessageTable falls back to English; report() degrades to plain
+text when no table exists. main.cpp gains global --lang/--color/
+--expected-error, make_renderer()/report_bag()/panic_report_template(),
+preserves the stdout JSON channel for cpp-oracle/frontline and renders
+checker diagnostics (full Diagnostic with span/args now instead of codes).
+checker.cpp emits real W0001 diagnostics via collect_uses/collect_lets; a
+new note label `unused_binding_note` is added to both message tables.
+
+Builtin panic(Wrongmessage: Any) -> Void: elf.cpp Translator CALL case
+bakes a rendered R0006 report (compile-time message substituted from the
+constant pool via kPanicPlaceholder) into rodata, emits write(fd 2) and
+panic_exit (status 1 on Linux, halt on bare metal). New Backend hook with
+per-arch overrides; emit_elf/emit_kernel take an optional panic_report and
+only inject when uses_builtin_panic(). `larkin-cpp new` scaffolds a project.
+
+.config.lk -> .config.lk suffix: renamed root config to larkin.config.lk and
+the example to osdev.config.lk; config_dsl.config_file_candidates() now
+scans any *.config.lk in name order, cpp/src/project.cpp does the same with
+opendir, Geany filetype_extensions.conf + LSP root markers and all docs/CI
+textures use *.config.lk. project.yml stays generated (tools/gen-config-spec
+reads larkin.config.lk). ci/config-parity.py, ci/osdev-budget.py,
+ci/cpp-incremental.py, ci/geany-config.py updated.
+
+osdev mm: KernelBareAmd64Backend gains osdev_pmm_alloc (frame bump in heap
+metadata at +0xF000), osdev_vmm_map (real PDE write into a 1024-entry
+directory at +0xF400), osdev_mmu_init (mov cr3, cr4.PSE, cr0.PG + flush).
+ci/osdev-isa.py adds an 8-line mm kernel: VM oracle "mm on", real
+control-register words in the image, QEMU boot on Actions.
+
+site/: index.html + style.css + main.js + .nojekyll, pure greyscale with
+15 keyframes / 22 animations (reveals, typewriter, counters, marquee,
+grain, scanline, terminal typing, diagnostic tabs) and
+prefers-reduced-motion fallback. .github/workflows/pages.yml deploys it;
+ci/site-check.py enforces greyscale, animation count, local refs, workflow
+wiring and installer syntax. .github/workflows/release.yml builds
+larkin-cpp tarballs + sha256 on ubuntu-24.04 and ubuntu-24.04-arm;
+tools/install-release.sh installs with checksum verification and the
+bilingual message tables. ci/cpp-diagnostics.py covers 6 cases (en/zh,
+error/warning/note/expected/runtime, NO_COLOR), wired into run-tests.sh and
+the Actions editors/cpp jobs. spec/opcodes.yml untouched; AOT gap 0 (83/83).

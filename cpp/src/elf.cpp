@@ -101,6 +101,9 @@ class Backend {
   virtual void write(uint32_t fd, bool newline, uint64_t newline_addr,
                      size_t len, const std::string& text) = 0;  // CALL print/…
   virtual void exit(int stack_slots) = 0;      // RETURN / HALT
+  // `panic(...)`: emit a nonzero-status exit after the diagnostic report.
+  // Bare-metal backends spin instead; default keeps status 0 for compat.
+  virtual void panic_exit() { exit(0); }
   virtual void add() = 0;                      // ADD
   virtual void sub() = 0;                      // SUB
   virtual void init_stack(uint64_t) {}         // bare-metal: sp is undefined
@@ -225,6 +228,11 @@ class Amd64Backend : public Backend {
   void exit(int) override {
     mov_eax(60); e_.bytes({0x48, 0x31, 0xFF, 0x0F, 0x05});
   }
+  void panic_exit() override {
+    e_.u8(0xB8); e_.u32(60);            // mov eax, SYS_exit
+    e_.u8(0xBF); e_.u32(1);             // mov edi, 1
+    e_.bytes({0x0F, 0x05});             // syscall
+  }
   void add() override { binary(0x48, 0x01, 0xD8); }
   void sub() override { binary(0x48, 0x29, 0xD8); }
 
@@ -260,6 +268,9 @@ class Amd32Backend : public Backend {
     }
   }
   void exit(int) override { e_.bytes({0x31, 0xDB}); mov_eax(1); syscall(); }
+  void panic_exit() override {
+    mov_eax(1); e_.u8(0xBB); e_.u32(1); syscall();  // exit(1)
+  }
   void add() override { binary(0x01, 0xD8); }
   void sub() override { binary(0x29, 0xD8); }
 
@@ -304,6 +315,7 @@ class Arm64Backend : public Backend {
     }
   }
   void exit(int) override { mov_imm(0, 0); mov_imm(8, 93); svc(); }
+  void panic_exit() override { mov_imm(0, 1); mov_imm(8, 93); svc(); }
   void add() override { binary(0x8B010000); }
   void sub() override { binary(0xCB010000); }
 
@@ -360,6 +372,7 @@ class Arm32Backend : public Backend {
     }
   }
   void exit(int) override { mov_imm(0, 0); mov_imm(7, 1); svc(); }
+  void panic_exit() override { mov_imm(0, 1); mov_imm(7, 1); svc(); }
   void add() override { binary(0xE0800001); }
   void sub() override { binary(0xE0400001); }
 
@@ -403,6 +416,7 @@ class BareArm64Backend : public Arm64Backend {
     e_.u32(0xD503205F);            // wfe
     e_.u32(0x14000000);            // b . (never returns)
   }
+  void panic_exit() override { exit(0); }  // halt, never a Linux svc
   void init_stack(uint64_t addr) override {
     // QEMU starts EL1 code with an undefined sp. Park it in plain RAM
     // above the image. movz/movk with Rd=31 is xzr, so move via x3.
@@ -484,6 +498,7 @@ class BareAmd64Backend : public Amd32Backend {
   void exit(int) override {
     e_.bytes({0xFA, 0xF4, 0xEB, 0xFE});  // cli; hlt; jmp .
   }
+  void panic_exit() override { exit(0); }  // halt, never int 0x80
   void init_stack(uint64_t addr) override {
     e_.u8(0xBC);                   // mov esp, imm32
     e_.u32(static_cast<uint32_t>(addr));
@@ -1125,6 +1140,46 @@ class KernelBareAmd64Backend : public BareAmd64Backend {
     for (int i = 0; i < 4; ++i) e_.out[imm + i] =
         static_cast<uint8_t>(rel >> (8 * i));
   }
+  // ---- osdev/<arch> mm components (pmm / vmm / mmu) --------------------
+  // Metadata lives in the R/W zero-filled heap region, far enough from the
+  // bump allocator (kHeapData = 0x1000) that a small kernel never collides.
+  // pmm_next: next free 4 KiB physical frame; pgdir: a 1024-entry page
+  // directory using 4 MiB pages (CR4.PSE), identity-mapping 0..4 GiB.
+  bool osdev_pmm_alloc() override {
+    uint32_t next = static_cast<uint32_t>(heap_ + 0xF000);
+    e_.u8(0xA1); e_.u32(next);        // mov eax, [pmm_next]
+    e_.bytes({0x89, 0xC3});           // mov ebx, eax
+    e_.bytes({0x81, 0xC3}); e_.u32(4096);   // add ebx, 4096
+    e_.u8(0xA3); e_.u32(next);        // mov [pmm_next], ebx
+    e_.u8(0x50);                      // push eax — the allocated frame
+    return true;
+  }
+  bool osdev_vmm_map() override {
+    uint32_t pgdir = static_cast<uint32_t>(heap_ + 0xF400);
+    e_.u8(0x58);                      // pop eax — pa (second argument)
+    e_.u8(0x5A);                      // pop edx — va (first argument)
+    e_.bytes({0x89, 0xD3});           // mov ebx, edx
+    e_.bytes({0xC1, 0xEB, 0x16});     // shr ebx, 22  -> PDE index
+    e_.bytes({0xC1, 0xE3, 0x02});     // shl ebx, 2   -> byte offset
+    e_.bytes({0x81, 0xC3}); e_.u32(pgdir);  // add ebx, pgdir
+    e_.bytes({0x0D, 0x83, 0x00, 0x00, 0x00}); // or eax, 0x83 (P|RW|PS)
+    e_.bytes({0x89, 0x03});           // mov [ebx], eax — real PDE write
+    return true;
+  }
+  bool osdev_mmu_init() override {
+    uint32_t pgdir = static_cast<uint32_t>(heap_ + 0xF400);
+    e_.u8(0xB8); e_.u32(pgdir);
+    e_.bytes({0x0F, 0x22, 0xD8});     // mov cr3, eax
+    e_.bytes({0x0F, 0x20, 0xE0});     // mov eax, cr4
+    e_.bytes({0x0D, 0x10, 0x00, 0x00, 0x00}); // or eax, CR4.PSE
+    e_.bytes({0x0F, 0x22, 0xE0});     // mov cr4, eax
+    e_.bytes({0x0F, 0x20, 0xC0});     // mov eax, cr0
+    e_.bytes({0x0D, 0x00, 0x00, 0x00, 0x80}); // or eax, CR0.PG
+    e_.bytes({0x0F, 0x22, 0xC0});     // mov cr0, eax — paging on
+    e_.bytes({0xEB, 0x00});           // jmp . — flush the prefetch queue
+    return true;
+  }
+
   // ---- Phase 8: L1 aggregates and globals (32-bit twin) -----------------
   bool set_heap(uint64_t base) override { heap_ = base; return true; }
   bool make_aggregate(int n, int tag) override {
@@ -1677,6 +1732,8 @@ struct Translator {
   int field_capacity_ = 4;               // for NEW_CLASS layout
   std::vector<StackSlot> locals_;        // compile-time slot categories
   std::string last_class_;               // for static method dispatch
+  std::string panic_report;              // Rust-style R0006 text baked in rodata
+  uint64_t panic_addr = 0;               // address of panic_report
 
   Translator(const Json& f, Backend& b, std::vector<ConstEntry>& c, uint64_t nl)
       : fn(f), be(b), consts(c), newline_addr(nl) {
@@ -1824,6 +1881,20 @@ struct Translator {
             bool nl = arg1 == "builtin::println";
             be.write(fd, nl, newline_addr, s.len, s.text);
             stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1 == "builtin::panic") {
+            // Builtin panic(Wrongmessage: Any) -> Void: raise runtime error
+            // R0006. The full bilingual coloured diagnostic is baked into
+            // rodata by emit_elf/emit_kernel and written to fd 2 (or the
+            // serial console) before a nonzero exit / halt.
+            StackSlot msg = pop_slot();
+            std::string report = panic_report;
+            if (report.empty())
+              report = "error[R0006]: Panic: " +
+                       (msg.kind == Slot::Str ? msg.text : "<Any>") + "\n";
+            be.push_addr(panic_addr);
+            be.write(2, false, newline_addr, report.size(), report);
+            be.panic_exit();
+            stack.push_back({Slot::Nil, 0, ""});
           } else if (arg1 == "builtin::_osdev_boot") {
             // `osdev::boot()`: each bare-metal backend emits its own
             // prologue; hosted targets keep the no-op default.
@@ -2394,6 +2465,72 @@ static uint64_t emit_osdev_table(const std::string& target_name,
   return addr;
 }
 
+// `panic(msg)` is a language builtin (R0006), not an LSP-only suggestion.
+// The report text is rendered by larkin::Renderer on the host and baked into
+// rodata; the machine code writes it to fd 2 (or the serial console) and
+// exits with status 1 / halts. A compile-time constant message is substituted
+// into the template so the emitted diagnostic is real, bilingual and coloured.
+static const char* kPanicPlaceholder = "{{LARKIN_PANIC_MSG}}";
+
+static bool uses_builtin_panic(const std::vector<Json>& functions) {
+  for (const Json& f : functions) {
+    const auto* code = json_arr(f, "code");
+    if (!code) continue;
+    for (const Json& ins : *code)
+      if (ins.kind == Json::Kind::Array && ins.arr.size() > 1 &&
+          ins.arr[1].kind == Json::Kind::Str &&
+          ins.arr[1].s == "builtin::panic") return true;
+  }
+  return false;
+}
+
+static std::string panic_message_for(const std::vector<Json>& functions) {
+  for (const Json& f : functions) {
+    const auto* code = json_arr(f, "code");
+    const auto* cs = json_arr(f, "consts");
+    if (!code || !cs) continue;
+    int last_const = -1;
+    for (const Json& ins : *code) {
+      if (ins.kind != Json::Kind::Array || ins.arr.empty()) continue;
+      if (ins.arr[0].kind == Json::Kind::Int && ins.arr[0].i == 1 &&
+          ins.arr.size() > 1 && ins.arr[1].kind == Json::Kind::Int)
+        last_const = static_cast<int>(ins.arr[1].i);
+      if (ins.arr[0].kind == Json::Kind::Int && ins.arr[0].i == 20 &&
+          ins.arr.size() > 1 && ins.arr[1].kind == Json::Kind::Str &&
+          ins.arr[1].s == "builtin::panic") {
+        if (last_const >= 0 && static_cast<size_t>(last_const) < cs->size())
+          return fold_const((*cs)[last_const]);
+        return "<unknown>";
+      }
+    }
+  }
+  return "<unknown>";
+}
+
+static std::string panic_report_text(const std::string& tmpl,
+                                     const std::vector<Json>& functions) {
+  std::string out = tmpl;
+  std::string msg = panic_message_for(functions);
+  size_t pos;
+  while ((pos = out.find(kPanicPlaceholder)) != std::string::npos)
+    out.replace(pos, std::string(kPanicPlaceholder).size(), msg);
+  return out;
+}
+
+static uint64_t inject_panic_report(std::vector<ConstEntry>& consts,
+                                    Emitter& rodata,
+                                    const TargetInfo* target,
+                                    const std::string& report) {
+  ConstEntry c;
+  c.tag = "str";
+  c.text = report;
+  c.addr = target->vaddr + target->hdrsize + rodata.out.size();
+  for (char ch : c.text) rodata.u8(static_cast<uint8_t>(ch));
+  rodata.u8(0);
+  consts.push_back(c);
+  return c.addr;
+}
+
 static ConstEntry osdev_arch_const(const std::string& target_name,
                                   const TargetInfo* target, Emitter& rodata) {
   ConstEntry c;
@@ -2407,7 +2544,8 @@ static ConstEntry osdev_arch_const(const std::string& target_name,
 
 ElfResult emit_elf(const std::vector<Json>& functions,
                    const std::string& entry_function,
-                   const std::string& target_name) {
+                   const std::string& target_name,
+                   const std::string& panic_report) {
   ElfResult result;
   const TargetInfo* target = find_target(target_name);
   if (!target) {
@@ -2453,6 +2591,12 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   }
   if (uses_osdev_arch(*entry))
     consts.push_back(osdev_arch_const(target_name, target, rodata));
+  std::string panic_text;
+  uint64_t panic_addr = 0;
+  if (!panic_report.empty() && uses_builtin_panic(functions)) {
+    panic_text = panic_report_text(panic_report, functions);
+    panic_addr = inject_panic_report(consts, rodata, target, panic_text);
+  }
   uint64_t osdev_table = 0;
   if (uses_osdev_exceptions(*entry) &&
       (target_name == "bare-amd64" || target_name == "bare-arm64"))
@@ -2478,6 +2622,8 @@ ElfResult emit_elf(const std::vector<Json>& functions,
   if (osdev_table) be->set_osdev_table(osdev_table);
   Translator tr(*entry, *be, consts, newline_addr);
   tr.arch_name = target_name;
+  tr.panic_report = panic_text;
+  tr.panic_addr = panic_addr;
   tr.run();
   if (!tr.unsupported.empty()) {
     result.unsupported = tr.unsupported;
@@ -2922,7 +3068,8 @@ ElfResult emit_obj(const std::vector<Json>& functions,
 // ---- Phase 6: multi-function linked kernel emitter ------------------------
 ElfResult emit_kernel(const std::vector<Json>& functions,
                       const std::string& entry_function,
-                      const std::string& target_name) {
+                      const std::string& target_name,
+                      const std::string& panic_report) {
   ElfResult result;
   bool bare = target_name == "bare-amd64";
   if (target_name != "amd64" && !bare) {
@@ -2983,6 +3130,23 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
         osdev_table = emit_osdev_table(target_name, target, rodata);
         break;
       }
+  std::string panic_text;
+  uint64_t panic_addr = 0;
+  if (!panic_report.empty() && uses_builtin_panic(functions)) {
+    panic_text = panic_report_text(panic_report, functions);
+    if (consts_by_fn.empty()) {
+      std::vector<ConstEntry> dummy;
+      panic_addr = inject_panic_report(dummy, rodata, target, panic_text);
+    } else {
+      panic_addr = inject_panic_report(consts_by_fn[0], rodata, target,
+                                       panic_text);
+    }
+    // Every function shares the same report address.
+    for (size_t i = 1; i < consts_by_fn.size(); ++i) {
+      ConstEntry c; c.tag = "str"; c.text = panic_text; c.addr = panic_addr;
+      consts_by_fn[i].push_back(c);
+    }
+  }
   uint64_t newline_addr = target->vaddr + target->hdrsize + rodata.out.size();
   rodata.u8('\n'); rodata.u8(0);
 
@@ -3022,6 +3186,8 @@ ElfResult emit_kernel(const std::vector<Json>& functions,
     be->prologue(params, locals);
     Translator tr(f, *be, consts_by_fn[i], newline_addr);
     tr.arch_name = target_name;
+    tr.panic_report = panic_text;
+    tr.panic_addr = panic_addr;
     tr.allow_kernel = true;
     tr.patches = &patches;
     tr.run();

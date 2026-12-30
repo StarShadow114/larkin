@@ -1,6 +1,7 @@
 // larkin-cpp — 0.3.1-Snapshot1-Phase8 command line entry point.
 // Subcommands: --version, run, compile, build, task, dump-tokens, dump-ast,
 // check, dump-unit, emit-elf, emit-elf-targets, emit-obj, emit-kernel.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -12,6 +13,7 @@
 #include "larkin/checker.hpp"
 #include "larkin/codegen.hpp"
 #include "larkin/core.hpp"
+#include "larkin/diag.hpp"
 #include "larkin/elf.hpp"
 #include "larkin/lexer.hpp"
 #include "larkin/macros.hpp"
@@ -42,6 +44,63 @@ std::string stem(const std::string& path) {
   return dot == std::string::npos ? base : base.substr(0, dot);
 }
 
+struct Options {
+  std::string lang = "en";
+  std::string color = "auto";
+  std::vector<std::string> expected;
+};
+Options g_opts;
+std::string g_argv0;
+bool g_expected_ok = false;
+
+// Locate the bilingual message tables: explicit env var, then walking up
+// from the executable and the working directory.
+std::string messages_dir() {
+  const char* env = std::getenv("LARKIN_MESSAGES");
+  if (env && *env) return env;
+  std::vector<std::string> bases;
+  if (!g_argv0.empty()) {
+    size_t slash = g_argv0.find_last_of('/');
+    if (slash != std::string::npos) bases.push_back(g_argv0.substr(0, slash));
+  }
+  bases.push_back(".");
+  for (const std::string& base : bases) {
+    std::string dir = base;
+    for (int i = 0; i < 8; ++i) {
+      bool ok = false;
+      larkin::read_file(dir + "/messages/en.yml", ok);
+      if (ok) return dir + "/messages";
+      size_t pos = dir.find_last_of('/');
+      if (pos == std::string::npos || pos == 0) break;
+      dir = dir.substr(0, pos);
+    }
+  }
+  return "messages";
+}
+
+larkin::Renderer make_renderer() {
+  larkin::MessageTable t;
+  t.load(g_opts.lang, messages_dir());
+  return larkin::Renderer(t, g_opts.color, isatty(2) != 0);
+}
+
+int report_bag(const larkin::DiagnosticBag& bag) {
+  int errors = larkin::report(bag, g_opts.lang, messages_dir(), g_opts.color,
+                              g_opts.expected);
+  if (errors == 0 && !bag.items.empty()) g_expected_ok = true;
+  return errors;
+}
+
+// Rust-style R0006 text baked into the AOT image by emit_elf/emit_kernel.
+// The panic message is substituted at compile time from the constant pool.
+std::string panic_report_template() {
+  larkin::Renderer r = make_renderer();
+  std::string text = r.render_runtime_error(
+      "R0006", larkin::Span{}, {},
+      {{"msg", larkin::Json::string("{{LARKIN_PANIC_MSG}}")}});
+  return text + "\n";
+}
+
 struct Frontend {
   bool ok = false;
   std::vector<Token> tokens;
@@ -65,6 +124,7 @@ Frontend load(const std::string& path, bool quiet_errors = false) {
   std::string cleaned = larkin::preprocess(source, path, macros);
   f.tokens = larkin::expand_tokens(larkin::tokenize(cleaned, path, bag), macros);
   if (bag.has_errors()) {
+    report_bag(bag);  // human-readable coloured diagnostics on stderr
     Json j = Json::object();
     j.add("error", Json::string("lexical diagnostics"));
     std::fprintf(quiet_errors ? stderr : stdout, "%s\n", j.dump(2).c_str());
@@ -78,6 +138,9 @@ Frontend load(const std::string& path, bool quiet_errors = false) {
     return f;
   }
   if (!f.parse.diagnostics.empty()) {
+    DiagnosticBag db;
+    for (const auto& d : f.parse.diagnostics) db.items.push_back(d);
+    report_bag(db);  // coloured, bilingual, on stderr
     Json j = Json::object();
     j.add("error", Json::string("parse diagnostics"));
     Json arr = Json::array();
@@ -105,12 +168,7 @@ int cmd_dump_tokens(const std::string& path, bool as_json) {
     std::printf("%s\n", larkin::tokens_to_json(tokens, bag).dump(2).c_str());
     return 0;
   }
-  if (bag.has_errors()) {
-    for (const auto& d : bag.items)
-      std::fprintf(stderr, "%s at %d:%d\n", d.code.c_str(),
-                   d.span.start_line, d.span.start_col);
-    return 1;
-  }
+  if (bag.has_errors()) { report_bag(bag); return 1; }
   std::printf("%s %s %s TEXT\n", pad("KIND", 12).c_str(),
               pad("SPAN", 16).c_str(), pad("VALUE", 24).c_str());
   for (const Token& tok : tokens) {
@@ -134,7 +192,7 @@ int cmd_dump_ast(const std::string& path) {
 
 int cmd_check(const std::string& path) {
   Frontend f = load(path);
-  if (!f.ok) return f.parse.unsupported.empty() ? 1 : 2;
+  if (!f.ok) return g_expected_ok ? 0 : (f.parse.unsupported.empty() ? 1 : 2);
   larkin::CheckResult c = larkin::check_module(f.parse.module, f.module_path);
   Json j = Json::object();
   j.add("module", Json::string(f.module_path));
@@ -143,6 +201,24 @@ int cmd_check(const std::string& path) {
   j.add("globals", Json::integer(static_cast<int64_t>(c.globals.size())));
   if (!c.unsupported.empty())
     j.add("unsupported", Json::string(c.unsupported));
+  if (!c.diagnostics.empty()) {
+    larkin::Renderer r = make_renderer();
+    std::vector<larkin::DiagnosticFull> ds;
+    bool all_expected = true;
+    for (const auto& diag : c.diagnostics) {
+      larkin::DiagnosticFull d = larkin::lift_one(diag);
+      d.expected = std::find(g_opts.expected.begin(), g_opts.expected.end(),
+                             diag.code) != g_opts.expected.end();
+      if (!d.expected && r.severity(d) == "error") all_expected = false;
+      if (diag.code == "W0001")
+        d.notes.push_back(larkin::DiagNote{"unused_binding_note", {}});
+      ds.push_back(d);
+    }
+    g_expected_ok = all_expected;
+    std::fprintf(stderr, "%s\n", r.render_all(ds).c_str());
+    std::string foot = r.footer(ds);
+    if (!foot.empty()) std::fprintf(stderr, "%s\n", foot.c_str());
+  }
   std::printf("%s\n", j.dump(2).c_str());
   return c.unsupported.empty() ? 0 : 2;
 }
@@ -178,7 +254,7 @@ int cmd_emit_elf(const std::string& path, const std::string& out_path,
     std::printf("%s\n", j.dump(2).c_str());
     return 2;
   }
-  larkin::ElfResult e = larkin::emit_elf(u.functions, "main", target);
+  larkin::ElfResult e = larkin::emit_elf(u.functions, "main", target, panic_report_template());
   if (!e.unsupported.empty()) {
     Json j = Json::object();
     j.add("unsupported", Json::string(e.unsupported));
@@ -278,8 +354,10 @@ std::vector<Json> compile_functions(const std::string& path,
 larkin::ElfResult emit_functions(const std::vector<Json>& functions,
                                  const std::string& target) {
   if (target == "amd64" || target == "bare-amd64")
-    return larkin::emit_kernel(functions, "main", target);
-  return larkin::emit_elf(functions, "main", target);
+    return larkin::emit_kernel(functions, "main", target,
+                               panic_report_template());
+  return larkin::emit_elf(functions, "main", target,
+                          panic_report_template());
 }
 
 BuildOutcome compile_source(const std::string& path, const std::string& target) {
@@ -588,7 +666,7 @@ int cmd_emit_kernel(const std::string& path, const std::string& out_path,
     std::printf("%s\n", j.dump(2).c_str());
     return 2;
   }
-  larkin::ElfResult e = larkin::emit_kernel(u.functions, "main", target);
+  larkin::ElfResult e = larkin::emit_kernel(u.functions, "main", target, panic_report_template());
   if (!e.unsupported.empty()) {
     Json j = Json::object();
     j.add("unsupported", Json::string(e.unsupported));
@@ -638,7 +716,7 @@ int cmd_emit_kernel_unit(const std::string& path, const std::string& out_path,
   }
   std::vector<Json> functions;
   for (const Json& f : arr->arr) functions.push_back(f);
-  larkin::ElfResult e = larkin::emit_kernel(functions, "main", target);
+  larkin::ElfResult e = larkin::emit_kernel(functions, "main", target, panic_report_template());
   if (!e.unsupported.empty()) {
     Json j = Json::object();
     j.add("unsupported", Json::string(e.unsupported));
@@ -661,10 +739,86 @@ int cmd_emit_kernel_unit(const std::string& path, const std::string& out_path,
   return 0;
 }
 
+// larkin-cpp new NAME [-d DIR]: create a project skeleton whose
+// authoritative config uses the `*.config.lk` suffix (not a fixed filename).
+int cmd_new(const std::vector<std::string>& args) {
+  std::string name, dir = ".";
+  for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "-d" && i + 1 < args.size()) dir = args[++i];
+    else if (name.empty()) name = args[i];
+  }
+  if (name.empty() || name == "." || name == ".." ||
+      name.find('/') != std::string::npos ||
+      name.find('\\') != std::string::npos) {
+    std::fprintf(stderr, "error: invalid project name: %s\n", name.c_str());
+    return 2;
+  }
+  std::string root = dir + "/" + name;
+  std::string cfg = root + "/" + name + ".config.lk";
+  struct stat st{};
+  if (stat(cfg.c_str(), &st) == 0) {
+    std::fprintf(stderr, "error: project already exists: %s\n", root.c_str());
+    return 1;
+  }
+  std::string mk = "mkdir -p " + root + "/src";
+  if (std::system(mk.c_str()) != 0) {
+    std::fprintf(stderr, "error: cannot create %s\n", root.c_str());
+    return 1;
+  }
+  std::string hello =
+      "fn main() -> Void {\n"
+      "    println(\"hello, larkin\")\n"
+      "}\n";
+  if (!larkin::write_file_text(root + "/src/main.lk", hello)) return 1;
+  std::string conf =
+      "/// Larkin project configuration — single source of truth.\n"
+      "/// `*.config.lk` is a suffix: any file ending in .config.lk works.\n"
+      "config {\n"
+      "    name = \"" + name + "\"\n"
+      "    version = \"0.3.1-Snapshot1-Phase8\"\n"
+      "    lang = \"en\"\n"
+      "    entry = \"src/main.lk\"\n"
+      "    output = \"build/" + name + "\"\n\n"
+      "    compiler {\n"
+      "        optimization = 2\n"
+      "        debug_info = true\n"
+      "        warnings_as_errors = false\n"
+      "        target = \"native\"\n"
+      "    }\n\n"
+      "    dependencies {}\n\n"
+      "    incremental {\n"
+      "        enabled = true\n"
+      "        cache_dir = \".larkin-cache\"\n"
+      "        lock_timeout_ms = 5000\n"
+      "    }\n\n"
+      "    format {\n"
+      "        indent = 4\n"
+      "        max_width = 100\n"
+      "        trailing_comma = true\n"
+      "    }\n\n"
+      "    task {\n"
+      "        hello {\n"
+      "            command = \"larkin-cpp run .\"\n"
+      "            description = \"run the project\"\n"
+      "        }\n"
+      "    }\n"
+      "}\n";
+  if (!larkin::write_file_text(cfg, conf)) return 1;
+  if (!larkin::write_file_text(root + "/.gitignore",
+                               "build/\n.larkin-cache/\n")) return 1;
+  std::printf("created Larkin project %s\n", root.c_str());
+  std::printf("  %s\n", cfg.c_str());
+  std::printf("  next: larkin-cpp run %s\n", root.c_str());
+  return 0;
+}
+
 void usage() {
   std::fprintf(stderr,
       "larkin-cpp %s — C++ compiler line (Phase 8)\n"
+      "global: [--lang en|zh] [--color auto|always|never] "
+      "[--expected-error CODE]\n"
       "usage: larkin-cpp --version\n"
+      "       larkin-cpp new NAME [-d DIR]\n"
       "       larkin-cpp run [FILE|DIR] [-o OUT]\n"
       "       larkin-cpp compile [FILE|DIR] [-o OUT] [--target T] [--asm]\n"
       "       larkin-cpp build [DIR] [-o OUT] [--target T] [--verbose] [--bare]\n"
@@ -686,6 +840,21 @@ void usage() {
 
 int main(int argc, char** argv) {
   std::vector<std::string> args(argv + 1, argv + argc);
+  if (argc > 0) g_argv0 = argv[0];
+  // Global diagnostic options, accepted anywhere in the command line.
+  {
+    std::vector<std::string> kept;
+    for (size_t i = 0; i < args.size(); ++i) {
+      if (args[i] == "--lang" && i + 1 < args.size()) g_opts.lang = args[++i];
+      else if (args[i] == "--color" && i + 1 < args.size()) g_opts.color = args[++i];
+      else if (args[i].rfind("--lang=", 0) == 0) g_opts.lang = args[i].substr(7);
+      else if (args[i].rfind("--color=", 0) == 0) g_opts.color = args[i].substr(8);
+      else if (args[i] == "--expected-error" && i + 1 < args.size())
+        g_opts.expected.push_back(args[++i]);
+      else kept.push_back(args[i]);
+    }
+    args = std::move(kept);
+  }
   if (args.empty()) { usage(); return 2; }
   if (args[0] == "--version" || args[0] == "-V") {
     std::printf("larkin-cpp %s\n", LARKIN_CPP_VERSION);
@@ -731,6 +900,10 @@ int main(int argc, char** argv) {
   if (args[0] == "task") {
     std::vector<std::string> rest(args.begin() + 1, args.end());
     return cmd_task(rest);
+  }
+  if (args[0] == "new") {
+    std::vector<std::string> rest(args.begin() + 1, args.end());
+    return cmd_new(rest);
   }
   if (args[0] == "run" || args[0] == "compile" || args[0] == "build") {
     std::string path = args.size() > 1 ? args[1] : ".";

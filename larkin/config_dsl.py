@@ -60,7 +60,11 @@ __all__ = [
     "top_level_keys",
 ]
 
-CONFIG_FILE_NAME = ".config.lk"
+# `.config.lk` is a *suffix*, not a fixed filename: any file whose name ends
+# in `.config.lk` (for example `larkin.config.lk` or `osdev.config.lk`) is an
+# authoritative project root config. Kept as CONFIG_FILE_NAME for callers.
+CONFIG_SUFFIX = ".config.lk"
+CONFIG_FILE_NAME = CONFIG_SUFFIX
 CONFIG_SCRIPT_NAME = ".config.lks"
 LKC_SUFFIXES = (".lkc", ".lkconfig")
 _CONFIG_YAML = "project.yml"
@@ -100,7 +104,7 @@ _NUMBER_RE = re.compile(r"^[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|[0-9][0-9_]*(\.[
 
 
 def is_lkc_path(path: Path | str | None) -> bool:
-    """True for ``.config.lk`` / ``.lkc`` / ``.lkconfig`` / ``.config.lks``."""
+    """True for ``*.config.lk`` / ``.lkc`` / ``.lkconfig`` / ``.config.lks``."""
     if path is None:
         return False
     text = str(path)
@@ -111,13 +115,22 @@ def is_lkc_path(path: Path | str | None) -> bool:
 
 
 def config_file_candidates(root: Path) -> list[Path]:
-    """Config files in ``root``, in the order the loader searches them."""
+    """Config files in ``root``, in the order the loader searches them.
+
+    ``*.config.lk`` is a suffix, not a filename: every matching file in the
+    directory is authoritative, taken in name order. ``project.yml`` is the
+    generated compatibility view and is only used when no such file exists.
+    """
     candidates: list[Path] = []
-    # .config.lk is the single source of truth; project.yml is the generated
-    # compatibility view, so it is only used when no .config.lk is present.
-    primary = root / CONFIG_FILE_NAME
-    if primary.is_file():
-        candidates.append(primary)
+    try:
+        authoritative = sorted(
+            (child for child in root.iterdir()
+             if child.is_file() and child.name.lower().endswith(CONFIG_SUFFIX)),
+            key=lambda item: item.name,
+        )
+    except OSError:  # pragma: no cover - defensive
+        authoritative = []
+    candidates.extend(authoritative)
     yaml = root / _CONFIG_YAML
     if yaml.is_file():
         candidates.append(yaml)
