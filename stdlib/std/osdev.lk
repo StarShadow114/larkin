@@ -14,6 +14,8 @@ export fn serial(text: Str) -> Void { println(text) }
 export fn halt() -> Void { _osdev_halt() }
 
 /// Shared component surface — see the matching subpackage for each ISA.
+/// `mmio_*` give runtime physical-address access; `fb_*` put characters on
+/// the architecture's display (VGA text buffer on x86, PL011 terminal on ARM).
 export fn uart_init() -> Void { _osdev_uart_init() }
 export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
 export fn pmm_alloc() -> Int { return _osdev_pmm_alloc() }
@@ -21,3 +23,10 @@ export fn vmm_map(va: Int, pa: Int) -> Void { _osdev_vmm_map(va, pa) }
 export fn mmu_init() -> Void { _osdev_mmu_init() }
 export fn exceptions_init() -> Void { _osdev_exceptions_init() }
 export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
+export fn mmio_write(addr: Int, val: Int) -> Void { _osdev_mmio_write(addr, val) }
+export fn mmio_read(addr: Int) -> Int { return _osdev_mmio_read(addr) }
+export fn fb_init() -> Void { _osdev_fb_init() }
+export fn fb_put(row: Int, col: Int, ch: Int, attr: Int) -> Void {
+    _osdev_fb_put(row, col, ch, attr)
+}
+

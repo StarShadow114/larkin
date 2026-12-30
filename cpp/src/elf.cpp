@@ -124,6 +124,12 @@ class Backend {
   virtual bool osdev_mmu_init() { return false; }
   virtual bool osdev_exceptions_init() { return false; }
   virtual bool osdev_panic(const std::string&) { return false; }
+  // Runtime physical-address MMIO and the architecture's display surface.
+  // `fb_put` is VGA text on x86 and a PL011 terminal character on ARM.
+  virtual bool osdev_mmio_write() { return false; }
+  virtual bool osdev_mmio_read() { return false; }
+  virtual bool osdev_fb_init() { return false; }
+  virtual bool osdev_fb_put() { return false; }
   // Address of the statically built exception table in the image, supplied
   // by emit_elf / emit_kernel once rodata layout is fixed.
   virtual void set_osdev_table(uint64_t /*addr*/) {}
@@ -468,6 +474,33 @@ class BareArm64Backend : public Arm64Backend {
     e_.u32(0x14000000);            // b .
     return true;
   }
+  bool osdev_mmio_write() override {
+    pop_x0();                      // x0 = value
+    e_.u32(0xF84107E1);            // ldr x1, [sp], #16 — runtime address
+    e_.u32(0xF9000020);            // str x0, [x1] — real MMIO store
+    return true;
+  }
+  bool osdev_mmio_read() override {
+    pop_x0();                      // x0 = runtime address
+    e_.u32(0xF9400000);            // ldr x0, [x0]
+    push_x0();
+    return true;
+  }
+  bool osdev_fb_init() override {
+    // QEMU virt has no VGA: the PL011 UART (already set up by boot()) is
+    // the display surface. Nothing extra to initialise.
+    return true;
+  }
+  bool osdev_fb_put() override {
+    // Args are pushed row, col, ch, attr; only `ch` reaches the terminal.
+    pop_x0();                      // attr
+    e_.u32(0xF84107E1);            // x1 = ch
+    e_.u32(0xF84107E2);            // x2 = col
+    e_.u32(0xF84107E3);            // x3 = row
+    mov_imm(2, 0x09000000);        // PL011 UARTDR
+    e_.u32(0x39000041);            // strb w1, [x2]
+    return true;
+  }
 
  private:
   uint64_t vbar_addr_ = 0;
@@ -537,6 +570,50 @@ class BareAmd64Backend : public Amd32Backend {
     // 256 gates live in the image's rodata, built by emit_elf/emit_kernel.
     e_.bytes({0x0F, 0x01, 0x18, 0x05});
     e_.u32(static_cast<uint32_t>(idtr_addr_));
+    // 8259 PIC: ICW1..ICW4 remap IRQ0-7 to vectors 0x20..0x27 and
+    // IRQ8-15 to 0x28..0x2F, then mask everything until a driver is ready.
+    out_port(0x20, 0x11); out_port(0xA0, 0x11);
+    out_port(0x21, 0x20); out_port(0xA1, 0x28);
+    out_port(0x21, 0x04); out_port(0xA1, 0x02);
+    out_port(0x21, 0x01); out_port(0xA1, 0x01);
+    out_port(0x21, 0xFF); out_port(0xA1, 0xFF);
+    return true;
+  }
+  bool osdev_mmio_write() override {
+    e_.u8(0x58);                   // pop eax — value
+    e_.u8(0x5A);                   // pop edx — runtime address
+    e_.bytes({0x89, 0x02});        // mov [edx], eax — real MMIO store
+    return true;
+  }
+  bool osdev_mmio_read() override {
+    e_.u8(0x58);                   // pop eax — runtime address
+    e_.bytes({0x8B, 0x00});        // mov eax, [eax]
+    e_.u8(0x50);                   // push eax
+    return true;
+  }
+  bool osdev_fb_init() override {
+    // VGA text mode: clear 80x25 cells to " " on light-grey/black.
+    e_.u8(0xFC);                   // cld
+    e_.u8(0xBF); e_.u32(0xB8000);  // mov edi, 0xB8000
+    e_.u8(0xB9); e_.u32(2000);     // mov ecx, 2000 (dwords)
+    e_.u8(0xB8); e_.u32(0x07200720); // mov eax, 0x07200720
+    e_.bytes({0xF3, 0xAB});        // rep stosd
+    return true;
+  }
+  bool osdev_fb_put() override {
+    // Args pushed row, col, ch, attr. Compute the VGA cell at runtime and
+    // store the (attribute<<8)|character word — no compile-time addresses.
+    e_.u8(0x58);                   // pop eax — attr
+    e_.u8(0x5A);                   // pop edx — ch
+    e_.u8(0x5B);                   // pop ebx — col
+    e_.u8(0x59);                   // pop ecx — row
+    e_.bytes({0xC1, 0xE0, 0x08});  // shl eax, 8
+    e_.bytes({0x09, 0xD0});        // or eax, edx
+    e_.bytes({0x6B, 0xC9, 0x50});  // imul ecx, ecx, 80
+    e_.bytes({0x01, 0xD9});        // add ecx, ebx
+    e_.bytes({0xD1, 0xE1});        // shl ecx, 1
+    e_.bytes({0x81, 0xC1, 0x00, 0xB8, 0x0B, 0x00}); // add ecx, 0xB8000
+    e_.bytes({0x66, 0x89, 0x01});  // mov [ecx], ax
     return true;
   }
   bool osdev_panic(const std::string& text) override {
@@ -1895,6 +1972,29 @@ struct Translator {
             be.write(2, false, newline_addr, report.size(), report);
             be.panic_exit();
             stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_mmio_write") {
+            pop_slot(); pop_slot();       // val, addr (runtime)
+            if (!be.osdev_mmio_write()) {
+              fail("osdev mmio_write on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_mmio_read") {
+            pop_slot();                   // addr (runtime)
+            if (!be.osdev_mmio_read()) {
+              fail("osdev mmio_read on this target"); break;
+            }
+            stack.push_back({Slot::Num, 0, ""});
+          } else if (arg1 == "builtin::_osdev_fb_init") {
+            if (!be.osdev_fb_init()) {
+              fail("osdev fb_init on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
+          } else if (arg1 == "builtin::_osdev_fb_put") {
+            pop_slot(); pop_slot(); pop_slot(); pop_slot();
+            if (!be.osdev_fb_put()) {
+              fail("osdev fb_put on this target"); break;
+            }
+            stack.push_back({Slot::Nil, 0, ""});
           } else if (arg1 == "builtin::_osdev_boot") {
             // `osdev::boot()`: each bare-metal backend emits its own
             // prologue; hosted targets keep the no-op default.
@@ -2458,9 +2558,22 @@ static uint64_t emit_osdev_table(const std::string& target_name,
   } else {
     addr = target->vaddr + target->hdrsize + rodata.out.size();
     uint64_t idt = addr + 6;
+    // A real interrupt-gate stub follows the 256 gates. The whole image is
+    // one R|X PT_LOAD, so this rodata tail is executable on bare metal.
+    uint64_t handler = idt + 256 * 8;
     rodata.u8(0xFF); rodata.u8(0x07);   // limit: 256 gates - 1
     rodata.u32(static_cast<uint32_t>(idt));
-    for (int i = 0; i < 256 * 8; ++i) rodata.u8(0);
+    for (int i = 0; i < 256; ++i) {
+      uint16_t lo = static_cast<uint16_t>(handler & 0xFFFF);
+      uint16_t hi = static_cast<uint16_t>((handler >> 16) & 0xFFFF);
+      rodata.u8(lo & 0xFF); rodata.u8(lo >> 8);        // offset 15..0
+      rodata.u8(0x08); rodata.u8(0x00);               // code selector
+      rodata.u8(0);                                    // zero
+      rodata.u8(0x8E);                                // 32-bit int gate
+      rodata.u8(hi & 0xFF); rodata.u8(hi >> 8);       // offset 31..16
+    }
+    rodata.u8(0xFA); rodata.u8(0xF4);   // cli; hlt
+    rodata.u8(0xEB); rodata.u8(0xFE);   // jmp .
   }
   return addr;
 }

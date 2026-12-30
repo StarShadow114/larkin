@@ -117,7 +117,8 @@ const std::set<std::string>& builtins() {
       "_net_udp_send_b64", "_path_abspath", "_path_basename", "_path_dirname",
       "_path_exists", "_path_extname", "_path_join", "_path_normpath",
       "_py_call", "_py_call_value", "_py_eval", "_py_exec", "_py_getattr",
-      "_osdev_arch", "_osdev_boot", "_osdev_exceptions_init", "_osdev_halt",
+      "_osdev_arch", "_osdev_boot", "_osdev_exceptions_init", "_osdev_fb_init",
+      "_osdev_fb_put", "_osdev_halt", "_osdev_mmio_read", "_osdev_mmio_write",
       "_osdev_mmu_init", "_osdev_panic", "_osdev_pmm_alloc",
       "_osdev_uart_init", "_osdev_uart_putc", "_osdev_vmm_map",
       "_py_import", "_py_is_none", "_py_setattr", "_py_to_bool",
@@ -195,9 +196,11 @@ std::string builtin_return(const std::string& name) {
       name == "_osdev_uart_putc" || name == "_osdev_pmm_alloc" ||
       name == "_osdev_vmm_map" || name == "_osdev_mmu_init" ||
       name == "_osdev_exceptions_init" || name == "_osdev_panic" ||
-      name == "_osdev_halt" || name == "_osdev_boot") {
+      name == "_osdev_halt" || name == "_osdev_boot" ||
+      name == "_osdev_mmio_write" || name == "_osdev_mmio_read" ||
+      name == "_osdev_fb_init" || name == "_osdev_fb_put") {
     if (name == "_osdev_arch") return "Str";
-    if (name == "_osdev_pmm_alloc") return "Int";
+    if (name == "_osdev_pmm_alloc" || name == "_osdev_mmio_read") return "Int";
     return "Void";
   }
   if (name == "str" || name == "input" || name == "_fs_read" ||
@@ -228,6 +231,10 @@ static const char* osdev_builtin(const std::string& name) {
   if (name == "mmu_init") return "_osdev_mmu_init";
   if (name == "exceptions_init") return "_osdev_exceptions_init";
   if (name == "panic") return "_osdev_panic";
+  if (name == "mmio_write") return "_osdev_mmio_write";
+  if (name == "mmio_read") return "_osdev_mmio_read";
+  if (name == "fb_init") return "_osdev_fb_init";
+  if (name == "fb_put") return "_osdev_fb_put";
   return nullptr;
 }
 

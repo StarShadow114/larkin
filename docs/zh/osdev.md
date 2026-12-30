@@ -103,8 +103,9 @@ Python VM 输出比对，只有架构名那一行按目标改写。
 
 `stdlib/std/osdev/` 下每个 ISA 一个分包 —— `amd64.lk`、`amd32.lk`、
 `arm64.lk`、`arm32.lk` —— 声明该架构的 OS 必做的东西。四者导出同样的八个
-函数（`uart_init`、`uart_putc`、`pmm_alloc`、`vmm_map`、`mmu_init`、
-`exceptions_init`、`panic`、`halt`）以及架构常量（`UART_BASE`、`PAGE_SIZE`、
+十二个函数（`uart_init`、`uart_putc`、`pmm_alloc`、`vmm_map`、`mmu_init`、
+`exceptions_init`、`panic`、`halt`、`mmio_write`、`mmio_read`、`fb_init`、
+`fb_put`）以及架构常量（`UART_BASE`、`PAGE_SIZE`、`FB_BASE`、
 `IDT_ENTRIES` / `VECTOR_SLOTS`）。父模块 `std::osdev` 再导出同一套接口，
 所以 OS 作者只写一次 `osdev::uart_putc(ch)`，由 `bare.target` 决定最终出现
 哪些指令；想直接用常量时 `import std::osdev::arm64` 也一样可用。
@@ -118,10 +119,27 @@ Python VM 输出比对，只有架构名那一行按目标改写。
 `ci/osdev-isa.py` 守住这份契约：四个分包在两条线上都能解析、导出同一套
 API，每个函数体都降级成声明的 builtin；AArch64 的系统寄存器与 MMIO 指令字
 由 ARM 编码规则推导，而不是直接相信字面量。它还会检查映像里的 IDTR
-描述符与 2 KiB 对齐的 VBAR_EL1 表，并为两个裸机目标编译一份组件级程序
-（Actions 上真用 QEMU 核对串口）。
+描述符与 2 KiB 对齐的 VBAR_EL1 表，并为两个裸机目标编译组件级、帧缓冲
+与 mm 三套程序（Actions 上真用 QEMU 核对串口）。
 
-已落地：`uart_init`、`uart_putc`、`exceptions_init` 与 `panic`，`boot()` 会
-自动跑 UART + 异常表前奏。`pmm_alloc`、`vmm_map`、`mmu_init` 已在四个分包
-里声明、在两条编译器线上注册，但 AOT 后端仍对它们返回 `unsupported` ——
-页表是下一阶段，不是藏起来的通过项。
+12 个 hook 现在在两个裸机后端上全部落地；`boot()` 自动执行 UART 与异常表
+前奏。
+
+## 9. 运行时 MMIO、帧缓冲与真实中断门
+
+每个分包新增 `mmio_write(addr, val)`、`mmio_read(addr)`、`fb_init()` 与
+`fb_put(row, col, ch, attr)`，外加 `FB_BASE`。它们是运行时物理地址操作，
+不是编译期常量：
+
+| Hook | bare-amd64 (i386) | bare-arm64 (AArch64) |
+|---|---|---|
+| `mmio_write` | `mov [edx], eax` | `str x0, [x1]` |
+| `mmio_read` | `mov eax, [eax]` | `ldr x0, [x0]` |
+| `fb_init` | `rep stosd` 清 80×25 VGA | 空操作（PL011 即终端） |
+| `fb_put` | 运行时算 `(attr<<8)|ch` 写 `0xB8000` | `strb w1, [x2]` 到 PL011 |
+
+256 个 IDT 门不再是全 0 占位：每个都是指向表尾 `cli; hlt; jmp .` 桩的
+真实 0x8E 中断门，`exceptions_init` 还会先把 8259 PIC 重映射（IRQ0-7 到
+0x20、IRQ8-15 到 0x28）再屏蔽全部中断线。`cpp/tests/osdev/fb.lk` 是差分
+语料 —— 一份源码、两个架构、VM 镜像输出、指令字校验与 Actions 上的 QEMU
+串口核对。`examples/osdev-tiny/` 的参考 OS 始终维持 2 文件 / 8 行。

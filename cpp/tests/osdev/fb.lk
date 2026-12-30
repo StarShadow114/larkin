@@ -1,0 +1,12 @@
+import std::osdev
+/// Framebuffer + runtime MMIO smoke: one source, four architectures.
+/// x86 clears the VGA text buffer and writes a cell; AArch64 writes the
+/// PL011 terminal. The host VM mirrors the character on stdout.
+fn main() -> Void {
+    osdev::boot()
+    osdev::fb_init()
+    osdev::fb_put(0, 0, 76, 7)
+    osdev::mmio_write(0xB8000, 0x07200720)
+    osdev::serial("fb ok")
+    osdev::halt()
+}

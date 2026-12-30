@@ -140,7 +140,10 @@ def static_instruction_check(data: bytes, target: str,
                          0x39000043, 0xD503205F, 0x14000000, 0x9100007F,
                          # osdev/<arch> components: PL011 MMIO, VBAR_EL1,
                          # runtime putc and DAIF masking.
-                         0x39000040, 0xD518C004, 0xD50341DF}
+                         0x39000040, 0xD518C004, 0xD50341DF,
+                         # runtime MMIO / framebuffer operand handling
+                         0xF84107E2, 0xF84107E3, 0xF9000020,
+                         0xF9400000, 0x39000041}
         for w in words:
             if w in allowed_exact:
                 continue

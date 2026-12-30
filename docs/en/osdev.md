@@ -114,7 +114,8 @@ not hidden failures of the budget.
 `arm64.lk`, `arm32.lk` — declaring what that architecture's OS must set up.
 Each exports the same eight functions (`uart_init`, `uart_putc`, `pmm_alloc`,
 `vmm_map`, `mmu_init`, `exceptions_init`, `panic`, `halt`) plus architecture
-constants (`UART_BASE`, `PAGE_SIZE`, `IDT_ENTRIES` / `VECTOR_SLOTS`). The
+constants (`UART_BASE`, `PAGE_SIZE`, `FB_BASE`, `IDT_ENTRIES` /
+`VECTOR_SLOTS`). The
 parent `std::osdev` re-exports the same surface, so an OS author writes
 `osdev::uart_putc(ch)` once and the selected `bare.target` decides which
 instructions appear; `import std::osdev::arm64` also works when an OS wants
@@ -130,11 +131,30 @@ the constants explicitly.
 and export the same API, every body lowers to its declared builtin, and the
 AArch64 system-register / MMIO words are derived from the ARM encoding rules
 rather than trusted as literals. It also checks the emitted IDTR descriptor
-and the 2 KiB-aligned VBAR_EL1 table, and compiles a component-level program
-for both bare targets (real QEMU serial check on Actions).
+and the 2 KiB-aligned VBAR_EL1 table, and compiles component-level,
+framebuffer and mm programs for both bare targets (real QEMU serial checks
+on Actions).
 
-Currently landed: `uart_init`, `uart_putc`, `exceptions_init` and `panic`,
-with `boot()` running the UART + exception-table prologue automatically.
-`pmm_alloc`, `vmm_map` and `mmu_init` are declared in every subpackage and
-registered on both compiler lines, but the AOT backends still return
-`unsupported` for them — page tables are the next phase, not a hidden pass.
+All 12 hooks are now landed on the two bare backends; `boot()` runs the UART
+and exception-table prologue automatically.
+
+## 9. Runtime MMIO, framebuffer and real interrupt gates
+
+Each subpackage gains `mmio_write(addr, val)`, `mmio_read(addr)`, `fb_init()`
+and `fb_put(row, col, ch, attr)` plus `FB_BASE`. These are runtime
+physical-address operations, not compile-time constants:
+
+| Hook | bare-amd64 (i386) | bare-arm64 (AArch64) |
+|---|---|---|
+| `mmio_write` | `mov [edx], eax` | `str x0, [x1]` |
+| `mmio_read` | `mov eax, [eax]` | `ldr x0, [x0]` |
+| `fb_init` | `rep stosd` clears 80x25 VGA | no-op (PL011 is the console) |
+| `fb_put` | runtime cell `(attr<<8)|ch` at `0xB8000` | `strb w1, [x2]` to PL011 |
+
+The 256 IDT gates are no longer all-zero placeholders: each is a real
+0x8E interrupt gate pointing at a `cli; hlt; jmp .` stub appended after the
+table, and `exceptions_init` now remaps the 8259 PIC (IRQ0-7 to 0x20,
+IRQ8-15 to 0x28) before masking all lines. `cpp/tests/osdev/fb.lk` is the
+differential corpus — one source, both architectures, VM-mirrored output,
+verified instruction words and QEMU serial check on Actions. The reference
+OS in `examples/osdev-tiny/` stays 2 files / 8 lines regardless.

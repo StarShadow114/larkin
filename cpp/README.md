@@ -284,15 +284,22 @@ of both bare images on GitHub Actions. See `docs/en/osdev.md`.
 
 ### osdev architecture subpackages
 
-`../stdlib/std/osdev/{amd64,amd32,arm64,arm32}.lk` declare one shared API
-for UART, pmm/vmm/mmu, the exception table, panic and halt. The parent
-`std::osdev` re-exports it; `bare.target` selects which machine code
-`cpp/src/elf.cpp` emits (`lidt` + IDTR / `msr vbar_el1` + vector table,
-COM1 port I/O / PL011 MMIO). `ci/osdev-isa.py` derives and checks the
-AArch64 encodings. `pmm_alloc`, `vmm_map` and `mmu_init` now lower on
-bare-amd64 to real frame allocation, a PDE write and `mov cr3/cr4/cr0`
-(CR4.PSE, CR0.PG, prefetch flush), verified by an 8-line mm kernel against
-the VM oracle and QEMU on Actions.
+`../stdlib/std/osdev/{amd64,amd32,arm64,arm32}.lk` declare one shared
+12-hook API for UART, pmm/vmm/mmu, the exception table, panic, halt,
+runtime MMIO and the framebuffer. The parent `std::osdev` re-exports it;
+`bare.target` selects which machine code `cpp/src/elf.cpp` emits (`lidt` +
+IDTR / `msr vbar_el1` + vector table, COM1 port I/O / PL011 MMIO).
+`ci/osdev-isa.py` derives and checks the AArch64 encodings. `pmm_alloc`,
+`vmm_map` and `mmu_init` now lower on bare-amd64 to real frame allocation,
+a PDE write and `mov cr3/cr4/cr0` (CR4.PSE, CR0.PG, prefetch flush),
+verified by an 8-line mm kernel against the VM oracle and QEMU on Actions.
+
+`mmio_write` / `mmio_read` are runtime physical-address operations
+(`mov [edx], eax` / `str x0, [x1]`), `fb_init` clears the VGA text buffer
+with `rep stosd`, and `fb_put` computes the cell address at runtime. The
+256 IDT gates are real 0x8E interrupt gates with a halt stub and 8259 PIC
+remapping. `cpp/tests/osdev/fb.lk` is the one-source/two-architecture
+differential corpus, checked by `ci/osdev-isa.py` on both backends.
 
 ## Diagnostics, `new`, `panic`, prebuilt releases
 

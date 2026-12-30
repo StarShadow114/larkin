@@ -43,6 +43,10 @@ FUNCTIONS = {
     "exceptions_init": "_osdev_exceptions_init",
     "panic": "_osdev_panic",
     "halt": "_osdev_halt",
+    "mmio_write": "_osdev_mmio_write",
+    "mmio_read": "_osdev_mmio_read",
+    "fb_init": "_osdev_fb_init",
+    "fb_put": "_osdev_fb_put",
 }
 
 
@@ -69,6 +73,21 @@ def a64_str_w3_off(off: int) -> int:
     return 0xB9000000 | ((off // 4) << 10) | (2 << 5) | 3
 
 
+def a64_strb(rt: int, rn: int) -> int:
+    """``strb w<rt>, [x<rn>]`` — byte store with zero unsigned offset."""
+    return 0x39000000 | (rn << 5) | rt
+
+
+def a64_str64(rt: int, rn: int) -> int:
+    """``str x<rt>, [x<rn>]`` — 64-bit store with zero unsigned offset."""
+    return 0xF9000000 | (rn << 5) | rt
+
+
+def a64_ldr64(rt: int, rn: int) -> int:
+    """``ldr x<rt>, [x<rn>]`` — 64-bit load with zero unsigned offset."""
+    return 0xF9400000 | (rn << 5) | rt
+
+
 def check_subpackages() -> str:
     if not CPP.exists():
         return "larkin-cpp missing; run ./cpp/build.sh"
@@ -81,7 +100,8 @@ def check_subpackages() -> str:
         if set(names) != set(FUNCTIONS):
             return f"{arch}: API mismatch {sorted(names)}"
         consts = re.findall(r"^export const (\w+):", text, re.M)
-        if "UART_BASE" not in consts or "PAGE_SIZE" not in consts:
+        if ("UART_BASE" not in consts or "PAGE_SIZE" not in consts or
+                "FB_BASE" not in consts):
             return f"{arch}: missing architecture constants"
         # Python 0.2.5 line must still accept the subpackage.
         p = run([str(LARKIN), "check", str(path)])
@@ -110,8 +130,11 @@ def check_encodings() -> str:
         encoding="utf-8")
     expected = {
         "msr vbar_el1, x4": a64_sysreg_msr(3, 0, 12, 0, 0, 4),
-        "strb w0, [x2]": 0x39000040,
-        "strb w3, [x2]": 0x39000043,
+        "strb w0, [x2]": a64_strb(0, 2),
+        "strb w1, [x2]": a64_strb(1, 2),
+        "strb w3, [x2]": a64_strb(3, 2),
+        "str x0, [x1]": a64_str64(0, 1),
+        "ldr x0, [x0]": a64_ldr64(0, 0),
         "msr DAIFSet": 0xD50341DF,
         "wfe": 0xD503205F,
         "b .": 0x14000000,
@@ -228,6 +251,72 @@ def check_images() -> str:
             else:
                 print(f"  component {target}: emitted "
                       f"({img.stat().st_size} bytes), QEMU boot skipped")
+        # ---- framebuffer + runtime MMIO on both bare targets ----
+        fb = tmp / "fb.lk"
+        fb.write_text(
+            (REPO_ROOT / "cpp" / "tests" / "osdev" / "fb.lk").read_text(
+                encoding="utf-8"), encoding="utf-8")
+        vm = run([str(LARKIN), "run", str(fb)])
+        if vm.returncode != 0 or "fb ok" not in vm.stdout:
+            return f"fb VM oracle: {vm.stdout!r} {vm.stderr.strip()!r}"
+        print(f"  fb VM oracle: {vm.stdout.strip()!r}")
+        words = {
+            "bare-amd64": [b"\xFC", b"\xF3\xAB", b"\x66\x89\x01",
+                           b"\x89\x02"],
+            "bare-arm64": [0xF9000020, 0x39000041],
+        }
+        for target, expect in words.items():
+            img = tmp / f"fb-{target}.elf"
+            r = run([str(CPP), "emit-elf", str(fb), "--target", target,
+                     "-o", str(img)])
+            if r.returncode != 0:
+                return f"fb {target}: {r.stderr.strip() or r.stdout.strip()}"
+            if target == "bare-amd64":
+                d = img.read_bytes()
+                for w in expect:
+                    if w not in d:
+                        return f"fb {target}: missing i386 word {w.hex()}"
+            else:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location(
+                    "targ", REPO_ROOT / "ci" / "cpp-elf-targets.py")
+                m = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(m)
+                d = img.read_bytes()
+                phoff = struct.unpack_from("<Q", d, 32)[0]
+                phentsize = struct.unpack_from("<H", d, 54)[0]
+                err = m.static_instruction_check(d, target, phoff, phentsize)
+                if err:
+                    return f"fb {target}: {err}"
+                ws = m.code_words(d, 64, phoff, phentsize)
+                for w in expect:
+                    if w not in ws:
+                        return f"fb {target}: missing AArch64 word {w:#010x}"
+            print(f"  fb {target}: emitted ({img.stat().st_size} bytes), "
+                  "MMIO/VGA words present")
+            emu_name = ("qemu-system-x86_64" if target == "bare-amd64"
+                        else "qemu-system-aarch64")
+            emu = shutil.which(emu_name)
+            if emu:
+                cmd = ([emu, "-m", "64", "-kernel", str(img), "-nographic",
+                        "-serial", "mon:stdio"] if target == "bare-amd64"
+                       else [emu, "-M", "virt", "-cpu", "cortex-a57",
+                             "-m", "64", "-kernel", str(img), "-nographic",
+                             "-serial", "mon:stdio"])
+                log = tmp / f"fb-{target}.log"
+                with log.open("wb") as out:
+                    try:
+                        subprocess.run(cmd, stdout=out,
+                                       stderr=subprocess.STDOUT, timeout=20)
+                    except subprocess.TimeoutExpired:
+                        pass
+                text = log.read_text(encoding="utf-8", errors="replace")
+                if "fb ok" not in text:
+                    return f"fb {target}: serial missing 'fb ok': {text!r}"
+                print(f"  fb {target}: QEMU serial printed 'fb ok'")
+            else:
+                print(f"  fb {target}: QEMU boot skipped (emulator absent)")
+
         if native:
             hosted = tmp / "components-amd64.elf"
             r = run([str(CPP), "emit-elf", str(comp), "--target", "amd64",

@@ -6,6 +6,7 @@
 export const UART_BASE: Int = 0x09000000
 export const PAGE_SIZE: Int = 4096
 export const VECTOR_SLOTS: Int = 8
+export const FB_BASE: Int = 0x09000000
 
 export fn uart_init() -> Void { _osdev_uart_init() }
 export fn uart_putc(ch: Int) -> Void { _osdev_uart_putc(ch) }
@@ -15,3 +16,10 @@ export fn mmu_init() -> Void { _osdev_mmu_init() }
 export fn exceptions_init() -> Void { _osdev_exceptions_init() }
 export fn panic(msg: Str) -> Void { _osdev_panic(msg) }
 export fn halt() -> Void { _osdev_halt() }
+
+export fn mmio_write(addr: Int, val: Int) -> Void { _osdev_mmio_write(addr, val) }
+export fn mmio_read(addr: Int) -> Int { return _osdev_mmio_read(addr) }
+export fn fb_init() -> Void { _osdev_fb_init() }
+export fn fb_put(row: Int, col: Int, ch: Int, attr: Int) -> Void {
+    _osdev_fb_put(row, col, ch, attr)
+}

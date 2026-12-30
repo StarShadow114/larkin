@@ -2792,6 +2792,26 @@ class VM:
             sys.stdout.flush()
         return NIL
 
+    def _builtin__osdev_mmio_write(self, args: list[Any]) -> Any:
+        """Host stand-in for a runtime physical-address MMIO write."""
+        return NIL
+
+    def _builtin__osdev_mmio_read(self, args: list[Any]) -> Any:
+        """Host stand-in for a runtime physical-address MMIO read."""
+        return 0
+
+    def _builtin__osdev_fb_init(self, args: list[Any]) -> Any:
+        """Host stand-in for framebuffer / terminal setup."""
+        return NIL
+
+    def _builtin__osdev_fb_put(self, args: list[Any]) -> Any:
+        """Host stand-in: put one character on the terminal."""
+        ch = args[2] if len(args) > 2 else 0
+        if isinstance(ch, int) and 0 <= ch < 128:
+            sys.stdout.write(chr(ch))
+            sys.stdout.flush()
+        return NIL
+
     def _builtin__osdev_pmm_alloc(self, args: list[Any]) -> Any:
         """Host stand-in for a physical frame allocation (page-aligned)."""
         self._osdev_next_frame = getattr(self, "_osdev_next_frame", 0) + 4096

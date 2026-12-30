@@ -180,6 +180,14 @@ same translator, verified by `ci/cpp-asm.py` including a real `gcc -c` on
 x86-64. GitHub Actions runs the full matrix on x86-64 and native AArch64
 runners, boots both bare-metal kernels in real QEMU, and gates on all jobs
 succeeding.
+Phase 20 expands `std::osdev` to 12 shared hooks: runtime MMIO read/write,
+framebuffer setup and character output join the four architecture
+subpackages, with real i386 / AArch64 machine code on both bare backends,
+genuine 0x8E IDT gates with a halt stub and 8259 PIC remapping.
+`cpp/tests/osdev/fb.lk` is a one-source/two-architecture differential
+corpus. The 2-file, 8-line reference OS is unchanged; `spec/opcodes.yml`
+untouched, AOT gap 0 (83/83).
+
 Phase 19 is an experience-parity release. `larkin-cpp` now renders the same
 Rust-style bilingual coloured diagnostics as the Python line (error /
 warning / note / expected error / runtime error, `--lang`, `--color`,

@@ -2164,3 +2164,39 @@ tools/install-release.sh installs with checksum verification and the
 bilingual message tables. ci/cpp-diagnostics.py covers 6 cases (en/zh,
 error/warning/note/expected/runtime, NO_COLOR), wired into run-tests.sh and
 the Actions editors/cpp jobs. spec/opcodes.yml untouched; AOT gap 0 (83/83).
+
+
+## Phase 47 — Runtime MMIO, framebuffer, real interrupt gates
+
+Continuing "add new features, complete osdev" after the Pages site address
+was delivered (https://starshadow114.github.io/larkin/). gh CLI is absent in
+the sandbox, so Pages was enabled through the REST API: POST /repos/.../pages
+with build_type=workflow, then a deployment-branch-policy POST allowing
+`develop` (the github-pages environment had been created with main-only).
+A workflow_dispatch then deployed successfully; the sandbox proxy blocks
+starshadow114.github.io but API deployment status is `success`.
+
+stdlib/std/osdev.lk + 4 subpackages: 8 -> 12 exports (mmio_write,
+mmio_read, fb_init, fb_put) and FB_BASE (0xB8000 on x86, 0x09000000 on
+ARM). Python 0.2.5 line registers 4 builtins in bytecode.py BUILTIN_ARITY,
+checker.py names/arity/returns, vm.py host mirrors; cpp/src/checker.cpp
+builtins(), builtin_return(), osdev_builtin() updated.
+
+cpp/src/elf.cpp: Backend gains osdev_mmio_write/osdev_mmio_read/
+osdev_fb_init/osdev_fb_put (bool, default false). BareArm64Backend emits
+str x0,[x1] / ldr x0,[x0] / PL011 strb w1,[x2] and a no-op fb_init.
+BareAmd64Backend emits mov [edx],eax / mov eax,[eax], cld;rep stosd
+VGA clear and a runtime (row*80+col)*2 + 0xB8000 cell store. IDT gates
+become 256 real 0x8E gates to a cli;hlt;jmp . stub appended after the
+table; exceptions_init remaps the 8259 PIC (ICW1..ICW4, vectors 0x20/0x28,
+mask all). Translator CALL cases for all four hooks with honest
+unsupported on hosted targets.
+
+cpp/tests/osdev/fb.lk: one-source/two-arch differential corpus.
+ci/osdev-isa.py: 12 hooks, FB_BASE check, derived AArch64 strb/str64/
+ldr64 encodings, fb VM oracle "Lfb ok", i386 instruction-byte and AArch64
+code-word checks (ELF64 e_phoff at 32, e_phentsize at 54), QEMU serial on
+Actions. ci/cpp-elf-targets.py bare-arm64 whitelist extended for the fb
+operand words. Docs: bilingual osdev.md section 9, v0.3.1 section 30
+(-> 31 See also), cpp/README.md, README.md. spec/opcodes.yml untouched;
+AOT gap 0 (83/83).
