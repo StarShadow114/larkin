@@ -328,10 +328,10 @@ jobs:
             --target bare-arm64 -o /tmp/hello_bare-arm64.elf
           ./cpp/build/larkin-cpp emit-elf examples/hello/src/main.lk \
             --target bare-amd64 -o /tmp/hello_bare-amd64.elf
-          timeout 20 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 \
+          timeout 90 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 \
             -kernel /tmp/hello_bare-arm64.elf -nographic -serial mon:stdio \
             > /tmp/boot-arm64.log 2>&1
-          timeout 20 qemu-system-x86_64 -m 64 \
+          timeout 90 qemu-system-x86_64 -m 64 \
             -kernel /tmp/hello_bare-amd64.elf -nographic -serial mon:stdio \
             > /tmp/boot-amd64.log 2>&1
           echo "=== bare-arm64 serial ==="; cat /tmp/boot-arm64.log

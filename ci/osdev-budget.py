@@ -73,7 +73,7 @@ def boot(qemu: str, argv: tuple[str, ...], elf: Path, log: Path,
     with log.open("wb") as out:
         try:
             subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT,
-                           timeout=20)
+                           timeout=90)
         except subprocess.TimeoutExpired:
             pass  # the kernel halts; QEMU itself never exits
     text = log.read_text(encoding="utf-8", errors="replace")

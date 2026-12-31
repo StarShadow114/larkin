@@ -2254,3 +2254,13 @@ TCR_EL1 = 0x3510 (T0SZ=16, WB, inner-shareable) + MAIR 0xFF + SCTLR.M +
 isb. ci/osdev-isa.py derives the new lsr #30, str x1,[x0] and system
 register words; ci/cpp-elf-targets.py whitelist updated. Bilingual
 osdev.md section 10 and v0.3.1 section 31 describe the hierarchy.
+
+Follow-up on the CI failure after `75cd9d3`: with the workflow now reporting
+the actual `FAIL` line, the cause was visible — the native arm64 runner's
+TCG-emulated qemu-system-x86_64 spent the whole 20 s budget in SeaBIOS/iPXE
+and never reached `component bare-amd64`'s "OK" serial output. Fixed with a
+`qemu_serial()` helper in ci/osdev-isa.py: start QEMU, poll the serial log,
+stop it as soon as the expected text arrives, with a 150 s deadline. All six
+osdev QEMU launches (component x2, fb x2, mm, mm64) use it, and the other
+QEMU timeouts (osdev-budget, cpp-elf-targets, ci.yml visual proof) are raised
+to 90 s. Nothing is faked as a boot: a missing serial token still fails.

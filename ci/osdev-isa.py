@@ -25,6 +25,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -52,6 +53,43 @@ FUNCTIONS = {
 
 def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def qemu_serial(cmd: list[str], expect: str, log: Path,
+                timeout: int = 150) -> tuple[str, bool]:
+    """Boot QEMU until `expect` appears on serial, then stop it.
+
+    A bare kernel halts in wfe/hlt and never exits, so a fixed sleep wastes
+    minutes and a too-short one reports a false failure on slow TCG runners.
+    Here the serial log is polled and the emulator is stopped as soon as the
+    expected text arrives (or after the generous deadline).
+    """
+    import shutil
+    emu = shutil.which(cmd[0])
+    if not emu:
+        return "", False
+    argv = [emu] + cmd[1:]
+    with log.open("wb") as out:
+        proc = subprocess.Popen(argv, stdout=out, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + timeout
+        found = False
+        try:
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                text = log.read_text(encoding="utf-8", errors="replace")
+                if expect in text:
+                    found = True
+                    break
+                time.sleep(0.2)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        return log.read_text(encoding="utf-8", errors="replace"), found
 
 
 def fail(msg: str) -> int:
@@ -277,20 +315,12 @@ def check_images() -> str:
                      "-o", str(img)])
             if r.returncode != 0:
                 return f"component {target}: {r.stderr.strip()}"
-            emu = shutil.which(qemu_cmd[0])
-            if emu:
-                log = tmp / f"components-{target}.log"
-                with log.open("wb") as out:
-                    try:
-                        subprocess.run(
-                            [emu] + [x.format(elf=str(img))
-                                     for x in qemu_cmd[1:]],
-                            stdout=out, stderr=subprocess.STDOUT,
-                            timeout=20)
-                    except subprocess.TimeoutExpired:
-                        pass  # osdev::halt keeps QEMU alive
-                text = log.read_text(encoding="utf-8", errors="replace")
-                if "OK" not in text:
+            cmd = [qemu_cmd[0]] + [x.format(elf=str(img))
+                                   for x in qemu_cmd[1:]]
+            text, ok = qemu_serial(
+                cmd, "OK", tmp / f"components-{target}.log")
+            if shutil.which(qemu_cmd[0]):
+                if not ok:
                     return f"component {target}: serial missing 'OK': {text!r}"
                 print(f"  component {target}: QEMU serial printed 'OK'")
             else:
@@ -341,22 +371,14 @@ def check_images() -> str:
                   "MMIO/VGA words present")
             emu_name = ("qemu-system-x86_64" if target == "bare-amd64"
                         else "qemu-system-aarch64")
-            emu = shutil.which(emu_name)
-            if emu:
-                cmd = ([emu, "-m", "64", "-kernel", str(img), "-nographic",
-                        "-serial", "mon:stdio"] if target == "bare-amd64"
-                       else [emu, "-M", "virt", "-cpu", "cortex-a57",
-                             "-m", "64", "-kernel", str(img), "-nographic",
-                             "-serial", "mon:stdio"])
-                log = tmp / f"fb-{target}.log"
-                with log.open("wb") as out:
-                    try:
-                        subprocess.run(cmd, stdout=out,
-                                       stderr=subprocess.STDOUT, timeout=20)
-                    except subprocess.TimeoutExpired:
-                        pass
-                text = log.read_text(encoding="utf-8", errors="replace")
-                if "fb ok" not in text:
+            cmd = ([emu_name, "-m", "64", "-kernel", str(img), "-nographic",
+                    "-serial", "mon:stdio"] if target == "bare-amd64"
+                   else [emu_name, "-M", "virt", "-cpu", "cortex-a57",
+                         "-m", "64", "-kernel", str(img), "-nographic",
+                         "-serial", "mon:stdio"])
+            text, ok = qemu_serial(cmd, "fb ok", tmp / f"fb-{target}.log")
+            if shutil.which(emu_name):
+                if not ok:
                     return f"fb {target}: serial missing 'fb ok': {text!r}"
                 print(f"  fb {target}: QEMU serial printed 'fb ok'")
             else:
@@ -400,19 +422,12 @@ def check_images() -> str:
                 return f"mm kernel missing control-register word {word.hex()}"
         print(f"  mm: VM 'mm on', bare-amd64 kernel {len(data)} bytes, "
               "CR3/CR4/CR0.PG words present")
-        emu = shutil.which("qemu-system-x86_64")
-        if emu:
-            log = tmp / "mm-boot.log"
-            with log.open("wb") as out:
-                try:
-                    subprocess.run(
-                        [emu, "-m", "64", "-kernel", str(img), "-nographic",
-                         "-serial", "mon:stdio"],
-                        stdout=out, stderr=subprocess.STDOUT, timeout=20)
-                except subprocess.TimeoutExpired:
-                    pass
-            text = log.read_text(encoding="utf-8", errors="replace")
-            if "mm on" not in text:
+        if shutil.which("qemu-system-x86_64"):
+            text, ok = qemu_serial(
+                ["qemu-system-x86_64", "-m", "64", "-kernel", str(img),
+                 "-nographic", "-serial", "mon:stdio"],
+                "mm on", tmp / "mm-boot.log")
+            if not ok:
                 return f"mm QEMU boot did not print 'mm on': {text!r}"
             print("  mm: QEMU boot with paging enabled printed 'mm on'")
         else:
@@ -459,20 +474,13 @@ def check_images() -> str:
                 return f"mm64 image missing derived word {w:#010x}"
         print(f"  mm64: bare-arm64 image {len(d)} bytes, "
               "TTBR0/TCR/MAIR/SCTLR/ISB words derived and present")
-        emu = shutil.which("qemu-system-aarch64")
-        if emu:
-            log = tmp / "mm64-boot.log"
-            with log.open("wb") as out:
-                try:
-                    subprocess.run(
-                        [emu, "-M", "virt", "-cpu", "cortex-a57", "-m", "64",
-                         "-kernel", str(img64), "-nographic", "-serial",
-                         "mon:stdio"], stdout=out,
-                        stderr=subprocess.STDOUT, timeout=20)
-                except subprocess.TimeoutExpired:
-                    pass
-            text = log.read_text(encoding="utf-8", errors="replace")
-            if "mm on" not in text:
+        if shutil.which("qemu-system-aarch64"):
+            text, ok = qemu_serial(
+                ["qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57",
+                 "-m", "64", "-kernel", str(img64), "-nographic",
+                 "-serial", "mon:stdio"],
+                "mm on", tmp / "mm64-boot.log")
+            if not ok:
                 return f"mm64 QEMU boot did not print 'mm on': {text!r}"
             print("  mm64: QEMU boot with MMU enabled printed 'mm on'")
         else:

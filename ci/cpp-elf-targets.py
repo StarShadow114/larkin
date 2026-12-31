@@ -329,7 +329,7 @@ def main() -> int:
                     # with the expected serial text captured is a pass.
                     cmd = [out if a == "{elf}" else a for a in boots[target]]
                     try:
-                        rr = subprocess.run(cmd, capture_output=True, timeout=25)
+                        rr = subprocess.run(cmd, capture_output=True, timeout=90)
                         text = (rr.stdout + b"\n" + rr.stderr).decode(
                             "utf-8", "replace")
                     except subprocess.TimeoutExpired as exc:
