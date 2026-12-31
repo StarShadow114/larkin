@@ -253,6 +253,17 @@ def check_images() -> str:
         if idx < 0:
             return "i386 IDTR limit 0x07FF missing"
         base = struct.unpack_from("<I", d, idx + 2)[0]
+        # 0F 01 1D disp32 = lidt [disp32]; 0F 01 18 would read [eax] and
+        # leave the disp32 as a stray `add eax, imm32` instruction.
+        if b"\x0f\x01\x1d" not in d:
+            return "i386 lidt [disp32] opcode missing"
+        lidt = d.find(b"\x0f\x01\x1d")
+        # bare-amd64 images are loaded at 0x00100000, so file offset idx
+        # corresponds to virtual address 0x00100000 + idx.
+        idtr_vaddr = 0x00100000 + idx
+        if struct.unpack_from("<I", d, lidt + 3)[0] != idtr_vaddr:
+            return "i386 lidt operand does not point at the IDTR descriptor"
+        print(f"  i386: lidt [disp32] -> IDTR at {idtr_vaddr:#x} verified")
         phoff = struct.unpack_from("<I", d, 28)[0]
         vaddr = struct.unpack_from("<I", d, phoff + 8)[0]
         if base != vaddr + idx + 6:
@@ -303,7 +314,7 @@ def check_images() -> str:
         import shutil
         native = platform.machine().lower() in ("x86_64", "amd64")
         for target, qemu_cmd in (
-                ("bare-amd64", ["qemu-system-x86_64", "-m", "64",
+                ("bare-amd64", ["qemu-system-x86_64", "-net", "none", "-m", "64",
                                "-kernel", "{elf}", "-nographic", "-serial",
                                "mon:stdio"]),
                 ("bare-arm64", ["qemu-system-aarch64", "-M", "virt",
@@ -371,8 +382,8 @@ def check_images() -> str:
                   "MMIO/VGA words present")
             emu_name = ("qemu-system-x86_64" if target == "bare-amd64"
                         else "qemu-system-aarch64")
-            cmd = ([emu_name, "-m", "64", "-kernel", str(img), "-nographic",
-                    "-serial", "mon:stdio"] if target == "bare-amd64"
+            cmd = ([emu_name, "-net", "none", "-m", "64", "-kernel", str(img),
+                    "-nographic", "-serial", "mon:stdio"] if target == "bare-amd64"
                    else [emu_name, "-M", "virt", "-cpu", "cortex-a57",
                          "-m", "64", "-kernel", str(img), "-nographic",
                          "-serial", "mon:stdio"])
@@ -424,8 +435,8 @@ def check_images() -> str:
               "CR3/CR4/CR0.PG words present")
         if shutil.which("qemu-system-x86_64"):
             text, ok = qemu_serial(
-                ["qemu-system-x86_64", "-m", "64", "-kernel", str(img),
-                 "-nographic", "-serial", "mon:stdio"],
+                ["qemu-system-x86_64", "-net", "none", "-m", "64",
+                 "-kernel", str(img), "-nographic", "-serial", "mon:stdio"],
                 "mm on", tmp / "mm-boot.log")
             if not ok:
                 return f"mm QEMU boot did not print 'mm on': {text!r}"

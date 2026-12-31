@@ -162,13 +162,13 @@ jobs:
           set -eu
           flags=""
           if command -v qemu-system-aarch64 >/dev/null 2>&1; then
-            flags="$flags --boot 'bare-arm64=qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 -kernel {elf} -nographic -serial mon:stdio'"
+            flags="$flags --boot 'bare-arm64=qemu-system-aarch64 -net none -M virt -cpu cortex-a57 -m 64 -kernel {elf} -nographic -serial mon:stdio'"
           else
             echo "::error::qemu-system-aarch64 unavailable for bare-arm64"
             exit 1
           fi
           if command -v qemu-system-x86_64 >/dev/null 2>&1; then
-            flags="$flags --boot 'bare-amd64=qemu-system-x86_64 -m 64 -kernel {elf} -nographic -serial mon:stdio'"
+            flags="$flags --boot 'bare-amd64=qemu-system-x86_64 -net none -m 64 -kernel {elf} -nographic -serial mon:stdio'"
           else
             echo "::error::qemu-system-x86_64 unavailable for bare-amd64"
             exit 1
@@ -331,7 +331,7 @@ jobs:
           timeout 90 qemu-system-aarch64 -M virt -cpu cortex-a57 -m 64 \
             -kernel /tmp/hello_bare-arm64.elf -nographic -serial mon:stdio \
             > /tmp/boot-arm64.log 2>&1
-          timeout 90 qemu-system-x86_64 -m 64 \
+          timeout 90 qemu-system-x86_64 -net none -m 64 \
             -kernel /tmp/hello_bare-amd64.elf -nographic -serial mon:stdio \
             > /tmp/boot-amd64.log 2>&1
           echo "=== bare-arm64 serial ==="; cat /tmp/boot-arm64.log

@@ -635,7 +635,7 @@ class BareAmd64Backend : public Amd32Backend {
     if (!idtr_addr_) return false;
     // lidt [idtr] — real IDT register load; the 6-byte descriptor and the
     // 256 gates live in the image's rodata, built by emit_elf/emit_kernel.
-    e_.bytes({0x0F, 0x01, 0x18, 0x05});
+    e_.bytes({0x0F, 0x01, 0x1D});  // lidt [disp32] (0F 01 /3, mod=00 rm=101)
     e_.u32(static_cast<uint32_t>(idtr_addr_));
     // 8259 PIC: ICW1..ICW4 remap IRQ0-7 to vectors 0x20..0x27 and
     // IRQ8-15 to 0x28..0x2F, then mask everything until a driver is ready.

@@ -2264,3 +2264,14 @@ stop it as soon as the expected text arrives, with a 150 s deadline. All six
 osdev QEMU launches (component x2, fb x2, mm, mm64) use it, and the other
 QEMU timeouts (osdev-budget, cpp-elf-targets, ci.yml visual proof) are raised
 to 90 s. Nothing is faked as a boot: a missing serial token still fails.
+
+Follow-up on `ae597c2`: the arm64 runner's QEMU x86 boots still stopped at
+"Booting from ROM.." even with a 150 s serial poll. The default e1000 NIC's
+iPXE option ROM was hanging SeaBIOS under TCG. All qemu-system-x86_64
+command lines (osdev-isa, osdev-budget, ci.yml boot flags and visual proof)
+now pass `-net none`; aarch64 got the same flag for symmetry. Also found and
+fixed a genuine opcode bug: `osdev_exceptions_init` emitted
+`0F 01 18 05 <disp32>` which is `lidt [eax]` followed by a stray
+`add eax, imm32`; the correct `lidt [disp32]` is `0F 01 1D <disp32>`.
+`ci/osdev-isa.py` now verifies both the opcode and that its operand equals
+the virtual address of the emitted IDTR descriptor.

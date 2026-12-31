@@ -40,7 +40,7 @@ LARKIN = REPO_ROOT / "bin" / "larkin"
 MAX_FILES = 3
 MAX_LINES = 20
 
-QEMU_X86 = ("qemu-system-x86_64", "-m", "64", "-kernel", "{elf}",
+QEMU_X86 = ("qemu-system-x86_64", "-net", "none", "-m", "64", "-kernel", "{elf}",
             "-nographic", "-serial", "mon:stdio")
 QEMU_ARM = ("qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a57",
             "-m", "64", "-kernel", "{elf}", "-nographic", "-serial",
