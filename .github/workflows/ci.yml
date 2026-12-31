@@ -259,7 +259,8 @@ jobs:
           rc=$?
           cat /tmp/osdev-isa.log
           if [ "$rc" -ne 0 ]; then
-            tail -30 /tmp/osdev-isa.log | sed 's/^/::error::osdev-isa: /'
+            grep '^FAIL' /tmp/osdev-isa.log | sed 's/^/::error::osdev-isa: /' \
+              || tail -5 /tmp/osdev-isa.log | sed 's/^/::error::osdev-isa: /'
           fi
           exit "$rc"
       - name: osdev budget — <= 3 files, <= 20 lines, multi-arch boot
