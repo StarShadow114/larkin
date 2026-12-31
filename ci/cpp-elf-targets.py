@@ -147,7 +147,8 @@ def static_instruction_check(data: bytes, target: str,
                          # AArch64 mm: pmm/vmm/mmu runtime instructions
                          0xF9400001, 0x91000422, 0x9B037C21, 0x8B030021,
                          0x8B010021, 0x8B010042, 0xAA030000, 0xAA010000,
-                         0xD355FC21, 0xD3402021, 0xF9000002, 0xF9000040,
+                         0xD35EFC21, 0xD3402021, 0xF9000001, 0xF9000002,
+                         0xF9000040,
                          0xD5182000, 0xD5182040, 0xD518A200, 0xD5381000,
                          0xD5181000, 0xD5033FDF}
         for w in words:

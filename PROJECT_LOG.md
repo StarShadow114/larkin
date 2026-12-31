@@ -2239,3 +2239,18 @@ where the QEMU run is legitimately absent. `ci/cpp-elf-targets.py` now
 treats an unavailable/unsupported objdump as an honest static verification
 (byte-level `int 0x80` check) instead of a hard failure, printing the
 downgrade. No result is fabricated as "executed".
+
+Follow-up: `5a54b10` CI still failed the osdev-isa step on both runners.
+The AArch64 mm code was structurally wrong: TCR 0x35 (T0SZ=53, an 11-bit
+VA range), TTBR0 pointing at a flat uninitialised scratch table and no
+identity map, so `mmu_init` faulted before the QEMU serial check could see
+"mm on". Reworked to a real 4 KiB-granule hierarchy: kA64PgDir (L0,
+0x400F0000) -> kA64PgL1 (L1, 0x400F1000), kA64PmmNext at 0x400F2000,
+kA64FrameBase = 0. vmm_map now uses (va>>30)&511 with 1 GiB block
+descriptors (lsr #30 / ubfx / x8 / orr 0x401 / str x0,[x2]); mmu_init
+writes L0[0] = table descriptor and L1[1] = 0x40000401 (identity block for
+QEMU virt kernel RAM) without clobbering vmm_map's L1[0], then
+TCR_EL1 = 0x3510 (T0SZ=16, WB, inner-shareable) + MAIR 0xFF + SCTLR.M +
+isb. ci/osdev-isa.py derives the new lsr #30, str x1,[x0] and system
+register words; ci/cpp-elf-targets.py whitelist updated. Bilingual
+osdev.md section 10 and v0.3.1 section 31 describe the hierarchy.

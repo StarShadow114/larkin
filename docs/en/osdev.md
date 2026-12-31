@@ -167,12 +167,17 @@ the MMU without leaving Larkin:
 
 | Hook | Lowering |
 |---|---|
-| `pmm_alloc` | bump counter in scratch RAM, returns `0x40100000 + n*4096` |
-| `vmm_map` | runtime `va>>21` index, real `str x0,[x2]` descriptor write |
-| `mmu_init` | `msr ttbr0_el1` / `tcr_el1` / `mair_el1`, `mrs`+`orr`+`msr sctlr_el1`, `isb` |
+| `pmm_alloc` | bump counter in scratch RAM, returns `n*4096` |
+| `vmm_map` | runtime `(va>>30)&511` index, real 1 GiB block descriptor store |
+| `mmu_init` | L0/L1 identity map, `msr ttbr0_el1` / `tcr_el1` / `mair_el1`, `mrs`+`orr`+`msr sctlr_el1`, `isb` |
 
-The scratch addresses (page directory, bump counter, frame base) are
-fixed 4 KiB-aligned QEMU `virt` RAM, so this works on the single-function
+The hierarchy is a level-0 table at `0x400F0000` whose first entry points
+to a level-1 table at `0x400F1000` (512 one-GiB block descriptors);
+`mmu_init` installs a fixed identity block for the kernel RAM at
+`0x40000000` and leaves the low-GiB entry that `vmm_map` wrote intact, so
+the PL011 UART stays reachable after `SCTLR_EL1.M` is set. `TCR_EL1` is
+`0x3510` (T0SZ=16, 4 KiB granule). All scratch addresses are fixed
+4 KiB-aligned QEMU `virt` RAM, so this works on the single-function
 `emit-elf` path with no heap or kernel-mode backend. `cpp/tests/osdev/
 mm64.lk` is the differential corpus; `ci/osdev-isa.py` derives every
 system-register word from the A64 encoding rules, checks the emitted

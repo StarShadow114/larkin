@@ -171,7 +171,8 @@ def check_encodings() -> str:
         "add x2, x2, x1": a64_add_reg(2, 1, 2),
         "orr x0, x0, x3": a64_orr_reg(0, 3, 0),
         "orr x0, x0, x1": a64_orr_reg(0, 1, 0),
-        "lsr x1, x1, #21": a64_ubfm(1, 1, 21, 63),
+        "lsr x1, x1, #30": a64_ubfm(1, 1, 30, 63),
+        "str x1, [x0]": a64_str64(1, 0),
         "ubfx x1, x1, #0, #9": a64_ubfm(1, 1, 0, 8),
         "msr ttbr0_el1, x0": a64_msr(3, 0, 2, 0, 0, 0),
         "msr tcr_el1, x0": a64_msr(3, 0, 2, 0, 2, 0),
@@ -444,7 +445,9 @@ def check_images() -> str:
         if err:
             return f"mm64 image: {err}"
         ws = m.code_words(d, 64, phoff, phentsize)
-        required = (a64_msr(3, 0, 2, 0, 0, 0),   # msr ttbr0_el1
+        required = (a64_str64(1, 0),             # table/block writes
+                    a64_ubfm(1, 1, 30, 63),      # lsr x1, x1, #30
+                    a64_msr(3, 0, 2, 0, 0, 0),   # msr ttbr0_el1
                     a64_msr(3, 0, 2, 0, 2, 0),   # msr tcr_el1
                     a64_msr(3, 0, 10, 2, 0, 0),  # msr mair_el1
                     a64_mrs(3, 0, 1, 0, 0, 0),   # mrs sctlr_el1

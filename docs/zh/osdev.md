@@ -151,12 +151,16 @@ API，每个函数体都降级成声明的 builtin；AArch64 的系统寄存器�
 
 | Hook | 降级结果 |
 |---|---|
-| `pmm_alloc` | 暂存 RAM 里的 bump 计数器，返回 `0x40100000 + n*4096` |
-| `vmm_map` | 运行时 `va>>21` 求索引，真写 `str x0,[x2]` 描述符 |
-| `mmu_init` | `msr ttbr0_el1` / `tcr_el1` / `mair_el1`，`mrs`+`orr`+`msr sctlr_el1`，`isb` |
+| `pmm_alloc` | 暂存 RAM 里的 bump 计数器，返回 `n*4096` |
+| `vmm_map` | 运行时 `(va>>30)&511` 求索引，真写 1 GiB 块描述符 |
+| `mmu_init` | 建 L0/L1 恒等映射，`msr ttbr0_el1` / `tcr_el1` / `mair_el1`，`mrs`+`orr`+`msr sctlr_el1`，`isb` |
 
-暂存地址（页目录、计数器、页帧基址）是固定的 4 KiB 对齐 QEMU `virt`
-RAM，所以在单函数 `emit-elf` 路径上就能工作，无需堆或内核模式后端。
+层级是 `0x400F0000` 的 0 级表，首项指向 `0x400F1000` 的 1 级表（512 个
+1 GiB 块描述符）；`mmu_init` 为 `0x40000000` 的内核 RAM 装一个固定恒等块，
+且不覆盖 `vmm_map` 写下的低 1 GiB 表项，所以 `SCTLR_EL1.M` 打开后 PL011
+串口仍可访问。`TCR_EL1` 为 `0x3510`（T0SZ=16，4 KiB 粒度）。暂存地址都是
+固定 4 KiB 对齐 QEMU `virt` RAM，因此单函数 `emit-elf` 路径即可工作，
+无需堆或内核模式后端。
 `cpp/tests/osdev/mm64.lk` 是差分语料；`ci/osdev-isa.py` 按 A64 编码规则
 推导每个系统寄存器指令字、检查映像并在 Actions 上用 QEMU 真启动。
 i386 的 mm 仍走 `emit-kernel` 路径（`KernelBareAmd64Backend`），那里才有

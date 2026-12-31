@@ -90,9 +90,10 @@ constexpr uint64_t kHeapData = 0x1000;
 // The ELF image lives near 0x40080000; these fixed, 4 KiB-aligned addresses
 // are plain zero-filled RAM, so the AOT code can build page tables there
 // without an allocator or a linker script.
-constexpr uint64_t kA64PgDir = 0x400F0000;     // level-1/2 table entries
-constexpr uint64_t kA64PmmNext = 0x400F1000;   // frame bump counter
-constexpr uint64_t kA64FrameBase = 0x40100000; // first allocatable frame
+constexpr uint64_t kA64PgDir = 0x400F0000;     // level-0 table (512 x 8B)
+constexpr uint64_t kA64PgL1 = 0x400F1000;      // level-1 table (1 GiB blocks)
+constexpr uint64_t kA64PmmNext = 0x400F2000;   // frame bump counter
+constexpr uint64_t kA64FrameBase = 0x00000000; // first allocatable frame
 
 // ---- Per-target machine-code backend ------------------------------------
 class Backend {
@@ -523,28 +524,42 @@ class BareArm64Backend : public Arm64Backend {
     return true;
   }
   bool osdev_vmm_map() override {
-    // Runtime va -> a 2 MiB-granule table entry holding the pa descriptor.
+    // Runtime va -> a level-1 1 GiB block descriptor holding pa.
+    // TTBR0_EL1 points at the level-0 table; its first entry points at
+    // kA64PgL1, so index = (va >> 30) & 511, stride 8 bytes.
     pop_x0();                      // x0 = pa
     e_.u32(0xF84107E1);            // ldr x1, [sp], #16 — va
-    e_.u32(0xD355FC21);            // lsr x1, x1, #21
+    e_.u32(0xD35EFC21);            // lsr x1, x1, #30
     e_.u32(0xD3402021);            // ubfx x1, x1, #0, #9 (index & 511)
     e_.u32(0x8B010021);            // add x1, x1, x1  } x8
     e_.u32(0x8B010021);            // add x1, x1, x1  } (byte offset)
     e_.u32(0x8B010021);            // add x1, x1, x1  }
-    mov_imm(2, kA64PgDir);
+    mov_imm(2, kA64PgL1);
     e_.u32(0x8B010042);            // add x2, x2, x1
-    mov_imm(3, 0x401);             // valid | block/table attributes
+    mov_imm(3, 0x401);             // AF | valid 1 GiB block descriptor
     e_.u32(0xAA030000);            // orr x0, x0, x3
     e_.u32(0xF9000040);            // str x0, [x2] — real page-table write
     return true;
   }
   bool osdev_mmu_init() override {
-    // TTBR0_EL1, TCR_EL1, MAIR_EL1, then SCTLR_EL1.M with an ISB barrier.
+    // Build a real two-level identity map before switching the MMU on:
+    //   L0[0] = table descriptor -> kA64PgL1
+    //   L1[1] = 1 GiB block 0x40000000 -> 0x80000000 (QEMU virt kernel RAM)
+    // L1[0] is whatever vmm_map wrote (identity for the low 1 GiB, where
+    // the PL011 UART lives), so it is deliberately not clobbered.
+    mov_imm(0, kA64PgDir);
+    mov_imm(1, kA64PgL1 | 0x3);    // table descriptor
+    e_.u32(0xF9000001);            // str x1, [x0] — L0[0]
+    mov_imm(0, kA64PgL1 + 8);
+    mov_imm(1, 0x40000401ULL);     // 1 GiB block at 0x40000000, AF|valid
+    e_.u32(0xF9000001);            // str x1, [x0] — L1[1]
     mov_imm(0, kA64PgDir);
     e_.u32(0xD5182000);            // msr ttbr0_el1, x0
-    mov_imm(0, 0x0000000000000035ULL);  // TCR: T0SZ=... , 4 KiB granule
+    // TCR: T0SZ=16 (48-bit VA, start at level 0), IRGN0/ORGN0=WB,
+    // SH0=inner-shareable, TG0=4 KiB.
+    mov_imm(0, 0x3510ULL);
     e_.u32(0xD5182040);            // msr tcr_el1, x0
-    mov_imm(0, 0x00000000000000FFULL);  // MAIR: device + normal memory
+    mov_imm(0, 0x00000000000000FFULL);  // MAIR: attr0 = Normal WB
     e_.u32(0xD518A200);            // msr mair_el1, x0
     e_.u32(0xD5381000);            // mrs x0, sctlr_el1
     mov_imm(1, 1);
